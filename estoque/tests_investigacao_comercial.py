@@ -455,7 +455,8 @@ class InvestigacaoVisualTests(CenarioInvestigacao, PostgreSQLIsoladoTests, Stati
 
     def test_fluxo_completo_teclado_desktop_mobile_e_notas(self):
         self.criar();self.client.force_login(self.admin)
-        pasta=Path('artifacts/investigacao-comercial/isolado');pasta.mkdir(parents=True,exist_ok=True)
+        from tempfile import mkdtemp
+        pasta=Path(mkdtemp(prefix='investigacao-visual-evidencias-'))
         with TemporaryDirectory(prefix='investigacao-browser-',ignore_cleanup_errors=True) as perfil:
             browser=Chrome(r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',perfil).start()
             try:
@@ -470,12 +471,20 @@ class InvestigacaoVisualTests(CenarioInvestigacao, PostgreSQLIsoladoTests, Stati
                         tab.call('Page.navigate',{'url':self.live_server_url+'/relatorios/vendas/?'+urlencode(FILTROS)})
                         tab.wait("document.readyState==='complete' && !!document.getElementById('analise-desempenho')")
                         self.assertEqual(tab.evaluate("document.querySelectorAll('.relatorios-indicadores > div').length"),10)
-                        tab.evaluate("document.querySelector('nav[aria-label=\"Investigar vendas\"] a').focus()")
-                        self.assertEqual(tab.evaluate("document.activeElement.textContent"),'Investigar vendas por classes e produtos')
+                        self.assertFalse(tab.evaluate("!!document.querySelector('nav[aria-label=\"Investigar vendas\"]')"))
+                        tab.call('Page.navigate',{'url':self.live_server_url+'/relatorios/'})
+                        tab.wait("document.readyState==='complete' && !!document.querySelector('.relatorios-card')")
+                        entrada=tab.evaluate("document.querySelector('a[href^=\"/relatorios/classes-produtos/\"]').getAttribute('href')")
+                        tab.call('Page.navigate',{'url':self.live_server_url+entrada+'?'+urlencode(FILTROS)})
+                        tab.wait("document.readyState==='complete' && !!document.querySelector('.analise-consolidada')")
+                        self.assertEqual(tab.evaluate("document.querySelector('.relatorios-classes-navegacao [aria-current] strong').textContent"),'Rentabilidade por classes e produtos')
+                        self.assertTrue(tab.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                        tab.evaluate("document.querySelector('.relatorios-classes-navegacao a:last-child').focus()")
+                        self.assertEqual(tab.evaluate("document.activeElement.querySelector('strong').textContent"),'Quais classes mudaram as vendas?')
                         self.assertTrue(tab.evaluate("document.activeElement.getBoundingClientRect().bottom<=innerHeight"))
                         tab.call('Input.dispatchKeyEvent',dict(type='keyDown',key='Enter',code='Enter',windowsVirtualKeyCode=13,text='\r'))
                         tab.call('Input.dispatchKeyEvent',dict(type='keyUp',key='Enter',code='Enter',windowsVirtualKeyCode=13))
-                        tab.wait("document.readyState==='complete' && document.querySelector('h1')?.textContent.includes('Quais classes')")
+                        tab.wait("document.readyState==='complete' && !!document.getElementById('classes-investigadas')")
                         for etapa in ('classes','produtos','clientes','notas'):
                             if etapa=='classes':
                                 self.conferir_ordenacao(tab)

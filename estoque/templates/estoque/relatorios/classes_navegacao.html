@@ -1,0 +1,10 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'estoque/relatorios-classes-visual.css' %}?v=1">
+<header class="classes-cabecalho">
+  <h1>Análise de vendas por classes e produtos</h1>
+  <a href="{% url 'estoque:relatorios_inicio' %}">Relatórios e Análises Gerenciais</a>
+</header>
+<nav class="relatorios-classes-navegacao" aria-label="Análise de vendas por classes e produtos">
+  <a href="{% url 'estoque:relatorios_classes_produtos' %}{% querystring investigar=None classe=None pagina=None pagina_investigacao=None %}"{% if ativo == 'rentabilidade' %} aria-current="page"{% endif %}><strong>Rentabilidade por classes e produtos</strong><small>Faturamento, custos, lucro e margem.</small></a>
+  <a href="{% url 'estoque:relatorios_produtos' %}{% querystring investigar='classes' classe=None pagina=None pagina_investigacao=None %}"{% if ativo == 'comparacao' %} aria-current="page"{% endif %}><strong>Quais classes mudaram as vendas?</strong><small>Reduções e crescimentos entre períodos.</small></a>
+</nav>

@@ -1971,6 +1971,7 @@ td:first-child {
     #layout-vendas { height: auto; flex: 1 1 0; min-height: 0; }
 }
 </style>
+<link rel="stylesheet" href="/static/estoque/form-fields.css?v=1">
 </head>
 
 <body>
@@ -3823,11 +3824,15 @@ function obterDataVendaLocal() {
 function calcularVencimentoCliente() {
     if (!clienteSelecionado) return "";
 
-    const prazo = parseInt(clienteSelecionado.prazo || "0", 10);
-    if (!prazo) return "";
-
     const dataBase = obterDataVendaLocal();
     if (!dataBase) return "";
+    const dia = Number(clienteSelecionado.dia_acerto_mensal);
+    if (clienteSelecionado.acerto_mensal === true && Number.isInteger(dia) && dia >= 1 && dia <= 31) {
+        const ultimoDia = new Date(dataBase.getFullYear(), dataBase.getMonth() + 2, 0).getDate();
+        return dataParaInputDate(new Date(dataBase.getFullYear(), dataBase.getMonth() + 1, Math.min(dia, ultimoDia)));
+    }
+    const prazo = parseInt(clienteSelecionado.prazo || "0", 10);
+    if (!prazo) return "";
 
     const vencimento = new Date(dataBase);
     vencimento.setDate(vencimento.getDate() + prazo);
@@ -3835,13 +3840,32 @@ function calcularVencimentoCliente() {
 }
 
 let vencimentoAutomaticoMobile = null;
+let vencimentoEscolhidoManualmente = false;
+let vencimentoMensalSugerido = null;
+
+function atualizarVencimentoMensalCliente() {
+    if (vendaEdicaoVenda?.id || vencimentoEscolhidoManualmente || tipoVenda.value !== 'A prazo') return;
+    if (clienteSelecionado?.acerto_mensal === true) {
+        const sugestao = calcularVencimentoCliente();
+        if (sugestao) {
+            vencimentoVenda.value = sugestao;
+            vencimentoMensalSugerido = sugestao;
+            vencimentoAutomaticoMobile = sugestao;
+        }
+    } else if (vencimentoMensalSugerido !== null) {
+        // Ao sair do acordo mensal, retoma a regra normal do cliente selecionado.
+        vencimentoVenda.value = calcularVencimentoCliente();
+        vencimentoAutomaticoMobile = vencimentoVenda.value;
+        vencimentoMensalSugerido = null;
+    }
+}
 
 function usarVencimentoAutomaticoMobile() {
     return window.matchMedia('(max-width: 980px)').matches && !window.salesOffline?.active;
 }
 
 function atualizarVencimentoAutomaticoMobile() {
-    if (!usarVencimentoAutomaticoMobile() || vendaEdicaoVenda?.id) return;
+    if (!usarVencimentoAutomaticoMobile() || vendaEdicaoVenda?.id || vencimentoEscolhidoManualmente) return;
     // Somente datas vazias ou geradas por este padrao podem ser atualizadas.
     if (vencimentoVenda.value && vencimentoVenda.value !== vencimentoAutomaticoMobile) return;
     // Em Consumo proprio a data e apenas referencia; a modalidade define o financeiro.
@@ -3853,14 +3877,26 @@ function atualizarPrazoEVencimentoCliente(aplicarCondicaoPadrao = false) {
     if (!clienteSelecionado) return;
 
     const prazo = parseInt(clienteSelecionado.prazo || "0", 10);
-    clienteResumoPrazo.textContent = prazo ? prazo + " dias" : "Sem prazo definido";
+    clienteResumoPrazo.textContent = clienteSelecionado.acerto_mensal === true
+        ? "Acerto mensal: dia " + clienteSelecionado.dia_acerto_mensal + " do mês seguinte"
+        : prazo ? prazo + " dias" : "Sem prazo definido";
 
     if (garantirTipoVendaEdicaoConsumoProprio()) return;
 
-    if (vendaEdicaoVenda?.id || !aplicarCondicaoPadrao) return;
+    if (vendaEdicaoVenda?.id) return;
+    if (aplicarCondicaoPadrao !== true) {
+        if (aplicarCondicaoPadrao && aplicarCondicaoPadrao.target === dataVenda
+            && clienteSelecionado.acerto_mensal !== true && !vencimentoEscolhidoManualmente
+            && tipoVenda.value === 'A prazo') {
+            vencimentoVenda.value = calcularVencimentoCliente();
+            vencimentoAutomaticoMobile = vencimentoVenda.value;
+        }
+        atualizarVencimentoMensalCliente();
+        return;
+    }
 
     if (clientesConsumoProprioVenda.has(String(clienteSelecionado.id || ""))) {
-        if (!usarVencimentoAutomaticoMobile()) vencimentoVenda.value = "";
+        if (!usarVencimentoAutomaticoMobile() && !vencimentoEscolhidoManualmente) vencimentoVenda.value = "";
         tipoVenda.value = "consumo_proprio";
         tipoVenda.dispatchEvent(new Event("change", { bubbles: true }));
         return;
@@ -3868,7 +3904,8 @@ function atualizarPrazoEVencimentoCliente(aplicarCondicaoPadrao = false) {
 
     tipoVenda.value = String(clienteSelecionado.id) === "1126" ? "À vista" : "A prazo";
     if (usarVencimentoAutomaticoMobile()) atualizarVencimentoAutomaticoMobile();
-    else vencimentoVenda.value = calcularVencimentoCliente();
+    else if (!vencimentoEscolhidoManualmente) vencimentoVenda.value = calcularVencimentoCliente();
+    atualizarVencimentoMensalCliente();
     tipoVenda.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
@@ -4019,7 +4056,7 @@ function limparClienteSelecionado(preservarVencimento = false) {
     clienteResumoSuspenso = false;
     clienteId.value = "";
     atualizarOpcoesConsumoProprio();
-    if (!preservarVencimento) vencimentoVenda.value = "";
+    if (!preservarVencimento && !vencimentoEscolhidoManualmente) vencimentoVenda.value = "";
     ocultarHistoricoProdutoCliente();
     if (clienteResumoFinanceiro) {
         clienteResumoFinanceiro.innerHTML = "";
@@ -4032,8 +4069,11 @@ function limparClienteSelecionado(preservarVencimento = false) {
 dataVenda.value = dataLocalHojeInput();
 atualizarVencimentoAutomaticoMobile();
 tipoVenda.addEventListener('change', atualizarVencimentoAutomaticoMobile);
-vencimentoVenda.addEventListener('input', () => { vencimentoAutomaticoMobile = null; });
-vencimentoVenda.addEventListener('change', () => { vencimentoAutomaticoMobile = null; });
+tipoVenda.addEventListener('change', atualizarVencimentoMensalCliente);
+for (const evento of ['input', 'change']) vencimentoVenda.addEventListener(evento, () => {
+    vencimentoAutomaticoMobile = null;
+    vencimentoEscolhidoManualmente = true;
+});
 setTimeout(() => focarProximoCampo(clienteBusca), 0);
 
 dataVenda.addEventListener("change", atualizarPrazoEVencimentoCliente);
@@ -5458,6 +5498,9 @@ function limparCamposProdutoVenda() {
 }
 
 function limparCabecalhoVenda(resetarTipo = false) {
+    vencimentoEscolhidoManualmente = false;
+    vencimentoMensalSugerido = null;
+    vencimentoAutomaticoMobile = null;
     clienteBusca.value = "";
     clientesSugestoes = [];
     clienteSugestoesBox.style.display = "none";
@@ -8690,7 +8733,8 @@ window.salesDraftBridge = {
     },
     ensureNewDate() {
         if (dataVendaEscolhidaExplicitamente || dataVenda.value === dataLocalHojeInput()) return;
-        const vencimentoAutomatico = vencimentoVenda.value === calcularVencimentoCliente();
+        const vencimentoAutomatico = !vencimentoEscolhidoManualmente && !vendaEdicaoVenda?.id
+            && vencimentoVenda.value === calcularVencimentoCliente();
         dataVenda.value = dataLocalHojeInput();
         if (tipoVenda.value === 'A prazo' && vencimentoAutomatico) vencimentoVenda.value = calcularVencimentoCliente();
     },
@@ -8707,9 +8751,12 @@ window.salesDraftBridge = {
         } : null;
         return {
             cliente: clienteSelecionadoValido() ? {id:String(clienteSelecionado.id), nome:clienteSelecionado.nome,
-                prazo:parseInt(clienteSelecionado.prazo || '0', 10)} : null,
+                prazo:parseInt(clienteSelecionado.prazo || '0', 10),
+                acerto_mensal:clienteSelecionado.acerto_mensal === true,
+                dia_acerto_mensal:clienteSelecionado.dia_acerto_mensal ?? null} : null,
             operador:operadorVenda.value, tipo_venda:tipoVenda.value,
-            data_venda:dataVenda.value, data_vencimento:vencimentoVenda.value, lancamento,
+            data_venda:dataVenda.value, data_vencimento:vencimentoVenda.value,
+            vencimento_manual:vencimentoEscolhidoManualmente, lancamento,
             itens:coletarItensVenda().map((item, index) => {
                 const row = tabelaBody.rows[index];
                 return {...item, fator:normalizarNumeroVenda(row.dataset.draftFator) || '0', unidade1:row.dataset.draftUnidade1 || item.unidade,
@@ -8728,6 +8775,10 @@ window.salesDraftBridge = {
         dataVenda.value = draft.data_venda;
         vencimentoVenda.value = draft.data_vencimento;
         vencimentoAutomaticoMobile = null; // A data restaurada pertence ao rascunho.
+        // Rascunhos antigos não informam a origem da data: preservar por segurança.
+        vencimentoEscolhidoManualmente = draft.vencimento_manual !== false;
+        vencimentoMensalSugerido = !vencimentoEscolhidoManualmente && draft.cliente?.acerto_mensal
+            ? draft.data_vencimento : null;
         for (const [select, value] of [[operadorVenda, draft.operador], [tipoVenda, draft.tipo_venda]]) {
             if (value && !Array.from(select.options).some(o => o.value === value)) select.add(new Option(value + ' (referência local)', value));
             select.value = value;

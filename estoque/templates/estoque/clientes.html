@@ -86,6 +86,15 @@
     background: #fff; min-height: 38px;
   }
   .clientes-switch input { width: auto; flex: 0 0 auto; }
+  #condicoes-habituais .clientes-switch input {
+    width: 18px; height: 18px; min-width: 18px; min-height: 18px; padding: 0;
+  }
+  .condicao-especial { margin-top: 10px; }
+  .condicao-especial-titulo { font-size: .76rem; color: #475569; margin-bottom: 5px; }
+  .condicao-especial .clientes-switch { border: 0; border-radius: 0; padding: 0; min-height: 30px; }
+  #dia-acerto-mensal-campo { margin-top: 6px; }
+  #dia-acerto-mensal-campo[hidden] { display: none; }
+  #id_dia_acerto_mensal { max-width: 90px; }
   .clientes-switch label { margin: 0; color: #334155; font-size: 0.76rem; font-weight: 800; }
   .clientes-help {
     display: block; color: #94a3b8; font-size: 0.72rem;
@@ -476,6 +485,21 @@
               {% if form.limite_credito.errors %}<div class="clientes-error">{{ form.limite_credito.errors|join:", " }}</div>{% endif %}
             </div>
           </div>
+          {% if form.acerto_mensal %}
+          <div id="condicoes-habituais" class="condicao-especial">
+            <div class="condicao-especial-titulo">Condição especial de pagamento</div>
+            <div class="clientes-switch">
+              {{ form.acerto_mensal }}
+              <label for="{{ form.acerto_mensal.id_for_label }}">Cliente com acerto mensal</label>
+            </div>
+            <div class="clientes-field" id="dia-acerto-mensal-campo" {% if not form.acerto_mensal.value %}hidden{% endif %}>
+              <label for="{{ form.dia_acerto_mensal.id_for_label }}">Dia do vencimento no mês seguinte:</label>
+              {{ form.dia_acerto_mensal }}
+              <span class="clientes-help" id="exemplo-acerto-mensal" aria-live="polite"></span>
+              {% if form.dia_acerto_mensal.errors %}<div class="clientes-error">{{ form.dia_acerto_mensal.errors|join:", " }}</div>{% endif %}
+            </div>
+          </div>
+          {% endif %}
           <input type="hidden" name="{{ form.vende_a_prazo.name }}" value="on">
           <input type="hidden" name="{{ form.limite_aberto.name }}" value="">
           <details class="clientes-details credito-extra">
@@ -602,6 +626,29 @@
     const campoNome = document.getElementById("id_nome");
     const verificarDuplicadoUrl = "{% url 'estoque:verificar_cliente_duplicado' %}";
     const clienteIdAtual = "{% if cliente_selecionado %}{{ cliente_selecionado.id }}{% endif %}";
+
+    const acertoMensal = document.getElementById("id_acerto_mensal");
+    const diaAcerto = document.getElementById("id_dia_acerto_mensal");
+    function atualizarAcertoMensal() {
+      if (!acertoMensal || !diaAcerto) return;
+      const ativo = acertoMensal.checked;
+      document.getElementById("dia-acerto-mensal-campo").hidden = !ativo;
+      diaAcerto.disabled = !ativo;
+      diaAcerto.required = ativo;
+      const exemplo = document.getElementById("exemplo-acerto-mensal");
+      const dia = Number(diaAcerto.value);
+      exemplo.textContent = "";
+      if (ativo && Number.isInteger(dia) && dia >= 1 && dia <= 31) {
+        const hoje = new Date();
+        const proximoMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 1);
+        const ultimoDia = new Date(hoje.getFullYear(), hoje.getMonth() + 2, 0).getDate();
+        const formato = new Intl.DateTimeFormat("pt-BR", {month: "long"});
+        exemplo.textContent = `Compras de ${formato.format(hoje)} vencem em ${Math.min(dia, ultimoDia)} de ${formato.format(proximoMes)}.`;
+      }
+    }
+    acertoMensal?.addEventListener("change", atualizarAcertoMensal);
+    diaAcerto?.addEventListener("input", atualizarAcertoMensal);
+    atualizarAcertoMensal();
 
     if (campoNome) {
       campoNome.removeAttribute("autofocus");

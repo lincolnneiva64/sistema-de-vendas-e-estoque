@@ -38,6 +38,8 @@ const clienteId={value:''},clienteBusca={value:''},vencimentoVenda={value:''},cl
 const clientesConsumoProprioVenda=new Set(['6','10','1078','1086']);
 let clienteSelecionado=null,vendaEdicaoVenda=null,clienteBuscaTimer=null,clienteBuscaAbortController=null;
 let clienteResumoSuspenso=false,clienteIndexAtivo=-1;
+let vencimentoEscolhidoManualmente=false;
+function atualizarVencimentoMensalCliente(){}
 const clienteSugestoesBox={style:{}};
 const normalizarTextoCliente=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const usarVencimentoAutomaticoMobile=()=>false,calcularVencimentoCliente=()=> '2026-12-27';

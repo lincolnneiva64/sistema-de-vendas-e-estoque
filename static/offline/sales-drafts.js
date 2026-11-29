@@ -49,9 +49,14 @@ export function projectAssembly(value) {
         || !date(value.data_venda) || !date(value.data_vencimento)) throw new Error('Montagem local inválida.');
     const cliente = value.cliente == null ? null : {
         id: value.cliente.id, nome: value.cliente.nome, prazo: value.cliente.prazo,
+        acerto_mensal: value.cliente.acerto_mensal === true,
+        dia_acerto_mensal: value.cliente.dia_acerto_mensal ?? null,
     };
     if (cliente && (!id(cliente.id) || !string(cliente.nome) || !Number.isSafeInteger(cliente.prazo) || cliente.prazo < 0))
         throw new Error('Cliente do rascunho inválido.');
+    if (cliente?.acerto_mensal && (!Number.isInteger(cliente.dia_acerto_mensal)
+        || cliente.dia_acerto_mensal < 1 || cliente.dia_acerto_mensal > 31))
+        throw new Error('Dia do acerto mensal inválido.');
     const itens = value.itens.map(item => {
         if (!id(item.produto_id) || !string(item.produto_nome) || !string(item.unidade, 50)
             || !decimal(item.quantidade) || Number(item.quantidade) <= 0 || !decimal(item.preco_unitario)
@@ -77,6 +82,7 @@ export function projectAssembly(value) {
     }
     return {cliente, operador: value.operador, tipo_venda: value.tipo_venda, lancamento,
         data_venda: value.data_venda, data_vencimento: value.data_vencimento, itens,
+        vencimento_manual: value.vencimento_manual !== false,
         total_referencia: itens.reduce((sum, item) => sum + Number(item.subtotal_referencia), 0).toFixed(2)};
 }
 

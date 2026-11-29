@@ -1,9 +1,10 @@
 {% extends 'estoque/relatorios/base.html' %}
 {% load static relatorios %}
-{% block classe_relatorios %}relatorios-investigacao{% endblock %}
+{% block title %}Análise de vendas por classes e produtos{% endblock %}
+{% block classe_relatorios %}relatorios-investigacao classes-analise classes-comparacao{% endblock %}
 {% block relatorio %}
-<p><a href="{{ vendas_url }}">Voltar ao resumo de vendas</a>{% if classe_selecionada %} · <a href="{{ classes_url }}">Ver todas as classes</a>{% endif %}</p>
-<h1>{% if classe_selecionada %}{{ classe_selecionada.nome }} — investigar produtos{% else %}Quais classes mudaram as vendas?{% endif %}</h1>
+{% include 'estoque/relatorios/classes_navegacao.html' with ativo='comparacao' %}
+{% if classe_selecionada %}<p><a href="{{ classes_url }}">Ver todas as classes</a></p><h2>{{ classe_selecionada.nome }} — investigar produtos</h2>{% endif %}
 <form method="get" class="relatorios-filtros" id="relatorios-filtros-vendas">
 {{ form.non_field_errors }}{% for campo in form %}<div><label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>{% endfor %}
 {% if evolucao_form %}<div><label for="{{ evolucao_form.comparacao.id_for_label }}">Comparar com</label>{{ evolucao_form.comparacao }}</div>{% endif %}
@@ -11,7 +12,7 @@
 </form>
 {{ periodos_datas|json_script:'relatorios-periodos-datas' }}<script defer src="{% static 'estoque/relatorios-filtros.js' %}"></script>
 {% if investigacao %}{% if investigacao.disponivel %}
-{% include 'estoque/relatorios/investigacao_periodos.html' %}
+{% if classe_selecionada %}{% include 'estoque/relatorios/investigacao_periodos.html' %}{% endif %}
 <p class="ordenacao-status" role="status" id="ordenacao-status"></p>
 <div id="investigacao-resultados">
 <p class="grafico-nota">Classes do cadastro atual; as notas não guardam a classe da época.</p>
@@ -26,17 +27,34 @@
 {% include 'estoque/relatorios/investigacao_lista.html' with lista=produtos_investigados.linhas titulo='Produtos da classe' tipo='produtos' campo_pagina='pagina_investigacao' ancora='produtos-investigados' %}
 {% else %}<p class="relatorios-aviso">{{ produtos_investigados.motivo }}</p>{% endif %}
 {% else %}
-<p>O faturamento passou de <strong>{{ investigacao.anterior|moeda_br }}</strong> para <strong>{{ investigacao.atual|moeda_br }}</strong>: <strong>{{ investigacao.diferenca|moeda_sinal_br }}</strong>{% if investigacao.percentual != None %} ({{ investigacao.percentual|numero_sinal_br }}%){% endif %}.</p>
-{% if investigacao.queda %}<p><strong>Maior redução:</strong> <a href="{{ investigacao.queda.url }}">{{ investigacao.queda.nome }}</a>, {{ investigacao.queda.diferenca|moeda_sinal_br }}.</p>{% endif %}
-{% if investigacao.alta %}<p><strong>Maior crescimento:</strong> <a href="{{ investigacao.alta.url }}">{{ investigacao.alta.nome }}</a>, {{ investigacao.alta.diferenca|moeda_sinal_br }}.</p>{% endif %}
+<section class="classes-bloco" aria-labelledby="classes-resumo-titulo">
+<h2 id="classes-resumo-titulo">Resumo da comparação</h2>
+<dl class="classes-resumo-grade">
+  <div><dt>Faturamento anterior</dt><dd>{{ investigacao.anterior|moeda_br }}<small>Período anterior: {{ desempenho.referencia_inicio|date:'d/m/Y' }} a {{ desempenho.referencia_fim|date:'d/m/Y' }}</small></dd></div>
+  <div><dt>Faturamento atual</dt><dd>{{ investigacao.atual|moeda_br }}<small>Período atual: {{ desempenho.inicio|date:'d/m/Y' }} a {{ desempenho.fim|date:'d/m/Y' }}</small></dd></div>
+  <div><dt>Variação do faturamento</dt><dd>{{ investigacao.diferenca|moeda_sinal_br }}<small>{% if investigacao.percentual != None %}{{ investigacao.percentual|numero_sinal_br }}%{% else %}Sem base para calcular o percentual{% endif %}</small></dd></div>
+</dl>
+{% if desempenho.inclui_hoje %}<p>Hoje está parcial e fica fora desta comparação. Os indicadores do resumo mantêm o filtro escolhido.</p>{% endif %}
+</section>
+<section class="classes-bloco" aria-labelledby="classes-destaques-titulo">
+<h2 id="classes-destaques-titulo">Destaques</h2>
+<div class="classes-destaques">
+  <div><h3>Classe com maior redução</h3>{% if investigacao.queda %}<p><a href="{{ investigacao.queda.url }}">{{ investigacao.queda.nome }}</a></p><strong class="{% if investigacao.queda.diferenca > 0 %}classes-valor-positivo{% elif investigacao.queda.diferenca < 0 %}classes-valor-negativo{% endif %}">{{ investigacao.queda.diferenca|moeda_sinal_br }}</strong>{% else %}<p>Nenhuma redução neste período.</p>{% endif %}</div>
+  <div><h3>Classe com maior crescimento</h3>{% if investigacao.alta %}<p><a href="{{ investigacao.alta.url }}">{{ investigacao.alta.nome }}</a></p><strong class="{% if investigacao.alta.diferenca > 0 %}classes-valor-positivo{% elif investigacao.alta.diferenca < 0 %}classes-valor-negativo{% endif %}">{{ investigacao.alta.diferenca|moeda_sinal_br }}</strong>{% else %}<p>Nenhum crescimento neste período.</p>{% endif %}</div>
+</div>
+</section>
+<section class="classes-bloco" aria-labelledby="classes-comparacao-titulo">
+<h2 id="classes-comparacao-titulo">Comparação por classes</h2>
+<span class="classes-ordenacao-titulo">Ordenar por</span>
 {% include 'estoque/relatorios/investigacao_ordem.html' %}
 <p>Na opção “Maior mudança em reais”, vale o tamanho da diferença, não a porcentagem.</p>
 <p><a href="{{ alternar_classes_sem_vendas_url }}">{% if mostrar_classes_sem_vendas %}Ocultar classes sem vendas{% else %}Mostrar classes sem vendas{% endif %}</a></p>
 <div id="classes-investigadas" class="relatorios-tabela tabela-comercial tabela-comercial--sintese tabela-ordenavel clientes-tabela investigacao-tabela" role="region" aria-label="Faturamento das classes" tabindex="0"><table>
 <colgroup><col class="col-nome"><col class="col-valor"><col class="col-valor"><col class="col-diferenca"><col class="col-percentual"></colgroup>
 <caption>Selecione uma classe para investigar seus produtos</caption>{% include 'estoque/relatorios/investigacao_cabecalhos.html' %}
-<tbody>{% for linha in classes_exibidas %}<tr><th scope="row"><a href="{{ linha.url }}">{{ linha.nome }}</a></th><td data-label="Antes">{{ linha.anterior|moeda_br }}</td><td data-label="Agora">{{ linha.atual|moeda_br }}</td><td data-label="Diferença (R$)">{{ linha.diferenca|moeda_sinal_br }}</td><td data-label="Variação (%)">{% if linha.percentual != None %}{{ linha.percentual|numero_sinal_br }}%{% else %}Sem base para calcular{% endif %}</td></tr>{% empty %}<tr><td colspan="5">Nenhuma classe com vendas nestes períodos.</td></tr>{% endfor %}</tbody>
-<tfoot><tr><th scope="row">Total — confere ao centavo</th><td data-label="Antes">{{ investigacao.anterior|moeda_br }}</td><td data-label="Agora">{{ investigacao.atual|moeda_br }}</td><td data-label="Diferença (R$)">{{ investigacao.diferenca|moeda_sinal_br }}</td><td data-label="Variação total">{% if investigacao.percentual != None %}{{ investigacao.percentual|numero_sinal_br }}%{% else %}Sem base para calcular{% endif %}</td></tr></tfoot></table></div>
+<tbody>{% for linha in classes_exibidas %}<tr><th scope="row"><a href="{{ linha.url }}">{{ linha.nome }}</a></th><td data-label="Antes">{{ linha.anterior|moeda_br }}</td><td data-label="Agora">{{ linha.atual|moeda_br }}</td><td data-label="Diferença (R$)" class="{% if linha.diferenca > 0 %}classes-valor-positivo{% elif linha.diferenca < 0 %}classes-valor-negativo{% endif %}">{{ linha.diferenca|moeda_sinal_br }}</td><td data-label="Variação (%)" class="{% if linha.percentual > 0 %}classes-valor-positivo{% elif linha.percentual < 0 %}classes-valor-negativo{% endif %}">{% if linha.percentual != None %}{{ linha.percentual|numero_sinal_br }}%{% else %}Sem base para calcular{% endif %}</td></tr>{% empty %}<tr><td colspan="5">Nenhuma classe com vendas nestes períodos.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th scope="row">Total — confere ao centavo</th><td data-label="Antes">{{ investigacao.anterior|moeda_br }}</td><td data-label="Agora">{{ investigacao.atual|moeda_br }}</td><td data-label="Diferença (R$)" class="{% if investigacao.diferenca > 0 %}classes-valor-positivo{% elif investigacao.diferenca < 0 %}classes-valor-negativo{% endif %}">{{ investigacao.diferenca|moeda_sinal_br }}</td><td data-label="Variação total" class="{% if investigacao.percentual > 0 %}classes-valor-positivo{% elif investigacao.percentual < 0 %}classes-valor-negativo{% endif %}">{% if investigacao.percentual != None %}{{ investigacao.percentual|numero_sinal_br }}%{% else %}Sem base para calcular{% endif %}</td></tr></tfoot></table></div>
+</section>
 
 {% endif %}
 </div>

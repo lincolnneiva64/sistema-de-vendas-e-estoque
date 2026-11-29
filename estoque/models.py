@@ -8,6 +8,10 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from .utils import normalize_category_name
 
+CONDICOES_HABITUAIS_CLIENTE_DISPONIVEIS = getattr(
+    settings, "CLIENTES_CONDICOES_HABITUAIS_DISPONIVEIS", True,
+)
+
 
 PRECOS_PRODUTO_CONTROLADOS = frozenset({
     "preco_compra", "preco_compra_fracionado", "preco_vista", "preco_prazo",
@@ -346,6 +350,21 @@ class Cliente(models.Model):
 
     vende_a_prazo = models.BooleanField(default=False)
     prazo_padrao_dias = models.PositiveIntegerField(default=0)
+    if CONDICOES_HABITUAIS_CLIENTE_DISPONIVEIS:
+        frequencia_compra = models.CharField(
+            max_length=20, blank=True, default="", db_default="",
+            choices=[("", "Automática / não informada"),
+                     ("varias_semana", "Mais de uma vez por semana"),
+                     ("semanal", "Semanal"), ("quinzenal", "Quinzenal"),
+                     ("mensal", "Mensal"), ("anual", "Anual"), ("ocasional", "Ocasional")],
+        )
+        acerto_mensal = models.BooleanField(default=False, db_default=False)
+        dia_acerto_mensal = models.PositiveSmallIntegerField(blank=True, null=True)
+    else:
+        # Sem coluna nova: nenhuma leitura/gravação do acordo é permitida.
+        frequencia_compra = ""
+        acerto_mensal = False
+        dia_acerto_mensal = None
     limite_credito = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -372,6 +391,14 @@ class Cliente(models.Model):
 
     class Meta:
         ordering = ["-ativo", "nome"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(acerto_mensal=False, dia_acerto_mensal__isnull=True)
+                           | Q(acerto_mensal=True, dia_acerto_mensal__isnull=False,
+                               dia_acerto_mensal__gte=1, dia_acerto_mensal__lte=31)),
+                name="cliente_acerto_mensal_dia_valido",
+            ),
+        ] if CONDICOES_HABITUAIS_CLIENTE_DISPONIVEIS else []
 
     def __str__(self):
         return self.nome

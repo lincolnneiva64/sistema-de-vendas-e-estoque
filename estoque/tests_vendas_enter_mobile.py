@@ -78,6 +78,7 @@ class EnterMobileTests(AvisosEdicaoMobileTests):
         let clienteResumoSuspenso=false,clienteDetalheRequisicao=0,condicoesPagamentoRevisao=0;
         function guardarClienteSelecionado(){}
         function atualizarCabecalhoCliente(){}
+        function atualizarOpcoesConsumoProprio(){}
         function atualizarPrazoEVencimentoCliente(){}
         function atualizarHistoricoProdutoCliente(){}
         function normalizarStatusCliente(){return '';}

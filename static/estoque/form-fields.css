@@ -1,0 +1,40 @@
+/* Neutral fields only: keep dimensions, focus and operational states unchanged. */
+body :is(.form-control, .form-select,
+  .clientes-field input, .clientes-field select, .clientes-field textarea,
+  .compras-field input, .compras-field select, .compras-field textarea,
+  .rc-field input, .rc-field select, .rc-field textarea,
+  .form-campo input, .form-campo select,
+  :where(#form-pedido) input, :where(#form-pedido) select, :where(#form-pedido) textarea,
+  .rc-cliente-busca-input
+):where(:enabled):not(:focus):not(:where(
+  [readonly], [aria-invalid="true"], [type="checkbox"], [type="radio"],
+  [type="hidden"], [type="button"], [type="submit"], [type="range"], [type="color"],
+  .is-invalid, .is-valid, :user-invalid, .cliente-duplicado-campo, .campo-erro,
+  .error, .erro, .alerta, .warning,
+  .was-validated *, .has-error *, .has-warning *, .alert *,
+  .clientes-field:has(.clientes-error) *, .compras-field:has(.compras-field-error) *
+)) {
+  --neutral-field-border: #94a3b8;
+  border-color: var(--neutral-field-border);
+}
+
+@media (hover: hover) {
+  body :is(.form-control, .form-select,
+    .clientes-field input, .clientes-field select, .clientes-field textarea,
+    .compras-field input, .compras-field select, .compras-field textarea,
+    .rc-field input, .rc-field select, .rc-field textarea,
+    .form-campo input, .form-campo select,
+    :where(#form-pedido) input, :where(#form-pedido) select, :where(#form-pedido) textarea,
+    .rc-cliente-busca-input
+  ):where(:enabled):not(:focus):not(:where(
+    [readonly], [aria-invalid="true"], [type="checkbox"], [type="radio"],
+    [type="hidden"], [type="button"], [type="submit"], [type="range"], [type="color"],
+    .is-invalid, .is-valid, :user-invalid, .cliente-duplicado-campo, .campo-erro,
+    .error, .erro, .alerta, .warning,
+    .was-validated *, .has-error *, .has-warning *, .alert *,
+    .clientes-field:has(.clientes-error) *, .compras-field:has(.compras-field-error) *
+  )):hover {
+    --neutral-field-border: #7c8fa8;
+    border-color: var(--neutral-field-border);
+  }
+}

@@ -358,6 +358,53 @@ class AnaliseConsolidadaTests(PostgreSQLIsoladoTests, TestCase):
             self.assertEqual(response.status_code,200)
             self.assertNotIn('analise',response.context)
 
+    def test_navegacao_dos_dois_relatorios_preserva_filtros_e_rotas(self):
+        from html.parser import HTMLParser
+
+        class Navegacao(HTMLParser):
+            def __init__(self, html):
+                super().__init__(); self.ativa = False; self.links = []; self.feed(html)
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == 'nav' and 'relatorios-classes-navegacao' in attrs.get('class', ''):
+                    self.ativa = True
+                if self.ativa and tag == 'a':
+                    self.links.append(attrs)
+
+            def handle_endtag(self, tag):
+                if tag == 'nav': self.ativa = False
+
+        self.item()
+        self.client.force_login(self.admin)
+        inicio = self.client.get(reverse('estoque:relatorios_inicio'))
+        self.assertContains(inicio, 'href="/relatorios/classes-produtos/"')
+        filtros = dict(periodo='personalizado', data_inicial='2026-11-01', data_final='2026-11-20',
+                       comparacao='ano_anterior', q='Produto A', ordem='lucro', modo='mensal',
+                       classe_de='c:Classe A', semanas_comparacao='4')
+        lucro = self.client.get(reverse('estoque:relatorios_classes_produtos'), filtros)
+        links = Navegacao(lucro.content.decode()).links
+        self.assertEqual(len(links), 2)
+        self.assertEqual(links[0]['aria-current'], 'page')
+        self.assertEqual(urlparse(links[1]['href']).path, reverse('estoque:relatorios_produtos'))
+        query = parse_qs(urlparse(links[1]['href']).query)
+        for campo, valor in filtros.items(): self.assertEqual(query[campo], [valor])
+        self.assertEqual(query['investigar'], ['classes'])
+        comparativo = self.client.get(links[1]['href'])
+        self.assertEqual(comparativo.status_code, 200)
+        self.assertContains(comparativo, 'Quais classes mudaram as vendas?')
+        links = Navegacao(comparativo.content.decode()).links
+        self.assertEqual(links[1]['aria-current'], 'page')
+        query = parse_qs(urlparse(links[0]['href']).query)
+        self.assertNotIn('investigar', query)
+        for campo, valor in filtros.items(): self.assertEqual(query[campo], [valor])
+        retorno = self.client.get(links[0]['href'])
+        self.assertEqual(retorno.status_code, 200)
+        self.assertEqual(retorno.context['analise']['total'], lucro.context['analise']['total'])
+        resumo = self.client.get(reverse('estoque:relatorios_vendas'), filtros)
+        self.assertNotContains(resumo, 'Investigar vendas por classes e produtos')
+        self.assertContains(resumo, 'Faturamento total da Santa Bárbara')
+
     def test_sem_dados_e_escape_de_nome_nao_geram_lucro_zero(self):
         r=self.analise()
         self.assertEqual(r['total']['faturamento'],0);self.assertIsNone(r['total']['lucro'])

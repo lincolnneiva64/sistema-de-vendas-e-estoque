@@ -362,7 +362,7 @@ select:focus {
 .form-campo input,
 .form-campo select {
   border-radius: 10px !important;
-  border: 1.5px solid #dcdcdc !important;
+  border: 1.5px solid var(--neutral-field-border, #dcdcdc) !important;
   padding: 10px 12px !important;
   transition: all 0.2s ease;
   background: #fff;
@@ -566,7 +566,7 @@ body {
 }
 .form-control {
   border-radius: 10px !important;
-  border: 1.5px solid #dcdcdc !important;
+  border: 1.5px solid var(--neutral-field-border, #dcdcdc) !important;
   padding: 10px 12px !important;
   background: #fff !important;
   transition: all 0.2s ease;

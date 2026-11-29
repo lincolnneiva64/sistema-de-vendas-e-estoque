@@ -1,0 +1,54 @@
+/* Only the two class reports; financial tables retain their existing styles. */
+.classes-analise .classes-cabecalho {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin:0 0 9px}
+.classes-analise .classes-cabecalho h1 {margin:0;font-size:clamp(18px,1.65vw,23px);font-weight:750;line-height:1.3;color:#172b43}
+.classes-analise .classes-cabecalho>a {font-size:12px}
+.classes-analise .relatorios-classes-navegacao {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.classes-analise .relatorios-classes-navegacao a {display:block;padding:7px 11px;border:1px solid #94a3b8;border-radius:6px;background:#f8fafc;text-decoration:none;color:#334155;line-height:1.4;min-width:0}
+.classes-analise .relatorios-classes-navegacao strong {display:block;font-size:12px;font-weight:650}
+.classes-analise .relatorios-classes-navegacao small {display:block;font-size:11px;color:#52647b}
+.classes-analise .relatorios-classes-navegacao a[aria-current=page] {background:#e8f1fc;border-color:#316ca9;box-shadow:inset 0 -2px #316ca9;color:#174c83}
+.classes-analise .relatorios-classes-navegacao a:hover {background:#edf3fa}
+.classes-analise .relatorios-classes-navegacao a:focus-visible {outline:2px solid #2563eb;outline-offset:2px}
+.classes-comparacao {padding:10px 14px;color:#172b43;font-size:12px}
+.classes-comparacao .relatorios-filtros {gap:6px;padding:8px;margin-bottom:10px;background:#f8faff;border:1px solid #cfdef2;border-radius:7px;align-items:flex-end}
+.classes-comparacao .relatorios-filtros>div {flex:1 1 110px;min-width:100px}
+.classes-comparacao .relatorios-filtros label {font-size:10px;font-weight:650;margin-bottom:3px}
+.classes-comparacao .relatorios-filtros input,.classes-comparacao .relatorios-filtros select,.classes-comparacao .relatorios-filtros button {min-height:30px;padding:4px 7px;font-size:11px}
+.classes-comparacao .relatorios-filtros button {background:#0868c9;border-color:#0868c9;padding-inline:15px}
+.classes-comparacao .relatorios-filtros .errorlist {color:#9e2334;font-size:11px}
+.classes-comparacao .classes-bloco {min-width:0;margin:10px 0;padding:12px;border:1px solid #94a3b8;border-radius:7px;background:#f8fafc}
+.classes-comparacao .classes-bloco h2 {margin:0 0 9px;font-size:15px;color:#243f5f}
+.classes-comparacao .classes-bloco p {margin:6px 0;font-size:12px;line-height:1.5}
+.classes-comparacao .classes-resumo-grade {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.classes-comparacao .classes-resumo-grade>div {padding:8px 10px;border:1px solid #b6c4d4;border-radius:5px;background:#fff;min-width:0}
+.classes-comparacao .classes-resumo-grade dt {font-size:11px;font-weight:600;color:#52647b}
+.classes-comparacao .classes-resumo-grade dd {margin:5px 0 0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.classes-comparacao .classes-resumo-grade small {display:block;font-size:11px;color:#52647b;font-weight:400;margin-top:3px}
+.classes-comparacao .classes-destaques {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.classes-comparacao .classes-destaques>div {min-width:0;padding:8px 10px;background:#fff;border:1px solid #b6c4d4;border-radius:5px}
+.classes-comparacao .classes-destaques h3 {font-size:12px;margin:0 0 5px;color:#334155}
+.classes-comparacao .classes-ordenacao-titulo {display:block;font-weight:650;margin-bottom:5px}
+.classes-comparacao .investigacao-ordem {display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+.classes-comparacao .investigacao-ordem a {padding:5px 8px;border:1px solid #94a3b8;border-radius:5px;background:#fff;font-size:12px;text-decoration:none}
+.classes-comparacao .investigacao-ordem a[aria-current=true] {background:#e8f1fc;border-color:#316ca9;color:#174c83;font-weight:700}
+@media(max-width:767px) {
+  .classes-analise .relatorios-classes-navegacao {display:grid;grid-template-columns:minmax(0,1fr)}
+  .classes-analise .relatorios-classes-navegacao a {width:100%;box-sizing:border-box}
+  .classes-comparacao .classes-resumo-grade,.classes-comparacao .classes-destaques {grid-template-columns:minmax(0,1fr)}
+  .classes-comparacao .relatorios-filtros>div {width:auto;flex:1 1 calc(50% - 8px);min-width:0}
+  .classes-comparacao .relatorios-filtros input,.classes-comparacao .relatorios-filtros select,.classes-comparacao .relatorios-filtros button {font-size:12px;min-height:36px}
+  .classes-comparacao .relatorios-filtros input,.classes-comparacao .relatorios-filtros select {width:100%;min-width:0}
+  .classes-comparacao .relatorios-filtros button {width:100%}
+  .classes-comparacao .classes-bloco {padding:9px}
+}
+
+/* Final refinement: signed values and secondary product text only. */
+.classes-comparacao .classes-valor-positivo {color:#236537}
+.classes-comparacao .classes-valor-negativo {color:#993044}
+.analise-consolidada.classes-analise .ac-tabela .ac-produto :is(small,.ac-unidade,.ac-clientes,.ac-sinais,.ac-variacao,.ac-apresentacao-botao,.ac-comparacao,.ac-media-unidade) {font-size:11px}
+.analise-consolidada.classes-analise .ac-tabela .ac-classe .ac-classe-botao small {font-size:11px}
+.analise-consolidada.classes-analise .ac-tabela .ac-unidades-lista {font-size:11px}
+.analise-consolidada.classes-analise .ac-tabela .ac-quantidades-classe {font-size:12px}
+.analise-consolidada.classes-analise .ac-tabela .ac-clientes {font-weight:500}
+.analise-consolidada.classes-analise .ac-participacao-legenda {font-size:12px}
+.analise-consolidada.classes-analise .ac-participacao-margem {font-size:11px}

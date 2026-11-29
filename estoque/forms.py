@@ -557,6 +557,8 @@ class ClienteForm(forms.ModelForm):
             "referencia",
             "vende_a_prazo",
             "prazo_padrao_dias",
+            "acerto_mensal",
+            "dia_acerto_mensal",
             "limite_credito",
             "limite_aberto",
             "status_credito",
@@ -569,6 +571,10 @@ class ClienteForm(forms.ModelForm):
             "observacoes",
             "ativo",
         ]
+        if "acerto_mensal" not in {campo.name for campo in Cliente._meta.fields}:
+            fields = [campo for campo in fields if campo not in {
+                "frequencia_compra", "acerto_mensal", "dia_acerto_mensal",
+            }]
         widgets = {
             "nome": forms.TextInput(attrs={
                 "class": "form-control",
@@ -621,6 +627,10 @@ class ClienteForm(forms.ModelForm):
                 "placeholder": "",
             }),
             "limite_aberto": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "acerto_mensal": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "dia_acerto_mensal": forms.NumberInput(attrs={
+                "class": "form-control", "min": "1", "max": "31", "step": "1", "inputmode": "numeric",
+            }),
             "status_credito": forms.Select(attrs={"class": "form-select"}),
             "observacao_financeira": forms.Textarea(attrs={
                 "class": "form-control",
@@ -668,6 +678,18 @@ class ClienteForm(forms.ModelForm):
         if not nome:
             raise forms.ValidationError("Informe o nome do cliente.")
         return nome
+
+    def clean(self):
+        dados = super().clean()
+        if "acerto_mensal" not in self.fields:
+            return dados
+        if dados.get("acerto_mensal"):
+            dia = dados.get("dia_acerto_mensal")
+            if dia is None or not 1 <= dia <= 31:
+                self.add_error("dia_acerto_mensal", "Informe o dia do acerto, de 1 a 31.")
+        else:
+            dados["dia_acerto_mensal"] = None
+        return dados
 
     def clean_prazo_padrao_dias(self):
         prazo = self.cleaned_data.get("prazo_padrao_dias") or 0

@@ -3,7 +3,6 @@
 {% block classe_relatorios %}relatorios-resumo{% endblock %}
 {% block relatorio %}
 <h1>Resumo de vendas</h1>
-<p><a href="{% url 'estoque:relatorios_classes_produtos' %}?{{ request.GET.urlencode }}">Análise de vendas por classes e produtos</a></p>
 <form method="get" action="{% url 'estoque:relatorios_vendas' %}" class="relatorios-filtros" id="relatorios-filtros-vendas">
   {{ form.non_field_errors }}
   {% for campo in evolucao_form %}{% if campo.name == 'alcance' or campo.name == 'historico_inicio' or campo.name == 'historico_fim' or campo.name == 'comparacao' %}<input type="hidden" name="{{ campo.name }}" value="{{ campo.value|default_if_none:'' }}">{% endif %}{% endfor %}
@@ -15,9 +14,6 @@
 {{ periodos_datas|json_script:'relatorios-periodos-datas' }}
 <script defer src="{% static 'estoque/relatorios-filtros.js' %}?v=semanas-20261125"></script>
 {% if resumo %}
-<nav class="relatorios-filtro-rapido" aria-label="Investigar vendas">
-  <a class="relatorios-produto-analisar" href="{% url 'estoque:relatorios_produtos' %}?{{ filtros_query }}&amp;investigar=classes">Investigar vendas por classes e produtos</a>
-</nav>
 <p><strong>{{ inicio|date:'d/m/Y' }} até {{ fim|date:'d/m/Y' }}</strong> · Datas de Belém</p>
 <p>Valores pela data da venda. Faturamento não representa recebimento nem lucro. Vendas canceladas estão excluídas.</p>
 {% if faturamento_negocio %}

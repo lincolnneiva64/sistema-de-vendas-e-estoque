@@ -1,0 +1,15 @@
+{
+  "commit": "e191b28668c570ded3f53374abce8075ebacba64",
+  "fontes": {
+    "estoque/models.py": {
+      "sha256_arquivo_publicado": "7861d5ef75ca79c4864a40f615451cda59d1583c3de2b89d78527bc63fbab5f1",
+      "sha256_classe": "377e6e0b36401f7dff440d4ea04a24221285f1a76d201d5dbc10b6bd96f4a047",
+      "fixture": "Cliente_e191b28.py.txt"
+    },
+    "estoque/forms.py": {
+      "sha256_arquivo_publicado": "a22e79873c30695eda75451b86890f1000178d328afcee574296c8347fed0d54",
+      "sha256_classe": "b7c0f3a78938d598a8113cdc29bd48f393960ca6dd5300acc3058f5fab383e18",
+      "fixture": "ClienteForm_e191b28.py.txt"
+    }
+  }
+}

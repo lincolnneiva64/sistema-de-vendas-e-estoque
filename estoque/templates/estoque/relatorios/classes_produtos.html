@@ -1,10 +1,11 @@
 {% extends 'estoque/relatorios/base.html' %}
 {% load static l10n relatorios %}
 {% block title %}Análise de vendas por classes e produtos{% endblock %}
-{% block classe_relatorios %}analise-consolidada{% endblock %}
+{% block classe_relatorios %}analise-consolidada classes-analise{% endblock %}
 {% block relatorio %}
 <link rel="stylesheet" href="{% static 'estoque/analise-classes-produtos.css' %}?v=quedas-clareza-20261127">
-<header class="ac-cabecalho"><div><span class="ac-sobretitulo">RELATÓRIOS GERENCIAIS</span><h1><svg class="ac-titulo-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V12h4v8m3 0V7h4v13m3 0V3h4v17"/></svg>Análise de vendas por classes e produtos</h1></div><a href="{% url 'estoque:relatorios_vendas' %}?{{ request.GET.urlencode }}">Resumo de vendas</a></header>
+
+{% include 'estoque/relatorios/classes_navegacao.html' with ativo='rentabilidade' %}
 <form method="get" class="relatorios-filtros ac-filtros" id="relatorios-filtros-vendas">
   {{ form.non_field_errors }}{{ filtros.non_field_errors }}
   {% for campo in form %}<div><label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>{% endfor %}

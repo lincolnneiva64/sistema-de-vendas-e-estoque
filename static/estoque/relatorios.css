@@ -275,6 +275,8 @@ body:has(.relatorios-produtos) .atalho-despesa-global, body:has(.relatorios-prod
 @media (max-width: 700px) { .relatorios-produto-sugestoes button { min-height: 44px; } }
 .relatorios .relatorios-produto-analisar { padding: 10px 14px; min-height: 44px; border: 1px solid #167347; border-radius: 6px; color: #125c39; font-weight: 600; text-decoration: none; }
 .relatorios-produto-analisar[hidden], .relatorios-produto-sugestoes[hidden] { display: none; }
+.relatorios-classes-navegacao a { box-sizing: border-box; max-width: 100%; white-space: normal; }
+.relatorios-classes-navegacao a[aria-current="page"] { background: #eaf3ee; }
 .produto-indicadores > div > small { display: block; margin-top: 8px; color: #526575; font-size: .8rem; line-height: 1.4; }
 .produto-indicadores dd > small { font-size: .85rem; font-weight: 500; margin-top: 6px; }
 .produto-rentabilidade { margin: 24px 0; }

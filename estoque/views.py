@@ -14872,6 +14872,8 @@ def _resumo_cliente_venda(cliente, hoje=None):
         "id": cliente.id,
         "nome": cliente.nome,
         "prazo": cliente.prazo_padrao_dias or 0,
+        "acerto_mensal": cliente.acerto_mensal,
+        "dia_acerto_mensal": cliente.dia_acerto_mensal,
         "limite": str(cliente.limite_credito or 0),
         "status": cliente.status_credito,
         "status_label": cliente.get_status_credito_display(),
@@ -14960,6 +14962,8 @@ def clientes_autocomplete(request):
             "telefone_alternativo",
             "bairro",
             "prazo_padrao_dias",
+            *(["acerto_mensal", "dia_acerto_mensal"]
+              if hasattr(Cliente.acerto_mensal, "field") else []),
             "limite_credito",
             "status_credito",
         )
@@ -15033,6 +15037,8 @@ def clientes_autocomplete(request):
                 "id": cliente.id,
                 "nome": cliente.nome,
                 "prazo": cliente.prazo_padrao_dias or 0,
+                "acerto_mensal": cliente.acerto_mensal,
+                "dia_acerto_mensal": cliente.dia_acerto_mensal,
                 "limite": str(cliente.limite_credito or Decimal("0.00")),
                 "status": cliente.status_credito,
                 "status_label": cliente.get_status_credito_display() if hasattr(cliente, "get_status_credito_display") else cliente.status_credito,
