@@ -1,4 +1,4 @@
-/* One read-only request on first expansion; no customer/sale writes or global handlers. */
+/* Load the report and each customer's open accounts on first expansion. */
 (() => {
   'use strict';
   const secao = document.getElementById('desempenho-localidades');
@@ -6,7 +6,9 @@
   const corpo = secao.querySelector('[data-localidades-corpo]');
   const status = corpo.querySelector('[data-localidades-status]');
   const repetir = corpo.querySelector('[data-localidades-repetir]');
+  const prefixoRetorno = '#desempenho-localidades?';
   let carregado = false, carregando = false;
+  let localidadeSelecionada = null;
   function atualizarClientes(bloco) {
     const filtro = bloco.querySelector('[data-clientes-filtro]').value;
     const ordem = bloco.querySelector('[data-clientes-ordem]').value;
@@ -37,6 +39,107 @@
     bloco.querySelector('[data-clientes-contagem]').textContent = `${visiveis} de ${clientes.length} clientes. O filtro não altera os totais da localidade.`;
     bloco.querySelector('[data-clientes-vazio]').hidden = visiveis > 0;
   }
+  async function consultarTrecho(url, seletor) {
+    const resposta = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
+    if (!resposta.ok || resposta.redirected) throw Error('Consulta indisponível');
+    const documento = new DOMParser().parseFromString(await resposta.text(), 'text/html');
+    const conteudo = documento.querySelector(seletor);
+    if (!conteudo) throw Error('Conteúdo indisponível');
+    return conteudo;
+  }
+  async function carregarDividas(detalhe) {
+    if (detalhe.dataset.carregado || detalhe.hasAttribute('aria-busy')) return;
+    const painel = detalhe.querySelector('[data-localidades-dividas-corpo]');
+    const aviso = painel.querySelector('[role="status"]');
+    const tentar = painel.querySelector('[data-localidades-dividas-repetir]');
+    aviso.textContent = 'Consultando dívidas…';
+    tentar.hidden = true;
+    detalhe.setAttribute('aria-busy', 'true');
+    try {
+      const conteudo = await consultarTrecho(detalhe.dataset.localidadesDividasUrl, '[data-localidades-dividas-conteudo]');
+      painel.replaceChildren(conteudo);
+      detalhe.dataset.carregado = 'true';
+    } catch (_) {
+      aviso.textContent = 'Não foi possível consultar as dívidas.';
+      tentar.hidden = false;
+    } finally {
+      detalhe.removeAttribute('aria-busy');
+    }
+  }
+  function prepararRecebimento(link) {
+    const destino = new URL(link.href);
+    const retorno = new URL(window.location.href);
+    const consulta = new URL(secao.dataset.localidadesUrl, retorno);
+    const camposPeriodo = ['periodo', 'data_inicial', 'data_final'];
+    retorno.pathname = consulta.pathname;
+    retorno.searchParams.delete('secao');
+    consulta.searchParams.delete('secao');
+    for (const nome of new Set(consulta.searchParams.keys())) {
+      if (camposPeriodo.includes(nome) || !retorno.searchParams.has(nome)) {
+        retorno.searchParams.delete(nome);
+        for (const valor of consulta.searchParams.getAll(nome)) retorno.searchParams.append(nome, valor);
+      }
+    }
+
+    const bloco = link.closest('[data-localidade-clientes]');
+    const estado = new URLSearchParams({
+      cliente: link.closest('[data-cliente-localidade]').dataset.clienteLocalidade,
+      filtro: bloco.querySelector('[data-clientes-filtro]').value,
+      ordem: bloco.querySelector('[data-clientes-ordem]').value,
+      dividas: '1',
+    });
+    retorno.hash = prefixoRetorno + estado;
+    destino.searchParams.set('next', retorno.pathname + retorno.search + retorno.hash);
+    link.href = destino.href;
+  }
+  function definirLocalidade(botao, linha, abrir) {
+    botao.setAttribute('aria-expanded', String(abrir));
+    botao.querySelector('[data-localidade-seta]').textContent = abrir ? '▾' : '▸';
+    linha.hidden = !abrir;
+  }
+  function alternarDestaque(linha) {
+    const novaSelecao = linha === localidadeSelecionada ? null : linha;
+    localidadeSelecionada?.classList.remove('localidades-selecionada');
+    localidadeSelecionada = novaSelecao;
+    localidadeSelecionada?.classList.add('localidades-selecionada');
+    corpo.querySelectorAll('[data-localidade-destaque]').forEach(cartao => {
+      cartao.setAttribute('aria-pressed', String(cartao.getAttribute('aria-controls') === localidadeSelecionada?.id));
+    });
+    return localidadeSelecionada;
+  }
+  function restaurarRetorno() {
+    if (!window.location.hash.startsWith(prefixoRetorno)) return;
+    const estado = new URLSearchParams(window.location.hash.slice(prefixoRetorno.length));
+    const clienteId = estado.get('cliente');
+    if (!/^[1-9]\d{0,18}$/.test(clienteId)) return;
+    const cliente = document.getElementById('localidades-cliente-' + clienteId);
+    if (!cliente || !corpo.contains(cliente)) {
+      secao.scrollIntoView({block: 'start'});
+      return;
+    }
+    const bloco = cliente.closest('[data-localidade-clientes]');
+    const linha = bloco.closest('.localidades-detalhe');
+    const resumo = linha.previousElementSibling;
+    definirLocalidade(resumo.querySelector('[data-localidade-abrir]'), linha, true);
+    alternarDestaque(resumo);
+
+    const filtro = bloco.querySelector('[data-clientes-filtro]');
+    const ordem = bloco.querySelector('[data-clientes-ordem]');
+    for (const [controle, valor] of [[filtro, estado.get('filtro')], [ordem, estado.get('ordem')]]) {
+      if ([...controle.options].some(opcao => opcao.value === valor)) controle.value = valor;
+    }
+    atualizarClientes(bloco);
+    if (cliente.hidden) {
+      filtro.value = 'todos';
+      atualizarClientes(bloco);
+    }
+
+    const detalhe = cliente.querySelector('[data-localidades-dividas-url]');
+    if (detalhe && estado.get('dividas') === '1') detalhe.open = true;
+    const foco = detalhe?.querySelector('summary') || cliente;
+    foco.focus({preventScroll: true});
+    foco.scrollIntoView({block: 'center'});
+  }
   async function carregar() {
     if (carregado || carregando) return;
     carregando = true;
@@ -44,20 +147,10 @@
     repetir.hidden = true;
     corpo.setAttribute('aria-busy', 'true');
     try {
-      const resposta = await fetch(secao.dataset.localidadesUrl, {credentials: 'same-origin', cache: 'no-store'});
-      if (!resposta.ok || resposta.redirected) throw Error('Consulta indisponível');
-      const documento = new DOMParser().parseFromString(await resposta.text(), 'text/html');
-      const conteudo = documento.querySelector('[data-localidades-conteudo]');
-      if (!conteudo) throw Error('Conteúdo indisponível');
+      const conteudo = await consultarTrecho(secao.dataset.localidadesUrl, '[data-localidades-conteudo]');
       corpo.replaceChildren(conteudo);
       corpo.querySelectorAll('[data-localidade-clientes]').forEach(atualizarClientes);
-      corpo.querySelectorAll('.localidades-atalhos a:last-child').forEach(link => {
-        const destino = new URL(link.href);
-        const retorno = new URL(window.location.href);
-        retorno.hash = 'desempenho-localidades';
-        destino.searchParams.set('next', retorno.pathname + retorno.search + retorno.hash);
-        link.href = destino.href;
-      });
+      restaurarRetorno();
       carregado = true;
     } catch (_) {
       status.textContent = 'Não foi possível consultar as localidades. Confira sua conexão e sua sessão e tente novamente.';
@@ -68,6 +161,16 @@
     }
   }
   secao.addEventListener('toggle', () => { if (secao.open) carregar(); });
+  corpo.addEventListener('toggle', event => {
+    const detalhe = event.target;
+    if (!detalhe.matches('[data-localidades-dividas-url]')) return;
+    const nome = detalhe.closest('[data-cliente-localidade]').querySelector('[data-localidades-cliente-abrir]');
+    nome.setAttribute('aria-expanded', String(detalhe.open));
+    if (detalhe.open) {
+      prepararRecebimento(detalhe.querySelector('[data-localidades-receber]'));
+      carregarDividas(detalhe);
+    }
+  }, true);
   repetir.addEventListener('click', carregar);
   corpo.addEventListener('change', event => {
     if (event.target.matches('[data-clientes-filtro], [data-clientes-ordem]')) {
@@ -75,13 +178,59 @@
     }
   });
   corpo.addEventListener('click', event => {
-    const botao = event.target.closest('[data-localidade-abrir]');
-    if (!botao) return;
-    const linha = document.getElementById(botao.getAttribute('aria-controls'));
+    const receber = event.target.closest('[data-localidades-receber]');
+    if (receber) {
+      prepararRecebimento(receber);
+      return;
+    }
+    const botaoNome = event.target.closest('[data-localidades-cliente-abrir]');
+    if (botaoNome) {
+      const detalhe = document.getElementById(botaoNome.getAttribute('aria-controls'));
+      if (detalhe && corpo.contains(detalhe)) detalhe.open = !detalhe.open;
+      return;
+    }
+    const cartao = event.target.closest('[data-localidade-destaque]');
+    if (cartao) {
+      const resumo = document.getElementById(cartao.getAttribute('aria-controls'));
+      if (resumo && corpo.contains(resumo) && alternarDestaque(resumo)) {
+        resumo.focus({preventScroll: true});
+        resumo.scrollIntoView({block: 'start'});
+      }
+      return;
+    }
+    if (event.target.closest('[data-localidades-dividas-repetir]')) {
+      carregarDividas(event.target.closest('[data-localidades-dividas-url]'));
+      return;
+    }
+    const acionador = event.target.closest('[data-localidade-abrir], [data-localidade-pendente]');
+    if (!acionador) {
+      const resumo = event.target.closest('[data-localidade-resumo]');
+      if (resumo) alternarDestaque(resumo);
+      return;
+    }
+    const linha = document.getElementById(acionador.getAttribute('aria-controls'));
     if (!linha || !corpo.contains(linha)) return;
-    const abrir = botao.getAttribute('aria-expanded') !== 'true';
-    botao.setAttribute('aria-expanded', String(abrir));
-    botao.querySelector('[data-localidade-seta]').textContent = abrir ? '▾' : '▸';
-    linha.hidden = !abrir;
+
+    const pendente = acionador.hasAttribute('data-localidade-pendente');
+    const resumo = linha.previousElementSibling;
+    const botao = pendente ? resumo.querySelector('[data-localidade-abrir]') : acionador;
+    if (!pendente && resumo === localidadeSelecionada) {
+      alternarDestaque(resumo);
+      return;
+    }
+    const abrir = pendente || localidadeSelecionada !== null || botao.getAttribute('aria-expanded') !== 'true';
+    if (!pendente && abrir) alternarDestaque(resumo);
+    definirLocalidade(botao, linha, abrir);
+    if (pendente) {
+      const bloco = linha.querySelector('[data-localidade-clientes]');
+      const filtro = bloco.querySelector('[data-clientes-filtro]');
+      filtro.value = 'todos';
+      atualizarClientes(bloco);
+      botao.focus();
+    }
   });
+  if (window.location.hash.startsWith(prefixoRetorno)) {
+    secao.open = true;
+    carregar();
+  }
 })();

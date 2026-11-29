@@ -1,11 +1,11 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'estoque/relatorios-localidades.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'estoque/relatorios-localidades.css' %}?v=8">
 <details id="desempenho-localidades" class="localidades-relatorio"
          data-localidades-url="{% url 'estoque:relatorios_vendas' %}?{{ filtros_query }}&amp;secao=localidades">
-  <summary>Desempenho por bairro/localidade <span>Vendas comparadas e situação financeira atual</span></summary>
+  <summary>Desempenho por bairro/localidade <span>Vendas do período e situação financeira atual</span></summary>
   <div class="localidades-corpo" data-localidades-corpo>
     <p data-localidades-status role="status" aria-live="polite"></p>
     <button type="button" data-localidades-repetir hidden>Tentar novamente</button>
   </div>
 </details>
-<script defer src="{% static 'estoque/relatorios-localidades.js' %}?v=2"></script>
+<script defer src="{% static 'estoque/relatorios-localidades.js' %}?v=7"></script>

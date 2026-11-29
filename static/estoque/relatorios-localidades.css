@@ -4,14 +4,18 @@
 .localidades-relatorio>summary>span {margin-left:8px;font-size:14px;font-weight:500;color:#41536a}
 .localidades-relatorio .localidades-corpo {padding-bottom:10px;min-width:0}
 .localidades-relatorio [hidden] {display:none!important}
+.localidades-relatorio .localidades-pendente .localidades-abrir {color:#174c83;text-decoration:underline}
 .localidades-relatorio h2 {font-size:18px;font-weight:750;margin:0 0 9px;color:#203a57}
 .localidades-relatorio h3 {font-size:15px;font-weight:700;margin:0 0 8px;color:#243f5f}
 .localidades-relatorio p {font-size:14px;line-height:1.5;margin:8px 0}
 .localidades-relatorio .localidades-bloco {padding:10px;margin:8px 0;border:1px solid #a2b2c5;border-radius:6px;background:#fff;min-width:0}
 .localidades-relatorio .localidades-nota {color:#41536a;font-size:13px;font-weight:500}
 .localidades-relatorio .localidades-destaques {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.localidades-relatorio .localidades-destaques>div {padding:8px 10px;background:#f8fafc;border:1px solid #b6c4d4;border-radius:5px;min-width:0}
-.localidades-relatorio .localidades-destaques a {font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.localidades-relatorio .localidades-destaques>* {padding:8px 10px;background:#f8fafc;border:1px solid #b6c4d4;border-radius:5px;min-width:0}
+.localidades-relatorio .localidades-destaques>button {color:#174c83;font:inherit;font-size:15px;font-weight:650;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.localidades-relatorio .localidades-destaque-titulo {display:block;margin-bottom:8px;font-weight:700;color:#243f5f}
+.localidades-relatorio .localidades-destaque-nome {text-decoration:underline}
+.localidades-relatorio .localidades-destaques>button:is(:hover,[aria-pressed="true"]) {background:#e8f1fc}
 .localidades-relatorio .localidades-destaques strong {display:block;font-size:20px;font-weight:750;margin-top:5px}
 .localidades-relatorio .localidades-positivo {color:#236537}
 .localidades-relatorio .localidades-negativo {color:#993044}
@@ -25,9 +29,14 @@
 .localidades-relatorio caption {caption-side:top;padding:8px;text-align:left;font-size:13px;font-weight:500;color:#41536a}
 .localidades-relatorio small {display:block;font-size:13px;margin-top:4px;font-weight:500;line-height:1.4}
 .localidades-relatorio [data-localidade-resumo]>td {font-weight:650}
+.localidades-relatorio [data-localidade-resumo] {scroll-margin-top:12px;cursor:pointer}
+.localidades-relatorio [data-localidade-resumo].localidades-selecionada {outline:2px solid #316ca9;outline-offset:-2px}
+.localidades-relatorio [data-localidade-resumo].localidades-selecionada,
+.localidades-relatorio [data-localidade-resumo].localidades-selecionada>* {background-color:#e4effd}
 .localidades-relatorio .localidades-conciliacao :is(td,tfoot th) {font-weight:650}
 .localidades-relatorio .localidades-conciliacao tr>:first-child {width:50%}
-.localidades-relatorio .localidades-clientes th>a {font-size:16px;font-weight:750;color:#174c83}
+.localidades-relatorio .localidades-clientes .localidades-cliente-nome {font-size:16px;font-weight:750}
+.localidades-relatorio .localidades-clientes button.localidades-cliente-nome {color:#174c83;overflow-wrap:anywhere}
 .localidades-relatorio .localidades-cliente-vencido,.localidades-relatorio .localidades-cliente-atraso {font-size:16px;font-weight:750}
 .localidades-relatorio .localidades-abrir {border:0;background:transparent;color:#175d99;font:inherit;font-weight:650;text-align:left;padding:0;cursor:pointer;min-height:28px;max-width:100%}
 .localidades-relatorio .localidades-abrir:focus-visible {outline:2px solid #2563eb;outline-offset:2px}
@@ -46,10 +55,15 @@
 .localidades-relatorio .localidades-comercial-alerta {color:#71470c;font-weight:700}
 .localidades-relatorio .localidades-atraso-medio {color:#795112;font-weight:600}
 .localidades-relatorio .localidades-atraso-alto {color:#993044;font-weight:600}
-.localidades-relatorio .localidades-atalhos {display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px}
-.localidades-relatorio .localidades-atalhos a {display:inline-flex;align-items:center;justify-content:center;min-height:40px;font-size:14px;font-weight:650;color:#174c83}
 .localidades-relatorio .localidades-conferencia-financeira>summary {cursor:pointer;color:#175d99;min-height:28px}
-.localidades-relatorio [data-localidades-repetir] {padding:7px 12px;border:1px solid #94a3b8;border-radius:5px;background:#fff;color:#175d99}
+.localidades-relatorio :is([data-localidades-repetir],[data-localidades-dividas-repetir]) {padding:7px 12px;border:1px solid #94a3b8;border-radius:5px;background:#fff;color:#175d99}
+.localidades-relatorio .localidades-dividas {margin-top:6px}
+.localidades-relatorio .localidades-dividas>summary {padding:8px 0;cursor:pointer;color:#174c83;font-weight:700}
+.localidades-relatorio .localidades-dividas>a {display:inline-flex;align-items:center;min-height:44px;color:#174c83}
+.localidades-relatorio .localidades-divida {margin:6px 0;padding:8px;border:1px solid #b6c4d4;border-radius:5px;background:#fff;font-size:13px}
+.localidades-relatorio .localidades-divida dl {margin:4px 0 0;font-weight:500}
+.localidades-relatorio .localidades-divida dl>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+.localidades-relatorio .localidades-divida dd {margin:0;text-align:left}
 @media(max-width:760px) {
   .localidades-relatorio {padding:0 8px}
   .localidades-relatorio>summary>span {display:block;margin:4px 0 0 16px}
@@ -77,17 +91,20 @@
   .localidades-relatorio .localidades-cliente-anterior {grid-column:1;grid-row:4}
   .localidades-relatorio .localidades-cliente-atual {grid-column:2;grid-row:4}
   .localidades-relatorio .localidades-cliente-saldo {grid-column:1/-1;grid-row:5}
+  .localidades-relatorio .localidades-sem-comparacao :is(.localidades-cliente-vencido,.localidades-cliente-atraso) {grid-row:2}
+  .localidades-relatorio .localidades-sem-comparacao .localidades-cliente-atual {grid-column:1/-1;grid-row:3}
+  .localidades-relatorio .localidades-sem-comparacao .localidades-cliente-saldo {grid-row:auto}
   .localidades-relatorio .localidades-clientes .localidades-cliente-saldo {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;border-top:1px solid #d6e0eb;padding-top:7px}
   .localidades-relatorio .localidades-cliente-saldo::before {margin-bottom:0}
   .localidades-relatorio .localidades-cliente-saldo small {flex-basis:100%;margin-top:0}
   .localidades-relatorio .localidades-controles label {min-width:100%;flex-basis:100%}
   .localidades-relatorio .localidades-controles select {min-height:44px}
-  .localidades-relatorio .localidades-atalhos {gap:6px;margin-top:8px}
-  .localidades-relatorio .localidades-atalhos a {flex:1;min-width:0;min-height:44px;padding:0 1px;border:1px solid #91a8c1;border-radius:5px;text-decoration:none;background:#f1f6fc;box-sizing:border-box;white-space:nowrap}
-  .localidades-relatorio .localidades-atalhos a:last-child {background:#e8f1fc;border-color:#316ca9;color:#174c83}
+  .localidades-relatorio .localidades-dividas>summary {box-sizing:border-box;min-height:44px;padding:11px 0}
+  .localidades-relatorio .localidades-clientes button.localidades-cliente-nome {min-height:44px}
   .localidades-relatorio .localidades-conciliacao :is(table,tbody,tfoot,caption) {display:block;width:100%;box-sizing:border-box}
   .localidades-relatorio .localidades-conciliacao thead {display:none}
   .localidades-relatorio .localidades-conciliacao tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid #d6e0eb;padding:8px;gap:5px 8px}
   .localidades-relatorio .localidades-conciliacao :is(th,td) {display:block;padding:2px;border:0;text-align:left;min-width:0}
   .localidades-relatorio .localidades-conciliacao tr>:first-child {grid-column:1/-1;width:auto}
+  .localidades-relatorio .localidades-sem-comparacao .localidades-conciliacao td {grid-column:1/-1}
 }

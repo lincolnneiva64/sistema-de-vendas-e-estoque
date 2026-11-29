@@ -21,6 +21,7 @@ CLASSIFICACOES = {
     'apenas_anterior': 'Não comprou no período atual',
     'apenas_atual': 'Comprou apenas no período atual',
     'sem_compras': 'Sem compras nos dois períodos', 'iguais': 'Manteve o valor comprado',
+    'sem_comparacao': 'Sem comparação disponível',
 }
 
 
@@ -52,22 +53,25 @@ def analisar_localidades(desempenho, *, hoje):
     The caller supplies the existing report's verified comparison periods/totals.
     The financial snapshot is current, regardless of those sales periods.
     """
-    if not desempenho.get('comparavel'):
-        return {'disponivel': False, 'motivo': desempenho.get('motivo') or
-                'Sem períodos comerciais comparáveis. Confira as datas e a cobertura dos registros.'}
-
-    anterior = Q(data_venda__range=(desempenho['referencia_inicio'], desempenho['referencia_fim']))
-    atual = Q(data_venda__range=(desempenho['inicio'], desempenho['fim']))
-    vendas = list(vendas_comerciais().filter(anterior | atual).values('cliente_id').annotate(
-        anterior=Sum('total', filter=anterior), atual=Sum('total', filter=atual),
-        notas_anterior=Count('pk', filter=anterior), notas_atual=Count('pk', filter=atual),
-        sem_total=Count('pk') - Count('total'),
-    ).order_by())
-    if (any(v['sem_total'] for v in vendas)
-            or sum((v['anterior'] or ZERO for v in vendas), ZERO) != desempenho['anterior']
-            or sum((v['atual'] or ZERO for v in vendas), ZERO) != desempenho['atual']):
-        return {'disponivel': False, 'motivo':
-                'Os totais mudaram durante a consulta ou há notas sem valor. Consulte novamente antes de interpretar as localidades.'}
+    comercial_disponivel = desempenho.get('atual') is not None
+    comparavel = bool(desempenho.get('comparavel'))
+    vendas = []
+    if comercial_disponivel:
+        atual = Q(data_venda__range=(desempenho['inicio'], desempenho['fim']))
+        anterior = (Q(data_venda__range=(desempenho['referencia_inicio'], desempenho['referencia_fim']))
+                    if comparavel else Q(pk__in=[]))
+        vendas = list(vendas_comerciais().filter(anterior | atual).values('cliente_id').annotate(
+            anterior=Sum('total', filter=anterior), atual=Sum('total', filter=atual),
+            notas_anterior=Count('pk', filter=anterior), notas_atual=Count('pk', filter=atual),
+            sem_total=Count('pk') - Count('total'),
+        ).order_by())
+        if (any(v['sem_total'] for v in vendas)
+                or sum((v['atual'] or ZERO for v in vendas), ZERO) != desempenho['atual']
+                or (comparavel and sum((v['anterior'] or ZERO for v in vendas), ZERO) != desempenho['anterior'])):
+            desempenho = {**desempenho, 'motivo':
+                'Os totais mudaram durante a consulta ou há notas sem valor. Consulte novamente antes de interpretar as vendas.'}
+            comercial_disponivel = comparavel = False
+            vendas = []
 
     clientes = list(Cliente.objects.order_by('nome', 'pk').values(
         'id', 'nome', 'cidade', 'bairro', 'ativo', 'acerto_mensal', 'dia_acerto_mensal'))
@@ -103,9 +107,9 @@ def analisar_localidades(desempenho, *, hoje):
     cadastro_por_id = {c['id']: c for c in clientes}
     buckets = {chave: {'chave': chave, 'rotulo': rotulo, 'anterior': ZERO, 'atual': ZERO}
                for chave, rotulo in (
-                   ('localidades', 'Localidades identificadas'),
-                   ('sem_localizacao', 'Clientes sem localização identificada'),
-                   ('balcao', 'Venda de Balcão — coletivo, sem atribuição geográfica'),
+                   ('localidades', 'Clientes com localidade cadastrada'),
+                   ('sem_localizacao', 'Clientes com localidade pendente'),
+                   ('balcao', 'Venda de Balcão'),
                    ('outros_coletivos', 'Outros cadastros coletivos'),
                    ('sem_cliente', 'Vendas sem cadastro de cliente identificado'),
                )}
@@ -135,7 +139,7 @@ def analisar_localidades(desempenho, *, hoje):
         if chave not in grupos:
             grupos[chave] = {'cidade': cidade if identificada else '',
                 'bairro': bairro if identificada else '', 'identificada': identificada,
-                'rotulo': f'{cidade} / {bairro}' if identificada else 'Sem localização identificada',
+                'rotulo': f'{cidade} / {bairro}' if identificada else 'Clientes com localidade pendente',
                 'clientes': [], 'anterior': ZERO, 'atual': ZERO,
                 'compradores_anterior': 0, 'compradores_atual': 0,
                 'classificacoes': dict.fromkeys(CLASSIFICACOES, 0), 'financeiro': _financeiro_vazio()}
@@ -143,17 +147,16 @@ def analisar_localidades(desempenho, *, hoje):
         venda = vendas_cliente.get(cliente['id'], {})
         a, b = venda.get('anterior') or ZERO, venda.get('atual') or ZERO
         na, nb = venda.get('notas_anterior', 0), venda.get('notas_atual', 0)
-        classificacao = _classificacao(na, nb, a, b)
+        classificacao = _classificacao(na, nb, a, b) if comparavel else 'sem_comparacao'
         financeiro = por_cliente_financeiro.get(cliente['id'], _financeiro_vazio())
-        alerta_comercial = classificacao in ('apenas_anterior', 'reduziram')
-        grupo['clientes'].append({**cliente, 'anterior': a, 'atual': b, 'diferenca': b-a,
-            'queda': max(a-b, ZERO), 'alerta_comercial': alerta_comercial,
+        alerta_comercial = comparavel and classificacao in ('apenas_anterior', 'reduziram')
+        grupo['clientes'].append({**cliente, 'anterior': a, 'atual': b, 'diferenca': b-a if comparavel else None,
+            'queda': max(a-b, ZERO) if comparavel else ZERO, 'alerta_comercial': alerta_comercial,
             'tem_alerta': alerta_comercial or financeiro['vencido'] > ZERO,
             'classificacao': CLASSIFICACOES[classificacao], 'classificacao_chave': classificacao,
             'financeiro': financeiro, 'localidade_incompleta': not identificada,
-            'historico_url': reverse('estoque:consultar_vendas') + f"?cliente_id={cliente['id']}",
-            'receber_url': reverse('estoque:receber_cliente', args=[cliente['id']]),
-            'cadastro_url': reverse('estoque:clientes') + f"?cliente={cliente['id']}&origem=consulta"})
+            'cidade_ausente': not cidade, 'bairro_ausente': not bairro,
+            'receber_url': reverse('estoque:receber_cliente', args=[cliente['id']])})
         grupo['anterior'] += a
         grupo['atual'] += b
         grupo['compradores_anterior'] += bool(na)
@@ -165,8 +168,8 @@ def analisar_localidades(desempenho, *, hoje):
     for grupo in grupos.values():
         grupo['clientes'].sort(key=lambda c: (not c['tem_alerta'], -c['financeiro']['maior_atraso'],
                                              -c['queda'], c['nome'].casefold(), c['id']))
-        grupo.update(diferenca=grupo['atual']-grupo['anterior'],
-                     percentual=variacao(grupo['atual'], grupo['anterior']),
+        grupo.update(diferenca=grupo['atual']-grupo['anterior'] if comparavel else None,
+                     percentual=variacao(grupo['atual'], grupo['anterior']) if comparavel else None,
                      cadastros=len(grupo['clientes']))
         _somar_financeiro(financeiro_localidades, grupo['financeiro'])
     financeiro_nao_atribuido = _financeiro_vazio()
@@ -178,23 +181,32 @@ def analisar_localidades(desempenho, *, hoje):
         return {'disponivel': False, 'motivo': 'Não foi possível conciliar os saldos. Consulte novamente.'}
 
     lista = sorted(grupos.values(), key=lambda g: (
-        not g['identificada'], -abs(g['diferenca']), -g['atual'], g['rotulo'].casefold()))
+        not g['identificada'], -abs(g['diferenca'] or ZERO), -g['atual'], g['rotulo'].casefold()))
     for numero, grupo in enumerate(lista, 1):
         grupo['detalhe_id'] = f'localidade-clientes-{numero}'
         grupo['chave'] = f'localidade-{numero}'
-    identificadas = [g for g in lista if g['identificada']]
+    for origem in buckets.values():
+        origem['visivel'] = (origem['chave'] in ('localidades', 'balcao')
+                             or origem['atual'] != ZERO
+                             or (comparavel and origem['anterior'] != ZERO))
+        origem['detalhe_id'] = ''
+        if origem['chave'] == 'sem_localizacao':
+            origem['detalhe_id'] = next((g['detalhe_id'] for g in lista if not g['identificada']), '')
+    identificadas = [g for g in lista if g['identificada']] if comparavel else []
     alta = max((g for g in identificadas if g['diferenca'] > ZERO),
                key=lambda g: g['diferenca'], default=None)
     queda = min((g for g in identificadas if g['diferenca'] < ZERO),
                 key=lambda g: g['diferenca'], default=None)
     return {'disponivel': True, 'desempenho': desempenho, 'data_financeira': hoje,
+            'comercial_disponivel': comercial_disponivel, 'comparavel': comparavel,
             'grupos': lista, 'resumo': list(buckets.values()), 'alta': alta, 'queda': queda,
-            'total_anterior': desempenho['anterior'], 'total_atual': desempenho['atual'],
-            'total_diferenca': desempenho['atual']-desempenho['anterior'],
-            'total_individual_anterior': sum((g['anterior'] for g in lista), ZERO),
-            'total_individual_atual': sum((g['atual'] for g in lista), ZERO),
-            'total_individual_diferenca': sum((g['diferenca'] for g in lista), ZERO),
-            'compradores_anterior': sum(g['compradores_anterior'] for g in lista),
+            'total_anterior': desempenho.get('anterior') if comparavel else None,
+            'total_atual': desempenho['atual'] if comercial_disponivel else None,
+            'total_diferenca': desempenho['atual']-desempenho['anterior'] if comparavel else None,
+            'total_individual_anterior': sum((g['anterior'] for g in lista), ZERO) if comparavel else None,
+            'total_individual_atual': sum((g['atual'] for g in lista), ZERO) if comercial_disponivel else None,
+            'total_individual_diferenca': sum((g['diferenca'] for g in lista), ZERO) if comparavel else None,
+            'compradores_anterior': sum(g['compradores_anterior'] for g in lista) if comparavel else None,
             'compradores_atual': sum(g['compradores_atual'] for g in lista),
             'financeiro': financeiro_localidades, 'financeiro_nao_atribuido': financeiro_nao_atribuido,
             'financeiro_geral': financeiro_geral}

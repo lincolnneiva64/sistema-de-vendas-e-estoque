@@ -1,0 +1,18 @@
+{% load relatorios %}
+<div data-localidades-dividas-conteudo>
+  {% for conta in resumo.contas %}
+    <article class="localidades-divida">
+      <strong>Conta #{{ conta.id }}{% if conta.venda_id %} · Venda #{{ conta.venda_id }}{% endif %}</strong>
+      <dl>
+        {% if conta.data_compra %}<div><dt>Compra</dt><dd>{{ conta.data_compra|date:'d/m/Y' }}</dd></div>{% endif %}
+        <div><dt>Vencimento</dt><dd>{{ conta.vencimento|date:'d/m/Y'|default:'Não informado' }}</dd></div>
+        {% if conta.dias_atraso %}<div class="localidades-negativo"><dt>Atraso</dt><dd>{{ conta.dias_atraso }} dia{{ conta.dias_atraso|pluralize }}</dd></div>{% endif %}
+        <div><dt>Original</dt><dd>{{ conta.original|moeda_br }}</dd></div>
+        <div><dt>Pago / abatido</dt><dd>{{ conta.pago|moeda_br }}</dd></div>
+        <div><dt>Saldo</dt><dd><strong>{{ conta.saldo|moeda_br }}</strong></dd></div>
+      </dl>
+    </article>
+  {% empty %}
+    <p class="localidades-nota">Nenhuma conta de venda em aberto.</p>
+  {% endfor %}
+</div>

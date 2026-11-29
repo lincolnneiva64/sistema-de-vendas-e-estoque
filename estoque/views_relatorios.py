@@ -4,7 +4,7 @@ from time import perf_counter
 
 from django.contrib.auth.views import redirect_to_login
 from django.db import connection
-from django.db.models import Case, When, Value
+from django.db.models import Case, F, When, Value
 from django.http import HttpResponseBadRequest, HttpResponseForbidden, JsonResponse, QueryDict
 from django import forms
 from django.shortcuts import render, get_object_or_404
@@ -481,20 +481,46 @@ def produto_dia(request, produto_id):
         produto=produto, dia=dia, dia_notas=documentos, unidade=unidade, filtros_query=parametros.urlencode()))
 
 
+def _dividas_localidades(request, comeco, sql):
+    from .models import ContaReceber
+    from .services.inteligencia_clientes import coletivos_confirmados
+    from .services.resumo_dividas_cliente import STATUS_DIVIDAS_ABERTAS, resumir_dividas_cliente
+
+    try:
+        cliente_id = forms.IntegerField(min_value=1, max_value=2**63 - 1).clean(request.GET.get('cliente_id'))
+    except forms.ValidationError:
+        return HttpResponseBadRequest('Selecione um cliente válido.')
+    if cliente_id in coletivos_confirmados():
+        return HttpResponseBadRequest('Selecione um cliente individual.')
+
+    with connection.execute_wrapper(sql):
+        contas = ContaReceber.objects.filter(
+            cliente_id=cliente_id, status__in=STATUS_DIVIDAS_ABERTAS, valor_em_aberto__gt=0,
+        ).only('status', 'venda_id', 'data_vencimento', 'valor_original', 'valor_em_aberto').annotate(
+            data_compra_venda=F('venda__data_venda'),
+        ).order_by()
+        resumo = resumir_dividas_cliente(contas)
+    return _resposta(request, 'estoque/relatorios/localidades_dividas.html', {'resumo': resumo}, comeco, sql)
+
+
 @somente_administrador
 def vendas(request):
     comeco, sql = perf_counter(), TempoSQL()
+    if request.GET.get('secao') == 'localidades_dividas':
+        return _dividas_localidades(request, comeco, sql)
     form = PeriodoRelatorioForm(request.GET or {'periodo': 'mes_atual'})
     if request.GET.get('secao') == 'localidades':
         from .services.localidades_comerciais import analisar_localidades
+        from .services.analise_desempenho import desempenho_intervalo_localidades
         dados = {'disponivel': False, 'motivo': 'Revise os filtros de período antes de consultar as localidades.'}
         with connection.execute_wrapper(sql):
             if form.is_valid():
                 hoje = timezone.localdate(timezone=BELEM)
                 _, opcoes, _, valida = _opcoes_evolucao(request, form, hoje)
                 if valida:
-                    desempenho = desempenho_comercial(form.cleaned_data['inicio'], form.cleaned_data['fim'],
-                                                      hoje, opcoes.get('comparacao', 'anterior'))
+                    desempenho = desempenho_intervalo_localidades(
+                        form.cleaned_data['inicio'], form.cleaned_data['fim'],
+                        hoje, opcoes.get('comparacao', 'anterior'))
                     dados = analisar_localidades(desempenho, hoje=hoje)
         return _resposta(request, 'estoque/relatorios/localidades_conteudo.html',
                          {'localidades': dados}, comeco, sql)

@@ -1,16 +1,19 @@
 """Commercial and financial reconciliation, only on guarded disposable PostgreSQL."""
 from datetime import date, timedelta
 from decimal import Decimal as D
+from urllib.parse import urlsplit
 from unittest.mock import patch
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.http import QueryDict
 from django.template.loader import render_to_string
 from django.test import TestCase, SimpleTestCase, override_settings
 from django.urls import reverse
+from django.utils.html import escape
 
 from .models import Cliente, Venda, ContaReceber, RecebimentoContaReceber
-from .services.analise_desempenho import desempenho_comercial
+from .services.analise_desempenho import analisar_intervalo_comercial, desempenho_comercial
 from .services.localidades_comerciais import analisar_localidades
 from .tests_relatorios import PostgreSQLIsoladoTests
 
@@ -73,6 +76,45 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         grupo = next(g for g in r['grupos'] if not g['identificada'])
         self.assertEqual((grupo['anterior'], grupo['atual'], grupo['cadastros']), (D('5.67'), D('12.34'), 2))
         self.assertEqual(next(b for b in r['resumo'] if b['chave']=='sem_localizacao')['atual'], D('12.34'))
+        sem_localizacao = next(b for b in r['resumo'] if b['chave']=='sem_localizacao')
+        self.assertEqual(sem_localizacao['rotulo'], 'Clientes com localidade pendente')
+        self.assertTrue(sem_localizacao['visivel'])
+        self.assertFalse(next(b for b in r['resumo'] if b['chave']=='outros_coletivos')['visivel'])
+        self.assertFalse(next(b for b in r['resumo'] if b['chave']=='sem_cliente')['visivel'])
+
+    def test_conciliacao_oculta_pendentes_sem_faturamento_mas_mantem_cadastro_e_divida(self):
+        pendente = Cliente.objects.create(nome='Cadastro pendente com dívida', cidade='Mosqueiro')
+        self.nota(pendente, 11, 0)
+        self.conta(pendente, dias=22, saldo=17)
+        self.client.force_login(self.admin)
+        filtros = {**FILTROS, 'data_inicial': '2026-09-01', 'secao': 'localidades'}
+        url = reverse('estoque:relatorios_vendas')
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
+            resposta = self.client.get(url, filtros)
+            self.assertFalse(resposta.context['localidades']['comparavel'])
+            self.assertNotContains(resposta, 'data-localidades-origem="sem_localizacao"')
+            self.assertContains(resposta, 'Clientes com localidade pendente')
+            self.assertContains(resposta, 'Campos ausentes: bairro')
+            dados = self.clientes(resposta.context['localidades'])[pendente.pk]
+            self.assertEqual((dados['atual'], dados['financeiro']['vencido']), (0, 17))
+            self.assertTrue(dados['tem_alerta'])
+
+            self.nota(pendente, 11, '5.80')
+            resposta = self.client.get(url, filtros)
+            self.assertContains(resposta, 'data-localidades-origem="sem_localizacao"')
+            self.assertContains(resposta, 'data-localidade-pendente')
+
+    def test_conciliacao_compara_pendentes_que_so_faturaram_no_periodo_anterior(self):
+        pendente = Cliente.objects.create(nome='Cadastro pendente', bairro='Centro')
+        template = 'estoque/relatorios/localidades_conteudo.html'
+        linha_pendente = 'data-localidades-origem="sem_localizacao"'
+        self.assertNotIn(linha_pendente, render_to_string(template, {'localidades': self.resultado()}))
+
+        self.nota(pendente, 10, '5.80')
+        resultado = self.resultado()
+        origem = next(b for b in resultado['resumo'] if b['chave'] == 'sem_localizacao')
+        self.assertEqual((origem['anterior'], origem['atual']), (D('5.80'), 0))
+        self.assertIn(linha_pendente, render_to_string(template, {'localidades': resultado}))
 
     @override_settings(RELATORIOS_CLIENTES_COLETIVOS_CONFIRMADOS=[1127])
     def test_balcao_sem_cliente_e_coletivos_conciliam(self):
@@ -126,6 +168,9 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         r = self.resultado()
         self.assertEqual((r['alta']['diferenca'], r['alta']['percentual']), (10, 100))
         self.assertEqual((r['queda']['diferenca'], r['queda']['percentual']), (-25, -50))
+        html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': r})
+        for destaque in (r['alta'], r['queda']):
+            self.assertIn(f'data-localidade-destaque aria-controls="{destaque["chave"]}" aria-pressed="false"', html)
 
     def test_vencimentos_limites_e_status(self):
         for dias in (10, 20, 21, 0, -1): self.conta(self.c, dias=dias)
@@ -177,19 +222,144 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         r = self.resultado()
         self.assertEqual(sum(g['cadastros'] for g in r['grupos']), 101)
 
-    def test_nao_inventa_comparacao_sem_cobertura_ou_total_divergente(self):
-        with self.assertNumQueries(0):
-            self.assertFalse(analisar_localidades({'comparavel': False, 'motivo': 'Sem cobertura'}, hoje=HOJE)['disponivel'])
+    def test_total_divergente_preserva_financeiro_e_oculta_vendas(self):
+        self.conta(self.c, dias=22)
         d = desempenho_comercial(date(2026, 11, 1), date(2026, 11, 28), HOJE)
         d['atual'] += 1
-        with self.assertNumQueries(1): self.assertFalse(analisar_localidades(d, hoje=HOJE)['disponivel'])
+        with self.assertNumQueries(3):
+            dados = analisar_localidades(d, hoje=HOJE)
+        self.assertTrue(dados['disponivel'])
+        self.assertFalse(dados['comercial_disponivel'])
+        self.assertIn('Os totais mudaram', dados['desempenho']['motivo'])
+        self.assertIsNone(dados['total_atual'])
+        self.assertEqual(dados['financeiro']['maior_atraso'], 22)
+
+    def test_rota_periodos_historicos_preservam_vendas_e_financeiro_atual(self):
+        self.nota(self.c, 10, 40)
+        self.nota(self.c, 11, 60)
+        Venda.objects.create(cliente=self.c, data_venda=HOJE, total=999, tipo_pagamento='Pix')
+        self.conta(self.c, dias=22, saldo=17)
+        self.client.force_login(self.admin)
+        casos = (
+            ({'periodo': 'mes_anterior'}, date(2026, 10, 1), date(2026, 10, 31), 40, None),
+            ({'periodo': 'mes_atual'}, date(2026, 11, 1), date(2026, 11, 28), 60, 40),
+            ({'periodo': 'dias_60'}, date(2026, 10, 1), date(2026, 11, 28), 100, None),
+            ({'periodo': 'personalizado', 'data_inicial': '2026-10-02', 'data_final': '2026-11-02'},
+             date(2026, 10, 2), date(2026, 11, 2), 100, None),
+            ({'periodo': 'personalizado', 'data_inicial': '2026-08-10', 'data_final': '2026-09-02'},
+             date(2026, 8, 10), date(2026, 9, 2), None, None),
+            ({'periodo': 'hoje'}, HOJE, HOJE - timedelta(days=1), None, None),
+        )
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
+            for parametros, inicio, fim, atual, anterior in casos:
+                with self.subTest(parametros=parametros):
+                    resposta = self.client.get(reverse('estoque:relatorios_vendas'),
+                                               {**parametros, 'secao': 'localidades'})
+                    self.assertContains(resposta, 'Situação financeira em 29/11/2026')
+                    dados = resposta.context['localidades']
+                    self.assertEqual((dados['desempenho']['inicio'], dados['desempenho']['fim']), (inicio, fim))
+                    self.assertEqual((dados['total_atual'], dados['total_anterior']), (atual, anterior))
+                    self.assertEqual(self.clientes(dados)[self.c.id]['financeiro']['maior_atraso'], 22)
+                    self.assertEqual(dados['financeiro']['vencido'], 17)
+                    if anterior is None:
+                        self.assertIsNone(dados['total_diferenca'])
+                        self.assertFalse(self.clientes(dados)[self.c.id]['alerta_comercial'])
+                        self.assertNotContains(resposta, 'data-label="Anterior"')
+                        self.assertNotContains(resposta, 'value="reduziram"')
+                    self.assertContains(resposta, 'data-faixa-10-20')
+                    self.assertContains(resposta, 'data-mais-20="1"')
+
+    def test_intervalos_multimensais_com_cobertura_comparam_e_conciliam(self):
+        inicio, fim = date(2026, 10, 30), date(2026, 11, 2)
+        for dia, valor in ((26, 10), (27, 10), (28, 10), (29, 10), (30, 20), (31, 20)):
+            Venda.objects.create(cliente=self.c, data_venda=date(2026, 10, dia), total=valor, tipo_pagamento='Pix')
+        self.nota(self.c, 11, 20)
+        self.client.force_login(self.admin)
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
+            resposta = self.client.get(reverse('estoque:relatorios_vendas'),
+                {**FILTROS, 'data_inicial': inicio.isoformat(), 'data_final': fim.isoformat(), 'secao': 'localidades'})
+        dados = resposta.context['localidades']
+        self.assertTrue(dados['comparavel'], dados)
+        self.assertEqual(dados['desempenho']['referencia_inicio'], date(2026, 10, 26))
+        self.assertEqual((dados['total_anterior'], dados['total_atual'], dados['total_diferenca']), (40, 60, 20))
 
     def test_html_contem_totais_corretos_classificacoes_e_detalhes(self):
         self.nota(self.c, 11, '12.34')
+        pendente = Cliente.objects.create(nome='Cadastro pendente', cidade='Mosqueiro', bairro=None)
+        self.nota(pendente, 10, '3.00')
+        self.nota(pendente, 11, '4.00')
         html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': self.resultado()})
         for texto in ['12,34', 'Situação financeira em 29/11/2026', 'Sem base percentual', 'aria-expanded="false"',
                       'Comprou apenas no período atual', 'localidades-positivo', 'Conferência dos saldos']:
             self.assertIn(texto, html)
+        self.assertIn('Clientes com localidade cadastrada', html)
+        self.assertIn('Clientes com localidade pendente', html)
+        self.assertIn('Campos ausentes:', html)
+
+    def test_dividas_expandem_so_as_contas_abertas_do_cliente_selecionado(self):
+        outra = Cliente.objects.create(nome='Outro cliente')
+        venda = self.nota(self.c, 10, '23.00', tipo_pagamento='A prazo')
+        parcial = self.conta(self.c, dias=22, saldo=17, valor_original=23, venda=venda,
+                             status=ContaReceber.STATUS_PARCIAL)
+        sem_vencimento = self.conta(self.c, saldo=9, data_vencimento=None)
+        paga = self.conta(self.c, status=ContaReceber.STATUS_PAGA)
+        outro_saldo = self.conta(outra)
+        html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': self.resultado()})
+        self.assertIn(f'secao=localidades_dividas&amp;cliente_id={self.c.pk}', html)
+        self.assertIn(f'data-localidades-cliente-abrir aria-controls="localidades-dividas-{self.c.pk}" aria-expanded="false"', html)
+        self.assertEqual(html.count(f'id="localidades-dividas-{self.c.pk}"'), 1)
+        self.assertNotIn(f'{reverse("estoque:clientes")}?cliente={self.c.pk}', html)
+        self.assertIn(f'href="{reverse("estoque:receber_cliente", args=[self.c.pk])}" data-localidades-receber>Abrir recebimento', html)
+        self.assertNotIn(f'Conta #{parcial.pk} ·', html)
+
+        url = reverse('estoque:relatorios_vendas')
+        parametros = {'secao': 'localidades_dividas', 'cliente_id': self.c.pk}
+        self.assertEqual(self.client.get(url, parametros).status_code, 302)
+        self.client.force_login(get_user_model().objects.create_user('sem-acesso-a-dividas'))
+        self.assertEqual(self.client.get(url, parametros).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(url + '?secao=localidades_dividas', parametros).status_code, 405)
+        self.assertEqual(self.client.get(url, {**parametros, 'cliente_id': 1126}).status_code, 400)
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
+            resposta = self.client.get(url, parametros)
+        for texto in (f'Conta #{parcial.pk} · Venda #{venda.pk}', f'Conta #{sem_vencimento.pk}',
+                      '02/10/2026', '22 dias', 'Não informado', 'R$ 6,00', 'R$ 17,00'):
+            self.assertContains(resposta, texto)
+        self.assertNotContains(resposta, f'Conta #{paga.pk}')
+        self.assertNotContains(resposta, f'Conta #{outro_saldo.pk}')
+
+    def test_voltar_do_recebimento_preserva_consulta_e_nao_grava_pagamento(self):
+        contas = [self.conta(self.c, dias=22, saldo=17), self.conta(self.c, dias=10, saldo=9)]
+        self.client.force_login(self.admin)
+        relatorio = reverse('estoque:relatorios_vendas')
+        receber = reverse('estoque:receber_cliente', args=[self.c.pk])
+        estado = f'#desempenho-localidades?cliente={self.c.pk}&filtro=todos&ordem=nome&dividas=1'
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
+            for consulta, periodo in (({}, 'mes_atual'), (FILTROS, 'personalizado'),
+                                      ({'periodo': 'meses_3', 'modo': 'semanal'}, 'meses_3')):
+                with self.subTest(periodo=periodo):
+                    origem = self.client.get(relatorio, consulta)
+                    filtros = QueryDict(origem.context['filtros_query'], mutable=True)
+                    filtros['semanas_comparacao'] = '3'
+                    retorno = f'{relatorio}?{filtros.urlencode()}{estado}'
+                    recebimento = self.client.get(receber, {'next': retorno})
+                    self.assertEqual(recebimento.status_code, 200)
+                    self.assertEqual(recebimento.context['retorno_url'], retorno)
+                    self.assertContains(recebimento, f'href="{escape(retorno)}" class="rc-btn rc-header-voltar">Voltar</a>')
+
+                    destino = urlsplit(recebimento.context['retorno_url'])
+                    resposta = self.client.get(f'{destino.path}?{destino.query}')
+                    form = resposta.context['form']
+                    self.assertTrue(form.is_valid(), form.errors)
+                    self.assertEqual(form.cleaned_data['periodo'], periodo)
+                    self.assertEqual(form.cleaned_data['inicio'].isoformat(), filtros['data_inicial'])
+                    self.assertEqual(form.cleaned_data['fim'].isoformat(), filtros['data_final'])
+                    self.assertEqual(destino.fragment, estado[1:])
+                    self.assertEqual(resposta.wsgi_request.GET['semanas_comparacao'], '3')
+        for conta, saldo in zip(contas, (17, 9)):
+            conta.refresh_from_db()
+            self.assertEqual(conta.valor_em_aberto, saldo)
+        self.assertFalse(RecebimentoContaReceber.objects.exists())
 
     def test_rota_parcial_autenticacao_e_somente_get(self):
         url = reverse('estoque:relatorios_vendas')
@@ -270,8 +440,11 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': self.resultado()})
         for texto in ['data-clientes-filtro', 'data-clientes-ordem', '10–20 dias: 2 conta(s)',
                       'Acima de 20 dias: 1 conta(s)', 'Comercial', 'Financeiro · vencido',
-                      'Maior queda em reais', c['historico_url'], c['receber_url']]:
+                      'Maior queda em reais', 'data-localidades-cliente-abrir', c['receber_url'], 'Detalhar dívidas (3)']:
             self.assertIn(texto, html)
+        self.assertNotIn('localidades-atalhos', html)
+        self.assertNotIn('>Histórico</a>', html)
+        self.assertEqual(html.count(c['receber_url']), 1)
 
     def test_atalhos_historico_por_id_nao_misturam_homonimos(self):
         outro = Cliente.objects.create(nome=self.c.nome)
@@ -279,11 +452,11 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         self.nota(outro, 11, 999)
         c = self.clientes(self.resultado())[self.c.pk]
         self.client.force_login(self.admin)
-        resposta = self.client.get(c['historico_url'])
+        resposta = self.client.get(reverse('estoque:consultar_vendas'), {'cliente_id': self.c.pk})
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual([v.pk for v in resposta.context['vendas']], [minha.pk])
         self.assertContains(resposta, 'name="cliente_id"')
-        self.assertEqual(self.client.get(c['cadastro_url']).status_code, 200)
+        self.assertEqual(self.client.get(reverse('estoque:clientes'), {'cliente': self.c.pk, 'origem': 'consulta'}).status_code, 200)
         self.assertEqual(self.client.get(c['receber_url']).status_code, 200)
         for valor in ('x', '-1', '9'*30):
             r = self.client.get(reverse('estoque:consultar_vendas'), {'cliente_id': valor})
@@ -295,6 +468,20 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         self.assertEqual(r.context['cliente_historico_nome'], self.c.nome)
         self.assertEqual(list(r.context['vendas']), [])
         self.assertContains(r, f'name="cliente_id" value="{self.c.pk}"')
+
+
+class IntervaloLocalidadesTests(SimpleTestCase):
+    def test_referencia_anual_sem_data_equivalente_preserva_realizado(self):
+        inicio, fim = date(2024, 2, 29), date(2024, 3, 1)
+        dias = [
+            {'data_venda': inicio, 'faturamento': D('12.34'), 'sem_valor': 0},
+            {'data_venda': fim, 'faturamento': D('23.45'), 'sem_valor': 0},
+        ]
+        resultado = analisar_intervalo_comercial(inicio, fim, HOJE, 'ano_anterior', dias)
+        self.assertEqual(resultado['atual'], D('35.79'))
+        self.assertFalse(resultado['comparavel'])
+        self.assertNotIn('diferenca', resultado)
+        self.assertIn('mesmas datas', resultado['motivo'])
 
 
 class LocalidadesJavaScriptTests(SimpleTestCase):
