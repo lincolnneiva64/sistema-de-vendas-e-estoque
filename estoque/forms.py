@@ -663,7 +663,16 @@ class ClienteForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        from .textos_clientes import CAMPOS_TEXTUAIS, catalogo_localidades
+        self.localidades = kwargs.pop('localidades', None) or catalogo_localidades([])
         super().__init__(*args, **kwargs)
+        for campo in CAMPOS_TEXTUAIS:
+            if campo in self.fields:
+                self.fields[campo].widget.attrs['data-padronizar-cliente'] = campo
+        for campo, lista in [('cidade', 'localidades-cidades'), ('bairro', 'localidades-bairros')]:
+            self.fields[campo].widget.attrs.update({
+                'list': lista, 'aria-describedby': f'{campo}-localidade-erro',
+            })
         self.fields["prazo_padrao_dias"].required = False
         self.fields["limite_credito"].required = False
 
@@ -681,6 +690,17 @@ class ClienteForm(forms.ModelForm):
 
     def clean(self):
         dados = super().clean()
+        from .textos_clientes import CAMPOS_TEXTUAIS, padronizar_texto
+        for campo in CAMPOS_TEXTUAIS:
+            if campo not in dados:
+                continue
+            if self.instance.pk and dados[campo] == getattr(self.instance, campo, None):
+                continue
+            try:
+                dados[campo] = padronizar_texto(campo, dados[campo], self.localidades)
+            except ValidationError:
+                # Model.clean reports the locality error once, beside its field.
+                pass
         if "acerto_mensal" not in self.fields:
             return dados
         if dados.get("acerto_mensal"):

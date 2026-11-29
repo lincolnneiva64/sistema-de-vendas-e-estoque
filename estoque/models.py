@@ -408,6 +408,15 @@ class Cliente(models.Model):
         return "".join(caractere for caractere in str(valor or "") if caractere.isdigit())
 
     def clean(self):
+        from .textos_clientes import validar_localidade
+        erros = {}
+        for campo in getattr(self, '_localidades_a_validar', ('cidade', 'bairro')):
+            try:
+                validar_localidade(getattr(self, campo), campo)
+            except ValidationError as exc:
+                erros[campo] = exc.messages
+        if erros:
+            raise ValidationError(erros)
         if self.prazo_padrao_dias is not None and self.prazo_padrao_dias < 0:
             raise ValidationError("O prazo padrao nao pode ser negativo.")
 
@@ -415,33 +424,25 @@ class Cliente(models.Model):
             raise ValidationError("O limite de credito nao pode ser negativo.")
 
     def save(self, *args, **kwargs):
-        if self.nome:
-            self.nome = " ".join(self.nome.strip().split()).title()
+        from .textos_clientes import CAMPOS_TEXTUAIS, localidades_existentes, padronizar_texto
+        campos = set(CAMPOS_TEXTUAIS)
+        if kwargs.get('update_fields') is not None:
+            campos.intersection_update(kwargs['update_fields'])
+        banco = kwargs.get('using') or self._state.db or 'default'
+        anteriores = (type(self).objects.using(banco).filter(pk=self.pk).values(*campos).first()
+                      if self.pk and campos else None)
+        alterados = {campo for campo in campos if anteriores is None
+                     or getattr(self, campo) != anteriores[campo]}
+        catalogo = localidades_existentes(banco) if alterados & {'cidade', 'bairro'} else None
+        for campo in alterados:
+            try:
+                setattr(self, campo, padronizar_texto(campo, getattr(self, campo), catalogo))
+            except ValidationError as exc:
+                raise ValidationError({campo: exc.messages}) from exc
 
-        for campo in [
-            "apelido_nome_conhecido",
-            "cpf_cnpj",
-            "whatsapp",
-            "telefone_alternativo",
-            "email",
-            "cep",
-            "logradouro",
-            "numero",
-            "complemento",
-            "bairro",
-            "cidade",
-            "uf",
-            "referencia",
-            "chave_pix",
-            "nome_contato_whatsapp",
-        ]:
-            valor = getattr(self, campo, None)
-            if isinstance(valor, str):
-                valor_limpo = " ".join(valor.strip().split())
-                setattr(self, campo, valor_limpo or None)
-
-        if self.uf:
-            self.uf = self.uf.upper()
+        for campo in alterados - {'nome'}:
+            if getattr(self, campo) == '':
+                setattr(self, campo, None)
 
         self.whatsapp_normalizado = self.normalizar_whatsapp(self.whatsapp)
         if not self.whatsapp_normalizado:
@@ -450,7 +451,11 @@ class Cliente(models.Model):
         if self.limite_credito is None:
             self.limite_credito = 0
 
-        self.full_clean()
+        self._localidades_a_validar = alterados & {'cidade', 'bairro'}
+        try:
+            self.full_clean()
+        finally:
+            del self._localidades_a_validar
         super().save(*args, **kwargs)
 
 

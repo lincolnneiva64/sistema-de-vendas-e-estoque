@@ -115,6 +115,7 @@
 </p>
 {% endif %}
 {% if resumo.nao_classificado.quantidade %}<p class="relatorios-aviso">Pagamento não classificado: {{ resumo.nao_classificado.valor|moeda_br }} em {{ resumo.nao_classificado.quantidade }} venda(s). Incluído no faturamento comercial, separado de à vista e a prazo.</p>{% endif %}
+{% include 'estoque/relatorios/localidades.html' %}
 {% include 'estoque/relatorios/analise_desempenho.html' %}
 {% include 'estoque/relatorios/graficos.html' %}
 <section class="relatorios-consumo"><h2>Consumo próprio — separado das vendas comerciais</h2>

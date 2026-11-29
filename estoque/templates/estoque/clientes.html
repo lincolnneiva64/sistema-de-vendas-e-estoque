@@ -1,4 +1,5 @@
 {% extends 'estoque/base.html' %}
+{% load static %}
 {% block title %}Clientes{% endblock %}
 {% block content %}
 <style>
@@ -108,7 +109,11 @@
     pointer-events: none;
   }
   .clientes-field .clientes-input-moeda { padding-left: 52px !important; }
-  .clientes-error { color: #dc2626; font-size: 0.8rem; font-weight: 700; margin-top: 6px; }
+  .clientes-error, .cliente-localidade-erro { color: #dc2626; font-size: 0.8rem; font-weight: 700; margin-top: 6px; }
+  #bairro-localidade-erro:empty, #cidade-localidade-erro:empty { display: none; }
+  #formCliente input[data-padronizar-cliente][aria-invalid="true"] {
+    --neutral-field-border: #dc2626; border-color: #dc2626 !important;
+  }
   .clientes-duplicado-aviso {
     display: none; margin-top: 6px; border: 1px solid #fecaca; border-radius: 9px;
     background: #fef2f2; color: #991b1b; padding: 7px 9px;
@@ -456,10 +461,14 @@
             <div class="clientes-field">
               <label for="{{ form.bairro.id_for_label }}">Bairro</label>
               {{ form.bairro }}
+              <datalist id="localidades-bairros"></datalist>
+              <div id="bairro-localidade-erro" class="cliente-localidade-erro{% if form.bairro.errors %} clientes-error{% endif %}" aria-live="polite">{% if form.bairro.errors %}{{ form.bairro.errors|join:", " }}{% endif %}</div>
             </div>
             <div class="clientes-field">
               <label for="{{ form.cidade.id_for_label }}">Cidade</label>
               {{ form.cidade }}
+              <datalist id="localidades-cidades"></datalist>
+              <div id="cidade-localidade-erro" class="cliente-localidade-erro{% if form.cidade.errors %} clientes-error{% endif %}" aria-live="polite">{% if form.cidade.errors %}{{ form.cidade.errors|join:", " }}{% endif %}</div>
             </div>
             <div class="clientes-field uf-field">
               <label for="{{ form.uf.id_for_label }}">UF</label>
@@ -619,6 +628,8 @@
   </div>
 </div>
 
+{{ padronizacao_cliente|json_script:"padronizacao-clientes-config" }}
+<script src="{% static 'estoque/clientes-textos.js' %}?v=1"></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     const formCliente = document.getElementById("formCliente");

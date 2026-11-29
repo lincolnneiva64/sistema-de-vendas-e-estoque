@@ -691,7 +691,9 @@
     {% endif %}
 
     <section class="vendas-consulta-search" aria-label="Filtros de vendas">
+      {% if cliente_historico_id %}<p>Histórico de {{ cliente_historico_nome|default:'cliente' }} #{{ cliente_historico_id }}. Use “Limpar” para consultar outro cliente.</p>{% endif %}
       <form method="get" id="formConsultaVendas">
+        {% if cliente_historico_id %}<input type="hidden" name="cliente_id" value="{{ cliente_historico_id }}">{% endif %}
         <div class="vendas-consulta-field">
           <label for="dataInicial">Data inicial</label>
           <input type="date" name="data_inicial" id="dataInicial" value="{{ data_inicial }}">

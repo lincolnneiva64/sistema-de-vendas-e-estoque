@@ -1,0 +1,84 @@
+{% load relatorios %}
+<div class="localidades-conteudo" data-localidades-conteudo>
+{% if localidades.disponivel %}
+  <section class="localidades-bloco" aria-labelledby="localidades-resumo-titulo">
+    <h2 id="localidades-resumo-titulo">Resumo comercial</h2>
+    <p class="localidades-periodos"><strong>Anterior:</strong> {{ localidades.desempenho.referencia_inicio|date:'d/m/Y' }} a {{ localidades.desempenho.referencia_fim|date:'d/m/Y' }} · <strong>Atual:</strong> {{ localidades.desempenho.inicio|date:'d/m/Y' }} a {{ localidades.desempenho.fim|date:'d/m/Y' }}.</p>
+    {% if localidades.desempenho.inclui_hoje %}<p class="localidades-nota">O dia atual está em andamento e fica fora desta comparação.</p>{% endif %}
+    <div class="localidades-conciliacao"><table>
+      <caption>Conciliação com o faturamento comercial dos períodos comparados</caption>
+      <thead><tr><th scope="col">Origem</th><th scope="col">Anterior</th><th scope="col">Atual</th></tr></thead>
+      <tbody>{% for origem in localidades.resumo %}<tr data-localidades-origem="{{ origem.chave }}"><th scope="row">{{ origem.rotulo }}</th><td data-label="Anterior">{{ origem.anterior|moeda_br }}</td><td data-label="Atual">{{ origem.atual|moeda_br }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><th scope="row">Total comercial — confere ao centavo</th><td data-label="Anterior">{{ localidades.total_anterior|moeda_br }}</td><td data-label="Atual">{{ localidades.total_atual|moeda_br }}</td></tr></tfoot>
+    </table></div>
+    <p class="localidades-nota">Usamos cidade e bairro atuais do cadastro; as vendas antigas não guardam a localidade histórica. Balcão e outros coletivos não são atribuídos a bairros.</p>
+  </section>
+  <section class="localidades-bloco" aria-labelledby="localidades-destaques-titulo">
+    <h2 id="localidades-destaques-titulo">Destaques por localidade</h2>
+    <div class="localidades-destaques">
+      <div><h3>Maior crescimento em reais</h3>{% if localidades.alta %}<a href="#{{ localidades.alta.chave }}">{{ localidades.alta.rotulo }}</a><strong class="localidades-positivo">{{ localidades.alta.diferenca|moeda_sinal_br }}</strong>{% else %}<p>Nenhum crescimento nas localidades identificadas.</p>{% endif %}</div>
+      <div><h3>Maior redução em reais</h3>{% if localidades.queda %}<a href="#{{ localidades.queda.chave }}">{{ localidades.queda.rotulo }}</a><strong class="localidades-negativo">{{ localidades.queda.diferenca|moeda_sinal_br }}</strong>{% else %}<p>Nenhuma redução nas localidades identificadas.</p>{% endif %}</div>
+    </div>
+  </section>
+  <section class="localidades-bloco" aria-labelledby="localidades-tabela-titulo">
+    <h2 id="localidades-tabela-titulo">Comparação por cidade e bairro</h2>
+    <p><strong>Situação financeira em {{ localidades.data_financeira|date:'d/m/Y' }}</strong></p>
+    <p class="localidades-nota">Saldos atuais, independentes dos períodos de vendas. Vencido considera o vencimento registrado na conta, inclusive nos acertos mensais. Compras e pendências são fatos distintos; não indicam a causa de uma redução.</p>
+    <div class="localidades-tabela"><table class="localidades-grade">
+      <caption>Abra uma localidade para consultar os clientes. Ordem: maior mudança em reais; localização não identificada ao final.</caption>
+      <thead><tr><th scope="col">Cidade / bairro</th><th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Diferença / %</th><th scope="col">Compradores<br>antes → agora</th><th scope="col">Saldo em aberto</th><th scope="col">Valor vencido</th></tr></thead>
+      {% for grupo in localidades.grupos %}<tbody>
+        <tr id="{{ grupo.chave }}" data-localidade-resumo>
+          <th scope="row"><button type="button" class="localidades-abrir" data-localidade-abrir aria-expanded="false" aria-controls="{{ grupo.detalhe_id }}"><span aria-hidden="true" data-localidade-seta>▸</span> {{ grupo.rotulo }}</button><small>{{ grupo.cadastros }} cadastro(s)</small></th>
+          <td data-label="Anterior">{{ grupo.anterior|moeda_br }}</td>
+          <td data-label="Atual">{{ grupo.atual|moeda_br }}</td>
+          <td data-label="Diferença / %" class="{% if grupo.diferenca > 0 %}localidades-positivo{% elif grupo.diferenca < 0 %}localidades-negativo{% endif %}">{{ grupo.diferenca|moeda_sinal_br }}<small>{% if grupo.percentual != None %}{{ grupo.percentual|numero_sinal_br }}%{% else %}Sem base percentual{% endif %}</small></td>
+          <td data-label="Compradores: antes → agora">{{ grupo.compradores_anterior }} → {{ grupo.compradores_atual }}</td>
+          <td data-label="Saldo em aberto">{{ grupo.financeiro.saldo|moeda_br }}{% if grupo.financeiro.sem_vencimento %}<small>{{ grupo.financeiro.sem_vencimento }} conta(s) sem vencimento</small>{% endif %}</td>
+          <td data-label="Valor vencido" class="{% if grupo.financeiro.vencido > 0 %}localidades-negativo{% endif %}">{{ grupo.financeiro.vencido|moeda_br }}{% if grupo.financeiro.clientes_vencidos %}<small>{{ grupo.financeiro.clientes_vencidos }} cliente(s) · maior atraso {{ grupo.financeiro.maior_atraso }} dias</small>{% endif %}</td>
+        </tr>
+        <tr id="{{ grupo.detalhe_id }}" class="localidades-detalhe" hidden><td colspan="7">
+          <h3>Clientes de {{ grupo.rotulo }}</h3>
+          <dl class="localidades-classificacoes">
+            <div><dt>Compraram mais</dt><dd>{{ grupo.classificacoes.aumentaram }}</dd></div>
+            <div><dt>Compraram menos</dt><dd>{{ grupo.classificacoes.reduziram }}</dd></div>
+            <div><dt>Apenas no anterior</dt><dd>{{ grupo.classificacoes.apenas_anterior }}</dd></div>
+            <div><dt>Apenas no atual</dt><dd>{{ grupo.classificacoes.apenas_atual }}</dd></div>
+            <div><dt>Sem compras nos dois</dt><dd>{{ grupo.classificacoes.sem_compras }}</dd></div>
+            <div><dt>Mantiveram o valor</dt><dd>{{ grupo.classificacoes.iguais }}</dd></div>
+          </dl>
+          <p class="localidades-nota">Comprar apenas no período atual não significa ser cliente novo. Cadastros ativos e inativos são considerados; ausência de compras não altera sua situação cadastral.</p>
+          {% if grupo.financeiro.alertas_10_20 or grupo.financeiro.alertas_mais_20 %}<p class="localidades-alerta">Contas com 10 a 20 dias de atraso: <strong>{{ grupo.financeiro.alertas_10_20 }}</strong> · Acima de 20 dias: <strong>{{ grupo.financeiro.alertas_mais_20 }}</strong>.</p>{% endif %}
+          {% if grupo.financeiro.sem_vencimento %}<p class="localidades-alerta">Sem vencimento registrado: <strong>{{ grupo.financeiro.sem_vencimento }} conta(s), {{ grupo.financeiro.saldo_sem_vencimento|moeda_br }}</strong>. Incluídas no saldo aberto, sem classificação de atraso.</p>{% endif %}
+          <div class="localidades-clientes" data-localidade-clientes>
+            <div class="localidades-controles">
+              <label>Mostrar clientes<select data-clientes-filtro><option value="alertas">Com alertas</option><option value="todos">Todos</option><option value="apenas_anterior">Não compraram no atual</option><option value="reduziram">Reduziram as compras</option><option value="vencidos">Com dívida vencida</option><option value="10_20">Atrasos de 10–20 dias</option><option value="mais_20">Atrasos acima de 20 dias</option></select></label>
+              <label>Ordenar por<select data-clientes-ordem><option value="atencao">Atenção primeiro</option><option value="atraso">Maior atraso</option><option value="queda">Maior queda em reais</option><option value="nome">Nome</option></select></label>
+            </div>
+            <p class="localidades-nota" data-clientes-contagem role="status" aria-live="polite"></p>
+            <p class="localidades-nota" data-clientes-vazio hidden>Nenhum cliente neste filtro. Escolha “Todos” para consultar os demais.</p>
+            <table>
+            <thead><tr><th scope="col">Cliente</th><th scope="col">Anterior</th><th scope="col">Atual</th><th scope="col">Situação comercial</th><th scope="col">Saldo aberto</th><th scope="col">Vencido</th><th scope="col">Maior atraso</th></tr></thead>
+            <tbody>{% for cliente in grupo.clientes %}<tr data-cliente-localidade data-alerta="{{ cliente.tem_alerta|yesno:'1,0' }}" data-comercial="{{ cliente.classificacao_chave }}" data-vencido="{{ cliente.financeiro.contas_vencidas }}" data-atraso="{{ cliente.financeiro.maior_atraso }}" data-faixa-10-20="{{ cliente.financeiro.alertas_10_20 }}" data-mais-20="{{ cliente.financeiro.alertas_mais_20 }}" data-queda="{{ cliente.queda|stringformat:'.2f' }}" data-nome="{{ cliente.nome }}">
+              <th scope="row"><a href="{{ cliente.cadastro_url }}">{{ cliente.nome }}</a>{% if not cliente.ativo %}<small>Cadastro inativo</small>{% endif %}{% if cliente.acerto_mensal %}<small>Acerto mensal{% if cliente.dia_acerto_mensal %}: dia {{ cliente.dia_acerto_mensal }} do mês seguinte{% endif %}</small>{% endif %}{% if cliente.localidade_incompleta %}<small>{{ cliente.cidade|default:'Cidade não informada' }} / {{ cliente.bairro|default:'Bairro não informado' }}</small>{% endif %}<nav class="localidades-atalhos" aria-label="Acessos de {{ cliente.nome }}"><a href="{{ cliente.cadastro_url }}">Cadastro</a><a href="{{ cliente.historico_url }}">Histórico</a><a href="{{ cliente.receber_url }}">Receber</a></nav></th>
+              <td class="localidades-cliente-anterior" data-label="Anterior">{{ cliente.anterior|moeda_br }}</td><td class="localidades-cliente-atual" data-label="Atual">{{ cliente.atual|moeda_br }}</td>
+              <td data-label="Comercial" class="localidades-cliente-comercial {% if cliente.alerta_comercial %}localidades-comercial-alerta{% endif %}">{{ cliente.classificacao }}{% if cliente.queda > 0 %}<small>Queda: {{ cliente.diferenca|moeda_sinal_br }}</small>{% endif %}</td>
+              <td class="localidades-cliente-saldo" data-label="Saldo aberto">{{ cliente.financeiro.saldo|moeda_br }}{% if cliente.financeiro.sem_vencimento %}<small>{{ cliente.financeiro.sem_vencimento }} conta(s) sem vencimento</small>{% endif %}</td>
+              <td data-label="Financeiro · vencido" class="localidades-cliente-vencido {% if cliente.financeiro.vencido > 0 %}localidades-negativo{% endif %}">{{ cliente.financeiro.vencido|moeda_br }}{% if cliente.financeiro.alertas_10_20 %}<small class="localidades-atraso-medio">10–20 dias: {{ cliente.financeiro.alertas_10_20 }} conta(s)</small>{% endif %}{% if cliente.financeiro.alertas_mais_20 %}<small class="localidades-atraso-alto">Acima de 20 dias: {{ cliente.financeiro.alertas_mais_20 }} conta(s)</small>{% endif %}</td>
+              <td class="localidades-cliente-atraso" data-label="Maior atraso">{% if cliente.financeiro.maior_atraso %}{{ cliente.financeiro.maior_atraso }} dias{% else %}—{% endif %}</td>
+            </tr>{% endfor %}</tbody>
+          </table></div>
+        </td></tr>
+      </tbody>{% empty %}<tbody><tr><td colspan="7">Nenhum cliente individual cadastrado.</td></tr></tbody>{% endfor %}
+      <tfoot><tr><th scope="row">Total dos clientes individuais, incluindo localização não identificada</th><td data-label="Anterior">{{ localidades.total_individual_anterior|moeda_br }}</td><td data-label="Atual">{{ localidades.total_individual_atual|moeda_br }}</td><td data-label="Diferença">{{ localidades.total_individual_diferenca|moeda_sinal_br }}</td><td data-label="Compradores: antes → agora">{{ localidades.compradores_anterior }} → {{ localidades.compradores_atual }}</td><td data-label="Saldo em aberto">{{ localidades.financeiro.saldo|moeda_br }}</td><td data-label="Valor vencido">{{ localidades.financeiro.vencido|moeda_br }}</td></tr></tfoot>
+    </table></div>
+    <details class="localidades-conferencia-financeira"><summary>Conferência dos saldos e contas sem vencimento</summary>
+      <p>Clientes individuais: {{ localidades.financeiro.saldo|moeda_br }} em aberto; {{ localidades.financeiro.vencido|moeda_br }} vencidos.</p>
+      <p>Coletivos ou contas sem cadastro identificado, sem atribuição geográfica: {{ localidades.financeiro_nao_atribuido.saldo|moeda_br }} em aberto; {{ localidades.financeiro_nao_atribuido.vencido|moeda_br }} vencidos.</p>
+      <p>Total das contas abertas/parciais com saldo positivo: <strong>{{ localidades.financeiro_geral.saldo|moeda_br }}</strong>; vencido: {{ localidades.financeiro_geral.vencido|moeda_br }}.</p>
+      <p>Sem vencimento registrado: {{ localidades.financeiro_geral.sem_vencimento }} conta(s), {{ localidades.financeiro_geral.saldo_sem_vencimento|moeda_br }}. Contas sem venda vinculada estão preservadas.</p>
+      <p>Alertas dos clientes individuais: {{ localidades.financeiro.alertas_10_20 }} conta(s) com 10 a 20 dias de atraso e {{ localidades.financeiro.alertas_mais_20 }} acima de 20 dias. Maior atraso: {{ localidades.financeiro.maior_atraso }} dias.</p>
+    </details>
+  </section>
+{% else %}<p class="localidades-aviso" role="status">{{ localidades.motivo }}</p>{% endif %}
+</div>

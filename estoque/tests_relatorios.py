@@ -260,6 +260,43 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         request.user = self.admin
         return view(request)
 
+    def assert_consultas_gerenciais(self, consultas, *, vendas, itens, locacoes=0):
+        # Contrato medido no Live 9dde17f: origens distintas, não apenas um teto.
+        import re
+        from collections import Counter
+        # iterator() pode registrar DECLARE de cursor; o comando interno segue SELECT.
+        sql = [re.sub(r'^DECLARE\s+"[^"]+"\s+(?:NO SCROLL\s+)?CURSOR\s+(?:WITH(?:OUT)? HOLD\s+)?FOR\s+', '',
+                      q['sql'].lstrip(), flags=re.IGNORECASE) for q in consultas]
+        self.assertTrue(all(q.lstrip().upper().startswith('SELECT') for q in sql))
+        import sqlparse
+        from sqlparse.sql import Identifier, Parenthesis
+        def tabela_principal(texto):
+            # Subqueries de custo podem aparecer antes do FROM principal.
+            # O COUNT do paginador, por sua vez, envolve uma SELECT em parênteses.
+            comando = sqlparse.parse(texto)[0]
+            encontrou_from = False
+            for token in comando.tokens:
+                if token.is_whitespace:
+                    continue
+                if encontrou_from:
+                    if isinstance(token, Identifier):
+                        interna = next((t for t in token.tokens if isinstance(t, Parenthesis)), None)
+                        return tabela_principal(interna.value[1:-1]) if interna else token.get_real_name()
+                    if isinstance(token, Parenthesis):
+                        return tabela_principal(token.value[1:-1])
+                    self.fail('FROM principal inesperado: ' + str(token))
+                encontrou_from = token.normalized == 'FROM'
+            self.fail('SELECT sem tabela principal')
+        principais = Counter(tabela_principal(q) for q in sql)
+        esperado = Counter({'estoque_venda': vendas, 'estoque_itemvenda': itens})
+        if locacoes:
+            esperado['locacoes_locacao'] = locacoes
+        self.assertEqual(principais, esperado)
+        self.assertEqual(len(sql), vendas + itens + locacoes)
+        self.assertEqual(len(set(sql)), len(sql), 'Consulta idêntica repetida')
+        # CMV/cobertura financeira já publicados; não remover para satisfazer o teste.
+        self.assertTrue(any('"total_itens"' in q and '"custo_total_snapshot"' in q for q in sql))
+
     def test_totais_ticket_consumo_canceladas_limites(self):
         self.venda('100.01', 'À vista')
         self.venda('200.00', ' A PRAZO ')
@@ -269,8 +306,9 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.venda('900.00', cancelada=True)
         self.venda('800.00', dia=HOJE-timedelta(days=1))
         self.venda('700.00', dia=HOJE+timedelta(days=1))
-        with self.assertNumQueries(3):
+        with CaptureQueriesContext(connection) as consultas:
             resumo = resumo_vendas(HOJE, HOJE)
+        self.assert_consultas_gerenciais(consultas, vendas=3, itens=1)
         self.assertEqual(resumo['faturamento'], Decimal('330.01'))
         self.assertEqual(resumo['quantidade'], 3)
         self.assertEqual(resumo['ticket_medio'], Decimal('110.00'))
@@ -368,7 +406,9 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
             self.venda('0.10', dia=HOJE-timedelta(days=indice))
         with CaptureQueriesContext(connection) as capturadas:
             resumo = resumo_vendas(HOJE-timedelta(days=90), HOJE, 2)
-        self.assertEqual(len(capturadas), 5)  # série e uma referência semanal em lote
+        self.assert_consultas_gerenciais(capturadas, vendas=6, itens=3)
+        # Grupos, paginação, série/referência em lote e quatro consultas do CMV
+        # e da cobertura de setembro (já existentes no Live), sem N+1.
         self.assertIn('LIMIT 31 OFFSET 31', capturadas[2]['sql'])
         self.assertEqual(resumo['evolucao'][0]['data_venda'], HOJE-timedelta(days=31))
         self.assertEqual(len(resumo['evolucao']), 31)
@@ -384,7 +424,13 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         with self.assertNumQueries(0):
             resposta = self.request('/relatorios/', {}, views_relatorios.inicio)
         self.assertContains(resposta, 'Resumo de vendas')
-        self.assertContains(resposta, 'Em preparação', count=4)
+        self.assertContains(resposta, 'Em preparação', count=3)
+        from django.urls import reverse
+        destino = reverse('estoque:relatorios_classes_produtos')
+        self.assertContains(resposta, 'href="' + destino + '"')
+        bloco_classes = resposta.content.decode().split('href="' + destino + '"', 1)[1].split('</a>', 1)[0]
+        self.assertIn('Análise de vendas por classes e produtos', bloco_classes)
+        self.assertNotIn('Em preparação', bloco_classes)
         self.assertContains(resposta, '/relatorios/produtos/')
         self.assertNotContains(resposta, 'relatorios-graficos')
         with self.assertNumQueries(0):
@@ -392,11 +438,33 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.assertContains(resposta, 'Informe uma data')
         self.assertNotContains(resposta, 'Faturamento comercial diário')
 
+    def test_localidades_recolhidas_nao_consultam_por_cliente(self):
+        from estoque.models import Cliente
+        self.venda()
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE + timedelta(days=1)):
+            with patch('estoque.services.localidades_comerciais.analisar_localidades') as analisar:
+                with CaptureQueriesContext(connection) as antes:
+                    resposta = self.request()
+                self.assert_consultas_gerenciais(antes, vendas=5, itens=2, locacoes=1)
+                Cliente.objects.bulk_create([Cliente(nome=f'Volume isolado {i}') for i in range(120)])
+                with CaptureQueriesContext(connection) as depois:
+                    ampliada = self.request()
+                self.assert_consultas_gerenciais(depois, vendas=5, itens=2, locacoes=1)
+                analisar.assert_not_called()
+        import re
+        # Tokens CSRF mascarados mudam entre respostas; todo o restante deve coincidir.
+        csrf = rb'(name="csrfmiddlewaretoken" value=")[^"]+("[^>]*>)'
+        self.assertRegex(resposta.content.decode(), csrf.decode())
+        sem_mascara = lambda html: re.sub(csrf, rb'\1TOKEN_CSRF\2', html)
+        self.assertEqual(sem_mascara(resposta.content), sem_mascara(ampliada.content))
+        self.assertContains(ampliada, 'id="desempenho-localidades"')
+
     def test_resposta_somente_select_sem_cache_e_tempos(self):
         self.venda()
-        with CaptureQueriesContext(connection) as capturadas:
+        with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE + timedelta(days=1)), CaptureQueriesContext(connection) as capturadas:
             resposta = self.request()
-        self.assertEqual(len(capturadas), 3)
+        # Resumo (4), comparação encerrada (1), origens de vendas (2), locações (1).
+        self.assert_consultas_gerenciais(capturadas, vendas=5, itens=2, locacoes=1)
         self.assertTrue(all(q['sql'].lstrip().upper().startswith('SELECT') for q in capturadas))
         self.assertIn('no-store', resposta['Cache-Control'])
         self.assertIn('private', resposta['Cache-Control'])
@@ -411,8 +479,9 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.venda('100', '')
         self.venda('900', 'consumo_proprio')
         self.venda('900', cancelada=True)
-        with self.assertNumQueries(3):
+        with CaptureQueriesContext(connection) as consultas:
             resumo = resumo_vendas(HOJE, HOJE)
+        self.assert_consultas_gerenciais(consultas, vendas=3, itens=1)
         self.assertEqual([resumo[g]['percentual'] for g in ('vista', 'prazo', 'nao_classificado')], [20, 60, 20])
         self.assertEqual(resumo['grafico_diario']['total'], Decimal('500'))
         self.assertEqual(sum(item['valor'] for item in resumo['participacoes']), resumo['faturamento'])
@@ -441,12 +510,14 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.venda('800', 'consumo_proprio', dia=date(2026, 10, 19))
         self.venda('700', dia=date(2026, 10, 19), cancelada=True)
         completar_registros(date(2026,10,1),HOJE)
-        with self.assertNumQueries(5):
+        with CaptureQueriesContext(connection) as sem_consultas:
             sem = resumo_vendas(date(2026, 11, 1), HOJE, modo='mensal', hoje=HOJE)
+        # Cinco consultas comerciais/históricas e uma de CMV.
+        self.assert_consultas_gerenciais(sem_consultas, vendas=5, itens=1)
         self.assertNotIn('equivalente', sem['analise_evolucao'])
         with CaptureQueriesContext(connection) as queries:
             com = resumo_vendas(date(2026, 11, 1), HOJE, modo='mensal', equivalente=True, hoje=HOJE)
-        self.assertEqual(len(queries), 5)
+        self.assert_consultas_gerenciais(queries, vendas=5, itens=1)
         self.assertTrue(all(q['sql'].lstrip().startswith('SELECT') for q in queries))
         self.assertEqual(com['faturamento'], sem['faturamento'])
         self.assertEqual(com['faturamento'], Decimal('110'))
@@ -455,8 +526,10 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.assertTrue(com['analise_evolucao']['itens'][0]['parcial'])
         self.assertEqual(com['analise_evolucao']['itens'][0]['variacao'], 10)
         self.assertEqual(com['analise_evolucao']['itens'][0]['diferenca'], 10)
-        with self.assertNumQueries(6):
+        with CaptureQueriesContext(connection) as dentro_consultas:
             dentro = resumo_vendas(date(2026, 10, 1), HOJE, modo='mensal', equivalente=True, hoje=HOJE)
+        # Intervalo com duas páginas precisa da série completa, uma consulta extra.
+        self.assert_consultas_gerenciais(dentro_consultas, vendas=6, itens=1)
         self.assertEqual(dentro['analise_evolucao']['equivalente']['variacao'], 10)
 
     def test_equivalente_base_zero_e_intervalo_sem_prefixo_completo(self):
@@ -465,8 +538,9 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         completar_registros(date(2026,10,1),HOJE)
         resultado = resumo_vendas(date(2026, 11, 1), HOJE, modo='mensal', equivalente=True, hoje=HOJE)
         self.assertIsNone(resultado['analise_evolucao']['equivalente']['variacao'])
-        with self.assertNumQueries(5):
+        with CaptureQueriesContext(connection) as consultas:
             incompleto = resumo_vendas(date(2026, 11, 5), HOJE, modo='mensal', equivalente=True, hoje=HOJE)
+        self.assert_consultas_gerenciais(consultas, vendas=5, itens=1)
         self.assertIn('Inclua', incompleto['analise_evolucao']['equivalente']['motivo'])
 
     def test_analise_preservada_em_intervalo_personalizado_e_pagina(self):

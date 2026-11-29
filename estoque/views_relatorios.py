@@ -485,6 +485,19 @@ def produto_dia(request, produto_id):
 def vendas(request):
     comeco, sql = perf_counter(), TempoSQL()
     form = PeriodoRelatorioForm(request.GET or {'periodo': 'mes_atual'})
+    if request.GET.get('secao') == 'localidades':
+        from .services.localidades_comerciais import analisar_localidades
+        dados = {'disponivel': False, 'motivo': 'Revise os filtros de período antes de consultar as localidades.'}
+        with connection.execute_wrapper(sql):
+            if form.is_valid():
+                hoje = timezone.localdate(timezone=BELEM)
+                _, opcoes, _, valida = _opcoes_evolucao(request, form, hoje)
+                if valida:
+                    desempenho = desempenho_comercial(form.cleaned_data['inicio'], form.cleaned_data['fim'],
+                                                      hoje, opcoes.get('comparacao', 'anterior'))
+                    dados = analisar_localidades(desempenho, hoje=hoje)
+        return _resposta(request, 'estoque/relatorios/localidades_conteudo.html',
+                         {'localidades': dados}, comeco, sql)
     contexto = {'form': form, 'periodos_datas': form.periodos_datas}
     with connection.execute_wrapper(sql):
         if form.is_valid():

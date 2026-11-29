@@ -7060,6 +7060,7 @@ def categorias_produto(request):
     )
 
 def clientes(request):
+    from .textos_clientes import localidades_existentes, configuracao_frontend
     cliente_selecionado = None
     clientes_url = "/estoque/clientes/"
     form_token = request.POST.get("form_token") or uuid4().hex
@@ -7076,11 +7077,12 @@ def clientes(request):
             messages.success(request, f'Cliente "{cliente.nome}" {status} com sucesso.')
             return redirect(f"{clientes_url}?cliente={cliente.id}")
 
+        localidades = localidades_existentes()
         if cliente_id:
             cliente_selecionado = get_object_or_404(Cliente, pk=cliente_id)
-            form = ClienteForm(request.POST, instance=cliente_selecionado)
+            form = ClienteForm(request.POST, instance=cliente_selecionado, localidades=localidades)
         else:
-            form = ClienteForm(request.POST)
+            form = ClienteForm(request.POST, localidades=localidades)
 
         if form.is_valid():
             tokens_usados = request.session.get("cliente_form_tokens_usados", {})
@@ -7103,6 +7105,7 @@ def clientes(request):
                         "form": form,
                         "cliente_selecionado": cliente_selecionado,
                         "form_token": form_token,
+                        "padronizacao_cliente": configuracao_frontend(localidades),
                     },
                 )
 
@@ -7117,12 +7120,13 @@ def clientes(request):
             return redirect(f"/estoque/clientes/consulta/?cliente_salvo={cliente.id}")
         messages.error(request, "Revise os campos destacados para salvar o cliente.")
     else:
+        localidades = localidades_existentes()
         cliente_id = request.GET.get("cliente")
         if cliente_id:
             cliente_selecionado = get_object_or_404(Cliente, pk=cliente_id)
-            form = ClienteForm(instance=cliente_selecionado)
+            form = ClienteForm(instance=cliente_selecionado, localidades=localidades)
         else:
-            form = ClienteForm(initial={
+            form = ClienteForm(localidades=localidades, initial={
                 "ativo": True,
                 "permite_contato_whatsapp": True,
                 "status_credito": Cliente.STATUS_CREDITO_LIBERADO,
@@ -7135,6 +7139,7 @@ def clientes(request):
             "form": form,
             "cliente_selecionado": cliente_selecionado,
             "form_token": form_token,
+            "padronizacao_cliente": configuracao_frontend(localidades),
         },
     )
 
@@ -16807,6 +16812,15 @@ def consultar_vendas(request, mostrar_canceladas=False):
         .order_by("-data_venda", "-id")
     )
 
+    # Locality shortcuts identify a customer by ID, even for namesakes.
+    cliente_id = request.GET.get("cliente_id", "").strip()
+    cliente_id_valido = cliente_id.isascii() and cliente_id.isdecimal() and len(cliente_id) < 19
+    if cliente_id:
+        if cliente_id_valido:
+            vendas_qs = vendas_qs.filter(cliente_id=int(cliente_id))
+        else:
+            vendas_qs = vendas_qs.none()
+
     if not numero_texto and data_inicial:
         vendas_qs = vendas_qs.filter(data_venda__gte=data_inicial)
     elif not numero_texto and data_inicial_texto:
@@ -16860,6 +16874,10 @@ def consultar_vendas(request, mostrar_canceladas=False):
             "cliente": cliente_texto,
             "numero": numero_texto,
             "primeira_abertura": primeira_abertura,
+            "cliente_historico_id": cliente_id,
+            "cliente_historico_nome": (vendas_lista[0].cliente.nome if vendas_lista else
+                Cliente.objects.filter(pk=int(cliente_id)).values_list("nome", flat=True).first() or "")
+                if cliente_id_valido else "",
             "mostrar_canceladas": mostrar_canceladas,
         },
     )
