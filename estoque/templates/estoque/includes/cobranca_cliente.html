@@ -1,0 +1,43 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'estoque/cobranca-cliente.css' %}?v=3">
+<div id="cobrancaPreviewOverlay" class="venda-confirmacao-overlay" aria-hidden="true" data-clientes-url="{% url 'estoque:clientes' %}">
+    <div class="venda-confirmacao-card cobranca-preview-card" role="dialog" aria-modal="true" aria-labelledby="cobrancaPreviewTitulo">
+        <h3 id="cobrancaPreviewTitulo" class="cobranca-preview-titulo">Cobrança do cliente</h3>
+        <div class="cobranca-preview-grid">
+            <div class="cobranca-preview-item">
+                <span class="cobranca-preview-label">Cliente</span>
+                <span class="cobranca-preview-valor" id="cobrancaPreviewCliente">-</span>
+            </div>
+            <div class="cobranca-preview-item">
+                <span class="cobranca-preview-label">WhatsApp</span>
+                <span class="cobranca-preview-valor" id="cobrancaPreviewWhatsapp">-</span>
+            </div>
+            <div class="cobranca-preview-item">
+                <span class="cobranca-preview-label">Contas em aberto</span>
+                <span class="cobranca-preview-valor" id="cobrancaPreviewAbertas">-</span>
+            </div>
+            <div class="cobranca-preview-item" id="cobrancaPreviewVencidasItem">
+                <span class="cobranca-preview-label">Contas vencidas</span>
+                <span class="cobranca-preview-valor" id="cobrancaPreviewVencidas">
+                    <span class="cobranca-preview-qtd" id="cobrancaPreviewVencidasQtd">-</span>
+                    <span class="cobranca-preview-total" id="cobrancaPreviewVencidasTotal">-</span>
+                </span>
+            </div>
+        </div>
+        <div id="cobrancaSemWhatsapp" class="cobranca-sem-whatsapp" hidden>
+            <p id="cobrancaSemWhatsappMotivo">Abrir WhatsApp está indisponível porque o cliente não possui um número válido cadastrado. A imagem da cobrança continua disponível.</p>
+            <a id="cobrancaCadastrarWhatsapp" href="#">Cadastrar WhatsApp</a>
+        </div>
+        <div class="cobranca-preview-lista">
+            <p class="cobranca-preview-lista-titulo">Contas em aberto</p>
+            <div class="cobranca-preview-contas" id="cobrancaPreviewContas"></div>
+        </div>
+        <div class="venda-confirmacao-acoes">
+            <button type="button" id="btnCancelarCobrancaPreview" class="venda-cancelar-btn">Cancelar</button>
+            <button type="button" id="btnAbrirWhatsappCobranca" class="venda-cancelar-btn" aria-describedby="cobrancaSemWhatsappMotivo">Abrir WhatsApp</button>
+            <button type="button" id="btnAbrirCobrancaVisual" class="venda-confirmar-btn">Abrir imagem da cobrança</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'estoque/cobranca-cliente.js' %}?v=3"></script>

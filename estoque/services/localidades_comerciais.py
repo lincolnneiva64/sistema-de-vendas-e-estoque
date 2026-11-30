@@ -150,7 +150,9 @@ def analisar_localidades(desempenho, *, hoje):
         classificacao = _classificacao(na, nb, a, b) if comparavel else 'sem_comparacao'
         financeiro = por_cliente_financeiro.get(cliente['id'], _financeiro_vazio())
         alerta_comercial = comparavel and classificacao in ('apenas_anterior', 'reduziram')
+        # Without a comparable reference, absence in both periods is not known.
         grupo['clientes'].append({**cliente, 'anterior': a, 'atual': b, 'diferenca': b-a if comparavel else None,
+            'na_lista_principal': bool(na or nb or financeiro['saldo'] > ZERO) or not comparavel,
             'queda': max(a-b, ZERO) if comparavel else ZERO, 'alerta_comercial': alerta_comercial,
             'tem_alerta': alerta_comercial or financeiro['vencido'] > ZERO,
             'classificacao': CLASSIFICACOES[classificacao], 'classificacao_chave': classificacao,
@@ -171,6 +173,8 @@ def analisar_localidades(desempenho, *, hoje):
         grupo.update(diferenca=grupo['atual']-grupo['anterior'] if comparavel else None,
                      percentual=variacao(grupo['atual'], grupo['anterior']) if comparavel else None,
                      cadastros=len(grupo['clientes']))
+        grupo['clientes_principais'] = [c for c in grupo['clientes'] if c['na_lista_principal']]
+        grupo['clientes_sem_movimento'] = [c for c in grupo['clientes'] if not c['na_lista_principal']]
         _somar_financeiro(financeiro_localidades, grupo['financeiro'])
     financeiro_nao_atribuido = _financeiro_vazio()
     for cid, financeiro in por_cliente_financeiro.items():
@@ -185,6 +189,27 @@ def analisar_localidades(desempenho, *, hoje):
     for numero, grupo in enumerate(lista, 1):
         grupo['detalhe_id'] = f'localidade-clientes-{numero}'
         grupo['chave'] = f'localidade-{numero}'
+    # Presentation only: reuse each reconciled neighbourhood exactly once.
+    # Incomplete locations and collective customers never enter city totals.
+    cidades = {}
+    for grupo in lista:
+        if not grupo['identificada']:
+            continue
+        chave_cidade = normalize_category_key(grupo['cidade'])
+        if chave_cidade not in cidades:
+            cidades[chave_cidade] = {'nome': grupo['cidade'], 'grupos': [],
+                'anterior': ZERO, 'atual': ZERO, 'financeiro': _financeiro_vazio()}
+        cidade = cidades[chave_cidade]
+        cidade['grupos'].append(grupo)
+        cidade['anterior'] += grupo['anterior']
+        cidade['atual'] += grupo['atual']
+        _somar_financeiro(cidade['financeiro'], grupo['financeiro'])
+    cidades = sorted(cidades.values(), key=lambda c: normalize_category_key(c['nome']))
+    for numero, cidade in enumerate(cidades, 1):
+        cidade['chave'] = f'localidades-cidade-{numero}'
+        cidade['grupos'].sort(key=lambda g: normalize_category_key(g['bairro']))
+        cidade['diferenca'] = cidade['atual'] - cidade['anterior'] if comparavel else None
+        cidade['percentual'] = variacao(cidade['atual'], cidade['anterior']) if comparavel else None
     for origem in buckets.values():
         origem['visivel'] = (origem['chave'] in ('localidades', 'balcao')
                              or origem['atual'] != ZERO
@@ -200,6 +225,7 @@ def analisar_localidades(desempenho, *, hoje):
     return {'disponivel': True, 'desempenho': desempenho, 'data_financeira': hoje,
             'comercial_disponivel': comercial_disponivel, 'comparavel': comparavel,
             'grupos': lista, 'resumo': list(buckets.values()), 'alta': alta, 'queda': queda,
+            'cidades': cidades, 'grupos_pendentes': [g for g in lista if not g['identificada']],
             'total_anterior': desempenho.get('anterior') if comparavel else None,
             'total_atual': desempenho['atual'] if comercial_disponivel else None,
             'total_diferenca': desempenho['atual']-desempenho['anterior'] if comparavel else None,

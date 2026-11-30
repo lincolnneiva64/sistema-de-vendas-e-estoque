@@ -1,0 +1,16 @@
+{% load relatorios %}
+<details id="{{ cidade.chave }}" class="localidades-cidade" data-localidades-cidade open>
+  <summary>
+    <span class="localidades-cidade-nome">{{ cidade.nome }}<small>{{ cidade.grupos|length }} bairro(s)</small></span>
+    <span class="localidades-cidade-valores">
+      {% if localidades.comparavel %}<span>Faturamento anterior<strong>{{ cidade.anterior|moeda_br }}</strong></span>{% endif %}
+      {% if localidades.comercial_disponivel %}<span>{% if localidades.comparavel %}Faturamento atual{% else %}Faturamento no período{% endif %}<strong>{{ cidade.atual|moeda_br }}</strong></span>{% endif %}
+      {% if localidades.comparavel %}<span>Diferença<strong class="{% if cidade.diferenca > 0 %}localidades-positivo{% elif cidade.diferenca < 0 %}localidades-negativo{% endif %}">{{ cidade.diferenca|moeda_sinal_br }}</strong><small>{% if cidade.percentual != None %}{{ cidade.percentual|numero_sinal_br }}%{% else %}Sem base percentual{% endif %}</small></span>{% endif %}
+      <span>Saldo em aberto<strong>{{ cidade.financeiro.saldo|moeda_br }}</strong></span>
+      <span>Valor vencido<strong class="{% if cidade.financeiro.vencido > 0 %}localidades-negativo{% endif %}">{{ cidade.financeiro.vencido|moeda_br }}</strong></span>
+    </span>
+  </summary>
+  <div class="localidades-cidade-bairros">
+    {% include 'estoque/relatorios/localidades_bairros.html' with grupos=cidade.grupos %}
+  </div>
+</details>

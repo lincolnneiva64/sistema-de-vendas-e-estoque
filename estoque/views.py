@@ -7064,6 +7064,23 @@ def clientes(request):
     cliente_selecionado = None
     clientes_url = "/estoque/clientes/"
     form_token = request.POST.get("form_token") or uuid4().hex
+    cadastro_whatsapp_cobranca = request.GET.get("origem") == "cobranca"
+    retorno_cobranca = _url_retorno_segura(request) if cadastro_whatsapp_cobranca else ""
+    cliente_cobranca = None
+    if cadastro_whatsapp_cobranca:
+        cliente_cobranca = get_object_or_404(Cliente, pk=request.GET.get("cliente") if str(request.GET.get("cliente", "")).isdigit() else 0)
+        if request.method == "POST" and (
+            request.POST.get("cliente_id") != str(cliente_cobranca.pk) or request.POST.get("acao")
+        ):
+            return HttpResponse("Selecione o cadastro correto para informar o WhatsApp.", status=400)
+
+    def preparar_cadastro_cobranca(form):
+        if cadastro_whatsapp_cobranca:
+            for nome, campo in form.fields.items():
+                campo.disabled = nome != "whatsapp"
+                campo.widget.attrs.pop("autofocus", None)
+            form.fields['whatsapp'].widget.attrs['autofocus'] = True
+        return form
 
     if request.method == "POST":
         acao = request.POST.get("acao")
@@ -7079,11 +7096,12 @@ def clientes(request):
 
         localidades = localidades_existentes()
         if cliente_id:
-            cliente_selecionado = get_object_or_404(Cliente, pk=cliente_id)
+            cliente_selecionado = cliente_cobranca or get_object_or_404(Cliente, pk=cliente_id)
             form = ClienteForm(request.POST, instance=cliente_selecionado, localidades=localidades)
         else:
             form = ClienteForm(request.POST, localidades=localidades)
 
+        preparar_cadastro_cobranca(form)
         if form.is_valid():
             tokens_usados = request.session.get("cliente_form_tokens_usados", {})
             if not cliente_id and form_token and form_token in tokens_usados:
@@ -7106,10 +7124,15 @@ def clientes(request):
                         "cliente_selecionado": cliente_selecionado,
                         "form_token": form_token,
                         "padronizacao_cliente": configuracao_frontend(localidades),
+                        "cadastro_whatsapp_cobranca": cadastro_whatsapp_cobranca,
+                        "retorno_cobranca": retorno_cobranca,
                     },
                 )
 
-            cliente.save()
+            if cadastro_whatsapp_cobranca:
+                cliente.save(update_fields=['whatsapp', 'whatsapp_normalizado', 'atualizado_em'])
+            else:
+                cliente.save()
             if not cliente_id and form_token:
                 tokens_usados[form_token] = cliente.id
                 tokens_itens = list(tokens_usados.items())[-20:]
@@ -7117,13 +7140,15 @@ def clientes(request):
                 request.session.modified = True
 
             messages.success(request, f'Cliente "{cliente.nome}" salvo com sucesso.')
+            if cadastro_whatsapp_cobranca and retorno_cobranca:
+                return redirect(retorno_cobranca)
             return redirect(f"/estoque/clientes/consulta/?cliente_salvo={cliente.id}")
         messages.error(request, "Revise os campos destacados para salvar o cliente.")
     else:
         localidades = localidades_existentes()
         cliente_id = request.GET.get("cliente")
         if cliente_id:
-            cliente_selecionado = get_object_or_404(Cliente, pk=cliente_id)
+            cliente_selecionado = cliente_cobranca or get_object_or_404(Cliente, pk=cliente_id)
             form = ClienteForm(instance=cliente_selecionado, localidades=localidades)
         else:
             form = ClienteForm(localidades=localidades, initial={
@@ -7132,6 +7157,7 @@ def clientes(request):
                 "status_credito": Cliente.STATUS_CREDITO_LIBERADO,
             })
 
+    preparar_cadastro_cobranca(form)
     return render(
         request,
         "estoque/clientes.html",
@@ -7140,6 +7166,8 @@ def clientes(request):
             "cliente_selecionado": cliente_selecionado,
             "form_token": form_token,
             "padronizacao_cliente": configuracao_frontend(localidades),
+            "cadastro_whatsapp_cobranca": cadastro_whatsapp_cobranca,
+            "retorno_cobranca": retorno_cobranca,
         },
     )
 
@@ -15281,7 +15309,9 @@ def _montar_contas_preview_cobranca(contas_qs, hoje, locacoes_qs=None):
         vencimento = conta.data_vencimento
         atraso_dias = (hoje - vencimento).days if vencimento and vencimento < hoje else 0
 
-        if atraso_dias == 1:
+        if not vencimento:
+            status_texto = "Vencimento não informado"
+        elif atraso_dias == 1:
             status_texto = "Vencida há 1 dia"
         elif atraso_dias > 1:
             status_texto = f"Vencida há {atraso_dias} dias"
@@ -15320,7 +15350,9 @@ def _montar_contas_preview_cobranca(contas_qs, hoje, locacoes_qs=None):
                 else 0
             )
 
-            if atraso_dias == 1:
+            if not vencimento:
+                status_texto = "Vencimento não informado"
+            elif atraso_dias == 1:
                 status_texto = "Vencida há 1 dia"
             elif atraso_dias > 1:
                 status_texto = f"Vencida há {atraso_dias} dias"
@@ -26882,18 +26914,20 @@ def _gerar_cobranca_cliente_imagem(cliente, financeiro, cobranca):
             outline = "#ef4444" if vencida else "#60a5fa"
             status_cor = vermelho if vencida else azul
             titulo = conta.get("titulo") or "Conta"
-            status = conta.get("status") or "Em dia"
+            status = conta.get("status") or ("Em dia" if conta.get("vencimento") else "Vencimento não informado")
             descricao = str(conta.get("descricao") or "").strip()
+            vencimento_texto = (f"Vencimento: {conta['vencimento']}"
+                                if conta.get('vencimento') else "Vencimento não informado")
 
             if conta.get("tipo") == "locacao":
                 meta = (
-                    f"Vencimento: {conta.get('vencimento') or 'Vencimento não informado'} | "
+                    f"{vencimento_texto} | "
                     f"Valor em aberto: {conta.get('valor') or 'R$ 0,00'}"
                 )
             else:
                 meta = (
                     f"Data: {conta.get('data') or 'Data não informada'} | "
-                    f"Vencimento: {conta.get('vencimento') or 'Vencimento não informado'} | "
+                    f"{vencimento_texto} | "
                     f"Valor em aberto: {conta.get('valor') or 'R$ 0,00'}"
                 )
 

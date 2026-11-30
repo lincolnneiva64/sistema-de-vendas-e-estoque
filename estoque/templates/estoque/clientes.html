@@ -361,7 +361,7 @@
         <p class="clientes-subtitle">Cadastro de clientes para vendas, contato e credito.</p>
       </div>
       <div class="clientes-header-actions">
-        <a href="/estoque/" class="clientes-btn clientes-btn-secondary">Voltar ao painel</a>
+        {% if retorno_cobranca %}<a href="{{ retorno_cobranca }}" class="clientes-btn clientes-btn-secondary" data-voltar-cobranca>Voltar à cobrança</a>{% else %}<a href="/estoque/" class="clientes-btn clientes-btn-secondary">Voltar ao painel</a>{% endif %}
         {% if cliente_selecionado and request.GET.origem == "consulta" %}
           <a href="/estoque/clientes/consulta/?cliente_salvo={{ cliente_selecionado.id }}" class="clientes-btn clientes-btn-primary">Consultar clientes</a>
         {% else %}
@@ -400,6 +400,7 @@
       <form method="post" class="clientes-form" id="formCliente" novalidate>
         {% csrf_token %}
         <input type="hidden" name="form_token" value="{{ form_token }}">
+        {% if cadastro_whatsapp_cobranca %}<p class="clientes-help">Informe o WhatsApp deste cliente e salve para voltar à cobrança. Os demais dados serão mantidos.</p>{% endif %}
         {% if cliente_selecionado %}
           <input type="hidden" name="cliente_id" value="{{ cliente_selecionado.id }}">
         {% endif %}
@@ -426,6 +427,7 @@
             <div class="clientes-field">
               <label for="{{ form.whatsapp.id_for_label }}">WhatsApp</label>
               {{ form.whatsapp }}
+              {% if form.whatsapp.errors %}<div class="clientes-error">{{ form.whatsapp.errors|join:", " }}</div>{% endif %}
             </div>
             <div class="clientes-field">
               <label for="{{ form.telefone_alternativo.id_for_label }}">Telefone alternativo</label>
@@ -575,7 +577,9 @@
         {% endif %}
 
         <div class="clientes-form-actions">
-          {% if cliente_selecionado and request.GET.origem == "consulta" %}
+          {% if retorno_cobranca %}
+              <a href="{{ retorno_cobranca }}" class="clientes-btn clientes-btn-secondary" data-voltar-cobranca>Voltar sem salvar</a>
+          {% elif cliente_selecionado and request.GET.origem == "consulta" %}
               <a href="/estoque/clientes/consulta/?cliente_salvo={{ cliente_selecionado.id }}" class="clientes-btn clientes-btn-secondary">Voltar sem salvar</a>
             {% else %}
               <a href="/estoque/clientes/" class="clientes-btn clientes-btn-secondary">Novo / Limpar</a>
@@ -583,7 +587,7 @@
           <button type="submit" class="clientes-btn clientes-btn-primary" id="btnSalvarCliente">Salvar cliente</button>
         </div>
 
-        {% if cliente_selecionado %}
+        {% if cliente_selecionado and not cadastro_whatsapp_cobranca %}
           <details class="clientes-details clientes-acoes-perigosas">
             <summary>Acoes do cliente</summary>
             <p class="clientes-help">
@@ -1177,5 +1181,16 @@
       });
     }
 
+    {% if cadastro_whatsapp_cobranca %}
+    document.addEventListener('DOMContentLoaded', function () {
+      const cadastro = document.getElementById('formCliente');
+      const telefone = document.getElementById('id_whatsapp');
+      cadastro?.querySelectorAll('input:not([type="hidden"]), select, textarea').forEach(campo => {
+        campo.disabled = campo !== telefone;
+      });
+      telefone?.focus({preventScroll:true});
+      telefone?.scrollIntoView({block:'center'});
+    });
+    {% endif %}
 </script>
 {% endblock %}

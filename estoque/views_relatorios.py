@@ -493,6 +493,15 @@ def _dividas_localidades(request, comeco, sql):
     if cliente_id in coletivos_confirmados():
         return HttpResponseBadRequest('Selecione um cliente individual.')
 
+    if request.GET.get('secao') == 'localidades_cobranca':
+        from .models import Cliente
+        from .views import _resumo_cliente_venda
+        # Same current account/partial-payment summary and image endpoint as Vendas.
+        cliente = get_object_or_404(Cliente, pk=cliente_id)
+        with connection.execute_wrapper(sql):
+            dados = _resumo_cliente_venda(cliente)
+        return JsonResponse(dados)
+
     with connection.execute_wrapper(sql):
         contas = ContaReceber.objects.filter(
             cliente_id=cliente_id, status__in=STATUS_DIVIDAS_ABERTAS, valor_em_aberto__gt=0,
@@ -500,13 +509,13 @@ def _dividas_localidades(request, comeco, sql):
             data_compra_venda=F('venda__data_venda'),
         ).order_by()
         resumo = resumir_dividas_cliente(contas)
-    return _resposta(request, 'estoque/relatorios/localidades_dividas.html', {'resumo': resumo}, comeco, sql)
+    return _resposta(request, 'estoque/relatorios/localidades_dividas.html', {'resumo': resumo, 'cliente_id': cliente_id}, comeco, sql)
 
 
 @somente_administrador
 def vendas(request):
     comeco, sql = perf_counter(), TempoSQL()
-    if request.GET.get('secao') == 'localidades_dividas':
+    if request.GET.get('secao') in ('localidades_dividas', 'localidades_cobranca'):
         return _dividas_localidades(request, comeco, sql)
     form = PeriodoRelatorioForm(request.GET or {'periodo': 'mes_atual'})
     if request.GET.get('secao') == 'localidades':

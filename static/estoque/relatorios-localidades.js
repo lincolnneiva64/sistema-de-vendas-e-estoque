@@ -66,7 +66,7 @@
       detalhe.removeAttribute('aria-busy');
     }
   }
-  function prepararRecebimento(link) {
+  function prepararRecebimento(link, origem = link, reabrirCobranca = false) {
     const destino = new URL(link.href);
     const retorno = new URL(window.location.href);
     const consulta = new URL(secao.dataset.localidadesUrl, retorno);
@@ -81,21 +81,32 @@
       }
     }
 
-    const bloco = link.closest('[data-localidade-clientes]');
+    const bloco = origem.closest('[data-localidade-clientes]');
+    const bairro = bloco.closest('.localidades-detalhe').previousElementSibling;
     const estado = new URLSearchParams({
-      cliente: link.closest('[data-cliente-localidade]').dataset.clienteLocalidade,
+      cliente: origem.closest('[data-cliente-localidade]').dataset.clienteLocalidade,
       filtro: bloco.querySelector('[data-clientes-filtro]').value,
       ordem: bloco.querySelector('[data-clientes-ordem]').value,
       dividas: '1',
+      cidade: bloco.closest('[data-localidades-cidade]')?.id || '',
+      bairro: bairro.id,
+      rolagem: String(Math.round(window.scrollY)),
+      rolagem_dividas: String(Math.round(origem.closest('[data-localidades-dividas-url]').querySelector('[data-localidades-dividas-corpo]').scrollTop)),
     });
+    if (reabrirCobranca) estado.set('cobranca', '1');
     retorno.hash = prefixoRetorno + estado;
     destino.searchParams.set('next', retorno.pathname + retorno.search + retorno.hash);
     link.href = destino.href;
   }
   function definirLocalidade(botao, linha, abrir) {
+    if (abrir) abrirCidade(linha);
     botao.setAttribute('aria-expanded', String(abrir));
     botao.querySelector('[data-localidade-seta]').textContent = abrir ? '▾' : '▸';
     linha.hidden = !abrir;
+  }
+  function abrirCidade(elemento) {
+    const cidade = elemento.closest('[data-localidades-cidade]');
+    if (cidade) cidade.open = true;
   }
   function alternarDestaque(linha) {
     const novaSelecao = linha === localidadeSelecionada ? null : linha;
@@ -107,7 +118,7 @@
     });
     return localidadeSelecionada;
   }
-  function restaurarRetorno() {
+  async function restaurarRetorno() {
     if (!window.location.hash.startsWith(prefixoRetorno)) return;
     const estado = new URLSearchParams(window.location.hash.slice(prefixoRetorno.length));
     const clienteId = estado.get('cliente');
@@ -129,16 +140,57 @@
       if ([...controle.options].some(opcao => opcao.value === valor)) controle.value = valor;
     }
     atualizarClientes(bloco);
-    if (cliente.hidden) {
+    const semMovimento = cliente.closest('[data-clientes-sem-movimento]');
+    if (semMovimento) semMovimento.open = true;
+    if (!semMovimento && cliente.hidden) {
       filtro.value = 'todos';
       atualizarClientes(bloco);
     }
 
     const detalhe = cliente.querySelector('[data-localidades-dividas-url]');
-    if (detalhe && estado.get('dividas') === '1') detalhe.open = true;
+    if (detalhe && estado.get('dividas') === '1') {
+      detalhe.open = true;
+      await carregarDividas(detalhe);
+      const rolagemDividas = estado.get('rolagem_dividas');
+      if (rolagemDividas !== null && /^\d{1,7}$/.test(rolagemDividas)) {
+        detalhe.querySelector('[data-localidades-dividas-corpo]').scrollTop = Number(rolagemDividas);
+      }
+    }
     const foco = detalhe?.querySelector('summary') || cliente;
     foco.focus({preventScroll: true});
-    foco.scrollIntoView({block: 'center'});
+    const rolagem = estado.get('rolagem');
+    if (rolagem !== null && /^\d{1,7}$/.test(rolagem)) {
+      requestAnimationFrame(() => window.scrollTo({top: Number(rolagem), behavior: 'instant'}));
+    } else {
+      foco.scrollIntoView({block: 'center'});
+    }
+    if (estado.get('cobranca') === '1' && detalhe) {
+      const cobrar = detalhe.querySelector('[data-localidades-cobranca-url]');
+      if (cobrar) {
+        cobrar.focus({preventScroll:true});
+        await abrirCobranca(cobrar);
+      }
+    }
+  }
+  async function abrirCobranca(cobrar) {
+    const aviso = cobrar.closest('[data-localidades-dividas-url]').querySelector('[data-localidades-cobranca-status]');
+    if (cobrar.disabled) return;
+    cobrar.disabled = true;
+    aviso.textContent = 'Consultando contas atuais…';
+    try {
+      const resposta = await fetch(cobrar.dataset.localidadesCobrancaUrl, {credentials:'same-origin', cache:'no-store'});
+      if (!resposta.ok || resposta.redirected) throw Error('Consulta indisponível');
+      const cliente = await resposta.json();
+      aviso.textContent = '';
+      window.CobrancaCliente.abrir(cliente, {
+        prepararCadastro: link => prepararRecebimento(link, cobrar, true),
+      });
+      window.CopiaCobrancaLocalidades?.preparar(cliente);
+    } catch (_) {
+      aviso.textContent = 'Não foi possível consultar a cobrança. Tente novamente.';
+    } finally {
+      cobrar.disabled = false;
+    }
   }
   async function carregar() {
     if (carregado || carregando) return;
@@ -150,7 +202,7 @@
       const conteudo = await consultarTrecho(secao.dataset.localidadesUrl, '[data-localidades-conteudo]');
       corpo.replaceChildren(conteudo);
       corpo.querySelectorAll('[data-localidade-clientes]').forEach(atualizarClientes);
-      restaurarRetorno();
+      await restaurarRetorno();
       carregado = true;
     } catch (_) {
       status.textContent = 'Não foi possível consultar as localidades. Confira sua conexão e sua sessão e tente novamente.';
@@ -178,7 +230,12 @@
     }
   });
   corpo.addEventListener('click', event => {
-    const receber = event.target.closest('[data-localidades-receber]');
+    const cobrar = event.target.closest('[data-localidades-cobranca-url]');
+    if (cobrar) {
+      abrirCobranca(cobrar);
+      return;
+    }
+    const receber = event.target.closest('[data-localidades-receber], [data-localidades-origem]');
     if (receber) {
       prepararRecebimento(receber);
       return;
@@ -193,6 +250,8 @@
     if (cartao) {
       const resumo = document.getElementById(cartao.getAttribute('aria-controls'));
       if (resumo && corpo.contains(resumo) && alternarDestaque(resumo)) {
+        const botao = resumo.querySelector('[data-localidade-abrir]');
+        definirLocalidade(botao, document.getElementById(botao.getAttribute('aria-controls')), true);
         resumo.focus({preventScroll: true});
         resumo.scrollIntoView({block: 'start'});
       }
