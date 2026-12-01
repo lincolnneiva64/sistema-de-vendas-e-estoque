@@ -65,5 +65,6 @@ class RetornoVencimentoMedicoes(PostgreSQLIsoladoTests, StaticLiveServerTestCase
                         ContaReceber.objects.filter(pk=account.pk).update(data_vencimento=None)
             finally:chrome.stop()
         output=Path(settings.BASE_DIR)/'artifacts/vencimento-refino-20261130'
+        output.mkdir(parents=True, exist_ok=True)
         target=output/('depois-isolado.json' if (output/'antes-isolado.json').exists() else 'antes-isolado.json')
         target.write_text(json.dumps(results,indent=2),encoding='utf-8')

@@ -268,6 +268,7 @@ class VencimentoBrowserTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase):
         self.client.force_login(self.admin)
         before=ContaReceber.objects.filter(pk=account.pk).values().get()
         output=Path(settings.BASE_DIR)/'artifacts/vencimento-refino-20261130'
+        output.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix='vencimento-browser-',ignore_cleanup_errors=True) as profile:
             chrome=Chrome('C:/Program Files/Google/Chrome/Application/chrome.exe',profile).start()
             try:
