@@ -1,0 +1,53 @@
+.relatorios.relatorios-carteira { max-width: 1500px; box-sizing: border-box; }
+body:has(.relatorios-carteira) .atalho-despesa-global { position: static !important; margin: 0 16px 96px; }
+.relatorios-carteira .carteira-filtros { display: grid; grid-template-columns: minmax(130px, 1.05fr) 125px 125px minmax(145px, 1.2fr) minmax(100px, 1fr) minmax(110px, 1fr) minmax(135px, 1.35fr) auto; gap: 6px; align-items: end; padding: 10px; margin-bottom: 10px; background: #f8faff; border-color: #cfdef2; border-radius: 7px; }
+.carteira-filtros > div { min-width: 0; }
+.carteira-filtros label { display: block; font-size: 12px; font-weight: 650; margin-bottom: 3px; }
+.relatorios-carteira .carteira-filtros :is(input, select, button) { min-width: 0; min-height: 34px; padding: 4px 7px; font-size: 13px; }
+.carteira-filtros input:not([type=hidden]), .carteira-filtros select { width: 100%; box-sizing: border-box; }
+.relatorios-carteira .carteira-filtros button { justify-self: end; grid-column: auto; background: #0868c9; border-color: #0868c9; padding-inline: 14px; white-space: nowrap; }
+.carteira-filtros > .errorlist { grid-column: 1 / -1; }
+@media (max-width: 1199px) { .relatorios-carteira .carteira-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } }
+@media (max-width: 760px) { .relatorios-carteira .carteira-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); } .relatorios-carteira .carteira-filtros :is(input, select, button) { min-height: 44px; font-size: 16px; } .carteira-filtros button { width: 100%; } }
+@media (max-width: 380px) { .relatorios-carteira .carteira-filtros { grid-template-columns: minmax(0, 1fr); } }
+.carteira-indicadores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+.carteira-indicadores > div { border-top: 5px solid var(--acento); background: var(--fundo); border-radius: 7px; padding: 14px; min-width: 0; }
+.carteira-indicadores dt { color: var(--acento); font-size: .875rem; font-weight: 650; line-height: 1.4; }
+.carteira-indicadores dd { margin: 8px 0 0; font-size: 1.65rem; color: var(--acento); font-weight: 750; font-variant-numeric: tabular-nums; }
+.carteira-indicadores dd.carteira-legenda { color: #46596a; font-size: .875rem; font-weight: 500; }
+.carteira-compradores { --acento: #235b98; --fundo: #ccdff3; }
+.carteira-ambos { --acento: #176345; --fundo: #cce6d7; }
+.carteira-ausentes, .carteira-vencido { --acento: #a6293c; --fundo: #f1d7dc; }
+.carteira-somente, .carteira-saldo { --acento: #8a601a; --fundo: #eddfbd; }
+.carteira-saldo, .carteira-vencido { grid-column: span 2; }
+.carteira-origens { margin-top: 16px; }
+.carteira-origens summary { min-height: 44px; cursor: pointer; }
+.relatorios-carteira :is(a, button, select, input, [tabindex], summary):focus-visible { outline: 2px solid #235b98; outline-offset: 3px; }
+/* A moldura, fundos, nomes e linhas são do CSS de localidades.
+   Aqui ficam somente as adaptações para as nove colunas da carteira. */
+.carteira-localidades .carteira-ordem { align-items: end; }
+.carteira-ordem button { min-height: 40px; padding: 7px 14px; border: 1px solid #94a3b8; border-radius: 4px; background: #fff; color: #175d99; font: inherit; cursor: pointer; }
+.carteira-localidades .carteira-tabela table { min-width: 1100px; table-layout: auto; }
+.carteira-localidades .carteira-tabela tr>:first-child { width: 18%; }
+.carteira-localidades .carteira-tabela td { white-space: nowrap; }
+.carteira-localidades .carteira-tabela td:nth-child(4) { text-align: right; }
+.carteira-localidades .carteira-tabela td:nth-child(6) { white-space: normal; min-width: 170px; text-align: left; }
+.carteira-localidades .carteira-tabela thead th:nth-child(6) { text-align: left; }
+.carteira-localidades .carteira-tabela td:is(.localidades-positivo, .localidades-negativo) { font-weight: 700; }
+@media (min-width: 761px) {
+  .carteira-localidades .carteira-tabela { max-height: min(70vh, 640px); overflow: auto; scrollbar-gutter: stable; }
+  .carteira-localidades .carteira-tabela thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 #91a5bd; }
+}
+.carteira-localidades .localidades-cliente-nome { color: #174c83; }
+.carteira-localidades [data-carteira-trecho] { min-width: 0; }
+@media (max-width: 760px) {
+  .carteira-localidades .carteira-tabela table { min-width: 0; }
+  .carteira-localidades .carteira-tabela caption { display: block; width: 100%; box-sizing: border-box; }
+  .carteira-localidades .carteira-tabela td { white-space: normal; text-align: left; }
+  .carteira-localidades .carteira-tabela tr>:first-child { width: auto; }
+  .carteira-localidades .carteira-tabela td:nth-child(4) { text-align: left; }
+  .carteira-localidades .carteira-tabela td:nth-child(6) { min-width: 0; grid-column: 1 / -1; }
+  .carteira-ordem button { min-height: 44px; }
+}
+@media (max-width: 800px) { .carteira-indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .carteira-indicadores { grid-template-columns: minmax(0, 1fr); } .carteira-saldo, .carteira-vencido { grid-column: auto; } }

@@ -3,11 +3,13 @@ from . import autorizacao_estoque
 from . import views
 from . import views_grupos_produtos
 from . import views_relatorios
+from . import views_carteira_clientes
 from . import views_vencimento_conta
 
 app_name = "estoque"
 
 urlpatterns = [
+    path("relatorios/clientes/", views_carteira_clientes.carteira, name="relatorios_clientes"),
     path("relatorios/classes-produtos/", views_relatorios.classes_produtos, name="relatorios_classes_produtos"),
     path("relatorios/produtos/sugestoes/", views_relatorios.produtos_sugestoes, name="relatorios_produtos_sugestoes"),
     path("relatorios/produtos/", views_relatorios.produtos, name="relatorios_produtos"),

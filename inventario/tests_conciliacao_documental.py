@@ -113,14 +113,18 @@ class ConciliacaoDocumentalTests(AjustesFixture, TestCase):
                 ajustes.aplicar(self.usuario,self.inv.pk,ajustes.previa_aplicacao(self.inv.pk,[p]),True)
         self.assertFalse(AplicacaoAjuste.objects.exists())
 
-    def test_sem_diferenca_nao_cria_proposta(self):
+    def test_sem_diferenca_prepara_marco_sem_gravar_na_consulta(self):
         valores=dict(contado=10,contado_base=10,embalagens=10)
         RodadaContagem.objects.filter(pk=self.rodada.pk).update(**valores)
         ConfirmacaoContagem.objects.filter(rodada=self.rodada).update(**valores)
         a=self.avaliar()
-        self.assertEqual(a['estado'],'Sem ajuste')
-        self.assertNotIn('token',a)
+        self.assertEqual(a['estado'],'Pendente de revisão')
+        self.assertFalse(a['bloqueio'])
+        self.assertEqual(a['diferenca'], 0)
+        self.assertEqual(a['resultante'], 10)
+        self.assertIn('token',a)
         self.assertFalse(PropostaAjuste.objects.exists())
+        self.assertFalse(AplicacaoAjuste.objects.exists())
 
     def test_aprovacao_revalida_edicao_documental_sem_mudanca_saldo(self):
         venda,item,m = self.vender()

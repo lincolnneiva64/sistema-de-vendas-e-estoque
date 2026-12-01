@@ -239,11 +239,19 @@ class PreparacaoTests(AjustesFixture, TestCase):
         self.assertFalse(PropostaAjuste.objects.exists())
 
     def test_cadastro_modificado_bloqueia_sem_converter(self):
-        for campo, valor in (('fator_conversao', 24), ('unidade_venda_1', 'KG'), ('nome', 'Alterado')):
-            with transaction.atomic():
+        for campo, valor in (('fator_conversao', 24), ('unidade_venda_1', 'KG')):
+            with self.subTest(campo=campo), transaction.atomic():
                 Produto.objects.filter(pk=self.produto.pk).update(**{campo: valor})
                 self.assertTrue(self.avaliar()['bloqueio'])
                 transaction.set_rollback(True)
+
+    def test_mudanca_descritiva_preserva_significado_fisico_da_contagem(self):
+        antes = self.avaliar()
+        Produto.objects.filter(pk=self.produto.pk).update(nome='Nome atualizado')
+        depois = self.avaliar()
+        self.assertFalse(depois['bloqueio'])
+        self.assertEqual(depois['diferenca'], antes['diferenca'])
+        self.assertEqual(depois['resultante'], antes['resultante'])
 
     def test_recontagem_ou_confirmacao_alterada_invalida_aprovacao(self):
         a = self.avaliar()

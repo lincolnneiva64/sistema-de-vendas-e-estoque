@@ -1,0 +1,25 @@
+{% load relatorios l10n %}
+<div data-carteira-trecho>
+
+<div class="localidades-clientes carteira-tabela" role="region" aria-label="Carteira de clientes" tabindex="0">
+<table>
+  <caption>Faturamento comercial e situação financeira atual por cliente</caption>
+  <thead><tr><th scope="col">Cliente</th><th scope="col">Faturamento anterior</th><th scope="col">Faturamento atual</th><th scope="col">Diferença em reais</th><th scope="col">Variação percentual</th><th scope="col">Frequência de compras</th><th scope="col">Última compra</th><th scope="col">Saldo em aberto</th><th scope="col">Valor vencido</th></tr></thead>
+  <tbody>{% for c in carteira.pagina %}<tr data-cliente-id="{{ c.id|unlocalize }}" data-cliente-localidade="{{ c.id|unlocalize }}">
+    <th scope="row"><strong class="localidades-cliente-nome">{{ c.nome }}</strong><small>ID {{ c.id|unlocalize }}{% if c.codigo_legado %} · Código {{ c.codigo_legado }}{% endif %}{% if not c.ativo %} · Inativo{% endif %}</small></th>
+    <td data-label="Faturamento anterior">{% if carteira.comparavel %}{{ c.anterior|moeda_br }}{% else %}—{% endif %}</td>
+    <td data-label="Faturamento atual">{% if carteira.comercial_disponivel %}{{ c.atual|moeda_br }}{% else %}—{% endif %}</td>
+    <td data-label="Diferença em reais" class="{% if c.diferenca > 0 %}localidades-positivo{% elif c.diferenca < 0 %}localidades-negativo{% endif %}">{% if c.diferenca != None %}{{ c.diferenca|moeda_sinal_br }}{% else %}—{% endif %}</td>
+    <td data-label="Variação percentual" class="{% if c.variacao_percentual > 0 %}localidades-positivo{% elif c.variacao_percentual < 0 %}localidades-negativo{% endif %}">{% if c.variacao_percentual != None %}{{ c.variacao_percentual|numero_sinal_br }}%{% else %}—{% endif %}</td>
+    <td data-label="Frequência de compras">{{ c.frequencia|default:'Histórico indisponível' }}{% if c.dias_observados %}<small>{{ c.dias_observados }} dia(s) com compras no histórico observado</small>{% endif %}</td>
+    <td data-label="Última compra">{{ c.ultima_compra|date:'d/m/Y'|default:'—' }}</td>
+    <td data-label="Saldo em aberto">{{ c.financeiro.saldo|moeda_br }}</td>
+    <td data-label="Valor vencido" class="{% if c.financeiro.vencido > 0 %}localidades-negativo{% endif %}">{{ c.financeiro.vencido|moeda_br }}</td>
+  </tr>{% empty %}<tr><td colspan="9">Nenhum cliente encontrado para os filtros selecionados.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if carteira.pagina.has_other_pages %}<nav class="relatorios-paginacao" aria-label="Páginas da carteira">
+  {% if carteira.pagina.has_previous %}<a href="?{{ filtros_query }}&amp;pagina={{ carteira.pagina.previous_page_number|unlocalize }}#carteira">Anterior</a>{% endif %}
+  <span>Página {{ carteira.pagina.number }} de {{ carteira.pagina.paginator.num_pages }}</span>
+  {% if carteira.pagina.has_next %}<a href="?{{ filtros_query }}&amp;pagina={{ carteira.pagina.next_page_number|unlocalize }}#carteira">Próxima</a>{% endif %}
+</nav>{% endif %}
+</div>

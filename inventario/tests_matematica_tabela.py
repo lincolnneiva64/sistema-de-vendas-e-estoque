@@ -80,7 +80,8 @@ class MatematicaTabelaTests(TestCase):
     def assert_matematica(self, linha, estoque, contado, diferenca, percentual, estimativa):
         c = linha['comparacao_atual']
         self.assertEqual((c['estoque'], c['contado'], c['diferenca']), (D(estoque), D(contado), D(diferenca)))
-        self.assertEqual(c['diferenca'], c['contado'] - c['estoque'])
+        referencia = linha['comparacao_operacional']['contado'] if c['ajuste_aplicavel'] else c['contado']
+        self.assertEqual(c['diferenca'], referencia - c['estoque'])
         self.assertEqual(c['percentual'], D(percentual) if percentual is not None else None)
         self.assertEqual(c['estimativa'], D(estimativa))
 
@@ -110,7 +111,8 @@ class MatematicaTabelaTests(TestCase):
         self.conferir('1', '1')
         self.movimentar('.3')
         linha, _ = self.consultar()
-        self.assert_matematica(linha, '.7', '1', '.3', str(D('.3')/D('.7')*100), '3')
+        self.assert_matematica(linha, '.7', '1', '0', '0', '0')
+        self.assertEqual(linha['comparacao_atual']['diferenca_historica'], D('.3'))
         self.assertEqual(linha['comparacao_operacional']['diferenca'], 0)
         self.assertTrue(linha['comparacao_atual']['projetada'])
         pagina = self.client.get(reverse('inventario:detalhe', args=[self.inv.pk]))
@@ -121,18 +123,18 @@ class MatematicaTabelaTests(TestCase):
         self.movimentar('1', entrada=True)
         self.movimentar('.5')
         linha, resumo = self.consultar()
-        self.assert_matematica(linha, '2.5', '.5', '-2', '-80', '-20')
-        self.assertEqual(resumo['percentual_financeiro'], 80)
+        self.assert_matematica(linha, '2.5', '.5', '-1.5', '-60', '-15')
+        self.assertEqual(resumo['percentual_financeiro'], 60)
         self.assertEqual(linha['diferenca'], D('-1.5'))  # Original OK is intact.
-        self.assertEqual(linha['percentual_quantidade'], -80)
+        self.assertEqual(linha['percentual_quantidade'], -60)
 
     def test_outro_tipo_de_unidade_e_conversao_congelada(self):
         self.conferir('2', '1', unidade='CX', fracionado=True, fator=12)
         self.movimentar('6', unidade='UN', fator=12, atribuir=True)
         linha, _ = self.consultar()
-        self.assert_matematica(linha, '1.5', '1', '-.5', str((-D('.5')/D('1.5'))*100), '-5')
+        self.assert_matematica(linha, '1.5', '1', '-1', str((-D('1')/D('1.5'))*100), '-10')
         self.assertEqual(linha['comparacao_atual']['unidade'], 'CX')
-        self.assertEqual(linha['comparacao_atual']['diferenca_texto'], '−0,5 CX')
+        self.assertEqual(linha['comparacao_atual']['diferenca_texto'], '−1 CX')
         self.assertEqual(linha['contado_equivalencia']['texto'], '12 UN')
 
     def test_unidade_alterada_nao_converte_pelo_cadastro_atual(self):

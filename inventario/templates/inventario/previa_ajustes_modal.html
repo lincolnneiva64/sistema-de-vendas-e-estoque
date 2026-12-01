@@ -8,7 +8,7 @@
 <h3>{{ atualizacao.aptas|length }} produto{{ atualizacao.aptas|length|pluralize:"s" }} com referências físicas a confirmar</h3>
 {% include 'inventario/previa_produtos_ajuste.html' %}
 {% if not atualizacao.aptas %}<p>Nenhuma referência física elegível para confirmar agora.</p>{% endif %}
-{% if outros_bloqueados %}<section class="aviso" data-bloqueados-modal><strong>{{ outros_bloqueados|length }} produto(s) fora do lote, exigem revisão:</strong><ul>{% for produto in outros_bloqueados %}<li>{{ produto.nome }}: {{ produto.motivo }}</li>{% endfor %}</ul></section>{% endif %}
+{% if outros_bloqueados %}<section class="aviso" data-bloqueados-modal><strong>{{ outros_bloqueados|length }} produto(s) fora do lote, exigem revisão:</strong><ul>{% for produto in outros_bloqueados %}<li>{{ produto.nome }}: {{ produto.motivo }}</li>{% endfor %}</ul><a href="{% url 'inventario:ajustes' inventario.pk %}{% if revisao_historica %}?revisao_historica={{ revisao_historica|urlencode }}{% endif %}">Revisar movimentações e momento físico</a></section>{% endif %}
 <p>O lote será confirmado integralmente ou revertido. Os movimentos posteriores ao OK serão preservados. Se os dados mudarem, a confirmação será recusada e será necessária nova revisão.</p>
 {% if not ajustes_habilitados %}<p class="aviso">Aplicação de ajustes desabilitada no servidor.</p>{% endif %}
 {% if previa_lote %}<form id="confirmar-atualizacao-modal" method="post" data-confirmar-ajustes-modal action="{% url 'inventario:ajustes_modal' inventario.pk %}">

@@ -50,7 +50,7 @@ def ok_referencia(rodada, confirmacoes=None, eventos_admin=None):
     return conf
 
 
-def referencias_estoque(produtos, *, rodada_ids=()):
+def referencias_estoque(produtos, *, rodada_ids=(), sem_recibo=None):
     """Batch existing receipts, including other conferences; never apply or rewrite."""
     from .models import SequenciaEstoque
     produtos = list(produtos)
@@ -62,9 +62,12 @@ def referencias_estoque(produtos, *, rodada_ids=()):
             instante=Coalesce(F('aplicacao__aplicado_em'), Subquery(sem_ajuste))).filter(
                 instante__isnull=False).order_by('-instante', '-pk').values('pk')[:1]
     # Load complete evidence only for the latest reference and requested historical rounds.
-    marcos = recibos(PropostaAjuste.objects.filter(estado='aplicado',
+    propostas = list(PropostaAjuste.objects.filter(estado='aplicado',
         rodada__item__produto_id__in=ids).filter(Q(pk=Subquery(ultima)) | Q(rodada_id__in=rodada_ids)
         ).select_related('confirmacao', 'rodada__item'))
+    marcos = recibos(propostas)
+    if sem_recibo is not None:
+        sem_recibo.update({p.rodada_id for p in propostas} - {m.proposta.rodada_id for m in marcos})
     por_rodada, por_produto = {}, {}
     for marco in marcos:
         por_rodada[marco.proposta.rodada_id] = marco
@@ -160,9 +163,11 @@ def comprovar(rodada, produto, movimentos, *, travar=False, lote=None):
     from .services import sequencia, verificar_observador
     from .conciliacao_documental import conciliar
     from .saldo_documental import quantidade_historica, unidade
+    from . import temporalidade
     if lote is not None:
         lote.conferir(rodada, travar)
         carregar(lote)
+        temporalidade.carregar(lote)
         if lote.erro_observador:
             raise ValueError(lote.erro_observador)
     else:
@@ -217,6 +222,10 @@ def comprovar(rodada, produto, movimentos, *, travar=False, lote=None):
         else:
             prova = conciliar(rodada, [m], travar=travar, _lote=lote)[0]
             prova['efeito'] = str(m.depois - m.antes)
+        # Documentary continuity is always checked above, even when the goods
+        # had physically moved before the count. Only the physical delta differs.
+        if not aplicacao:
+            prova = temporalidade.aplicar(prova, temporalidade.contexto(rodada, m, d, lote))
         documentos.append(prova)
         saldo, posicao = m.depois, m.sequencia
     atual = lote.sequencias.get(produto.pk, 0) if lote is not None else sequencia(produto.pk)
@@ -227,6 +236,15 @@ def comprovar(rodada, produto, movimentos, *, travar=False, lote=None):
 
 def resultante(contado, documentos):
     return contado + sum((Decimal(d['efeito']) for d in documentos), Decimal(0))
+
+
+def previa(contado, documentos, saldo_documental):
+    """Single arithmetic for the panel, signed preview and locked execution."""
+    projetado = resultante(contado, documentos)
+    if saldo_documental is None or not Decimal(0) <= projetado < Decimal('1000000000'):
+        raise ValueError('Saldo proposto fora dos limites do estoque.')
+    return dict(resultante=projetado, diferenca=projetado - saldo_documental,
+        efeito_fisico=projetado - contado)
 
 
 def recibos(propostas):

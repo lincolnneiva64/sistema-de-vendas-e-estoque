@@ -92,6 +92,7 @@ a.relatorios-card:hover { border-color: #167347; background: #f2faf5; }
 .relatorios-inicio .relatorios-card-resumo { --card-acento: #176345; --card-fundo: #cce6d7; }
 .relatorios-inicio .relatorios-card-produtos { --card-acento: #235b98; --card-fundo: #ccdff3; }
 .relatorios-inicio .relatorios-card-classes { --card-acento: #8a601a; --card-fundo: #eddfbd; }
+.relatorios-inicio .relatorios-card-clientes { --card-acento: #70419a; --card-fundo: #e5d7ef; }
 .relatorios-inicio .relatorios-card-preparacao { --card-acento: #6f7f8e; --card-fundo: #e3e8ed; }
 .relatorios-inicio .relatorios-card h2 { color: var(--card-acento); font-weight: 700; }
 .relatorios-inicio .relatorios-card-icone { width: 24px; height: 24px; margin-right: 8px; vertical-align: -4px; color: var(--card-acento); }

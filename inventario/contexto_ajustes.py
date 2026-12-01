@@ -54,6 +54,10 @@ class _Lote:
             self.movimentos[m.produto_id].append(m)
         self.incluidos = set(itens_incluidos().filter(pk__in=itens).values_list('pk', flat=True))
         self.decisoes = set(DecisaoAjuste.objects.filter(item_id__in=itens).values_list('item_id', flat=True))
+        # Match the individual guard's item-wide scope, not only the selected
+        # round: an older applied round also prevents a second regularization.
+        self.itens_aplicados = set(PropostaAjuste.objects.filter(
+            rodada__item_id__in=itens, estado='aplicado').values_list('rodada__item_id', flat=True))
         self.propostas = {(p.rodada_id, p.assinatura): p for p in PropostaAjuste.objects.filter(rodada_id__in=ids)}
         self.sinais, self.maior_numero, self.pendentes = defaultdict(list), {}, set()
         for r in RodadaContagem.objects.filter(item_id__in=itens).order_by('numero', 'sinalizacoes__pk').values(
@@ -90,10 +94,10 @@ class _Lote:
         for ms in self.movimentos.values():
             for m in ms:
                 match = re.fullmatch(r'Venda #(\d+)', m.referencia or '')
-                if m.origem == 'venda' and match:
+                if match:
                     vendas_ids.add(int(match[1])); referencias.add(m.referencia)
                 compra = re.fullmatch(r'Compra #(\d+)', m.referencia or '')
-                if m.origem == 'compra' and compra:
+                if compra:
                     compras_ids.add(int(compra[1])); referencias.add(m.referencia)
         vendas = Venda.objects.filter(pk__in=vendas_ids).order_by('pk')
         itens = ItemVenda.objects.filter(venda_id__in=vendas_ids).select_related('produto').order_by('pk')

@@ -42,7 +42,12 @@ def painel(request, inventario_id):
                 inventario = Inventario.objects.select_for_update().get(pk=inventario.pk)
                 revisao_historica = acesso_ajustes.exigir(request, inventario)
                 acao = request.POST.get('acao')
-                if acao == 'atualizar':
+                if acao == 'momento_fisico':
+                    from .temporalidade import decidir
+                    rodada = get_object_or_404(RodadaContagem, pk=request.POST.get('rodada'), item__inventario=inventario)
+                    decidir(request.user, inventario.pk, rodada.pk, request.POST.get('previa'),
+                        request.POST.get('momento'), request.POST.get('justificativa'))
+                elif acao == 'atualizar':
                     ajustes.atualizar(request.user, inventario.pk, request.POST.get('previa'),
                         confirmacao=request.POST.get('confirmacao') == 'sim',
                         observacao=request.POST.get('observacao', ''))

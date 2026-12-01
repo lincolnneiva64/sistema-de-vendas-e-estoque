@@ -47,7 +47,7 @@ def _classificacao(notas_anterior, notas_atual, anterior, atual):
     return 'aumentaram' if atual > anterior else 'reduziram' if atual < anterior else 'iguais'
 
 
-def analisar_localidades(desempenho, *, hoje):
+def analisar_localidades(desempenho, *, hoje, incluir_carteira=False):
     """Three bounded aggregate/catalog queries, independent of locality/customer count.
 
     The caller supplies the existing report's verified comparison periods/totals.
@@ -64,6 +64,7 @@ def analisar_localidades(desempenho, *, hoje):
             anterior=Sum('total', filter=anterior), atual=Sum('total', filter=atual),
             notas_anterior=Count('pk', filter=anterior), notas_atual=Count('pk', filter=atual),
             sem_total=Count('pk') - Count('total'),
+            **({'dias_atual': Count('data_venda', distinct=True, filter=atual)} if incluir_carteira else {}),
         ).order_by())
         if (any(v['sem_total'] for v in vendas)
                 or sum((v['atual'] or ZERO for v in vendas), ZERO) != desempenho['atual']
@@ -73,8 +74,10 @@ def analisar_localidades(desempenho, *, hoje):
             comercial_disponivel = comparavel = False
             vendas = []
 
-    clientes = list(Cliente.objects.order_by('nome', 'pk').values(
-        'id', 'nome', 'cidade', 'bairro', 'ativo', 'acerto_mensal', 'dia_acerto_mensal'))
+    campos_cliente = ['id', 'nome', 'cidade', 'bairro', 'ativo', 'acerto_mensal', 'dia_acerto_mensal']
+    if incluir_carteira:
+        campos_cliente.append('codigo_legado')
+    clientes = list(Cliente.objects.order_by('nome', 'pk').values(*campos_cliente))
     vencidas = Q(data_vencimento__lt=hoje)
     faixa_10_20 = Q(data_vencimento__range=(hoje - timedelta(days=20), hoje - timedelta(days=10)))
     mais_20 = Q(data_vencimento__lt=hoje - timedelta(days=20))
@@ -159,6 +162,9 @@ def analisar_localidades(desempenho, *, hoje):
             'financeiro': financeiro, 'localidade_incompleta': not identificada,
             'cidade_ausente': not cidade, 'bairro_ausente': not bairro,
             'receber_url': reverse('estoque:receber_cliente', args=[cliente['id']])})
+        if incluir_carteira:
+            grupo['clientes'][-1].update(notas_anterior=na, notas_atual=nb,
+                                       dias_atual=venda.get('dias_atual', 0))
         grupo['anterior'] += a
         grupo['atual'] += b
         grupo['compradores_anterior'] += bool(na)

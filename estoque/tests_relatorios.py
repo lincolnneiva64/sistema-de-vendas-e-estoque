@@ -424,7 +424,7 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         with self.assertNumQueries(0):
             resposta = self.request('/relatorios/', {}, views_relatorios.inicio)
         self.assertContains(resposta, 'Resumo de vendas')
-        self.assertContains(resposta, 'Em preparação', count=3)
+        self.assertContains(resposta, 'Em preparação', count=2)
         from django.urls import reverse
         destino = reverse('estoque:relatorios_classes_produtos')
         self.assertContains(resposta, 'href="' + destino + '"')
@@ -592,23 +592,63 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
 
 class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase):
     """100 mil vendas em três anos. Meta de 2 s medida, não presumida."""
+    # SQL traced in diagnostics/benchmark-resumo-20261201. Budgets correspond
+    # to published features; every new query still requires explicit review.
+    CONTRATO_CONSULTAS = {
+        (1, 'diario'): dict(base=3, cmv=1, comparacao_comercial=1,
+            participacao_clientes=1, origens=2, locacoes=1),
+        (90, 'semanal'): dict(base=4, referencia_semanal=1, cmv=1,
+            estimativa_setembro=2, series_semanais=1, origens=2, locacoes=1),
+        # Beyond 31 days, the full daily graph needs an aggregate beyond the
+        # page: ten queries, not nine, in the measured three-year scenario.
+        (1095, 'diario'): dict(base=4, cmv=1, estimativa_setembro=2, origens=2, locacoes=1),
+        (1095, 'semanal'): dict(base=4, referencia_semanal=1, cmv=1,
+            estimativa_setembro=2, series_semanais=1, origens=2, locacoes=1),
+        (1095, 'mensal'): dict(base=4, historico_mensal=2, cmv=1,
+            estimativa_setembro=2, origens=2, locacoes=1),
+    }
+    LIMITE_HTML_PADRAO = 100_000
+    # Approved complete page measured at 120,661 bytes. Allow 5% variation,
+    # rounded upward to a byte, only for the three-year weekly scenario.
+    HTML_SEMANAL_3_ANOS_REFERENCIA = 120_661
+    LIMITE_HTML_SEMANAL_3_ANOS = (HTML_SEMANAL_3_ANOS_REFERENCIA * 105 + 99) // 100
+
     def setUp(self):
         self.admin = get_user_model().objects.create_user(username='volume-admin', is_staff=True, is_superuser=True)
         tipos = ('À vista', 'A prazo', 'carteira', 'consumo_proprio', 'Pix', '')
-        for inicio in range(0, 100_000, 2000):
-            Venda.objects.bulk_create([
-                Venda(data_venda=HOJE-timedelta(days=i % 1095), total=Decimal(i % 10000 + 1)/100,
-                      tipo_pagamento=tipos[i % len(tipos)], cancelada=(i % 17 == 0))
-                for i in range(inicio, inicio+2000)
-            ], batch_size=2000)
-        # Estatísticas do otimizador apenas das fixtures locais; nenhum índice criado.
-        with connection.cursor() as cursor:
-            cursor.execute('ANALYZE estoque_venda')
+        self.controle_volume = {}
+        anterior = 0
+        # Same original rows, loaded incrementally. The 90-day weekly path
+        # activates the same features and remains nonempty at every size.
+        for total in (100, 1000, 100_000):
+            for inicio in range(anterior, total, 2000):
+                Venda.objects.bulk_create([
+                    Venda(data_venda=HOJE-timedelta(days=i % 1095), total=Decimal(i % 10000 + 1)/100,
+                          tipo_pagamento=tipos[i % len(tipos)], cancelada=(i % 17 == 0))
+                    for i in range(inicio, min(inicio+2000, total))
+                ], batch_size=2000)
+            anterior = total
+            # Estatísticas somente das fixtures locais; nenhum índice criado.
+            with connection.cursor() as cursor:
+                cursor.execute('ANALYZE estoque_venda')
+            request = RequestFactory().get('/relatorios/vendas/', dict(periodo='personalizado',
+                data_inicial=(HOJE-timedelta(days=89)).isoformat(), data_final=HOJE.isoformat(), modo='semanal'))
+            request.user = self.admin
+            with CaptureQueriesContext(connection) as queries:
+                resposta = views_relatorios.vendas(request)
+            self.controle_volume[total] = dict(consultas=len(queries), status=resposta.status_code)
 
     def test_volume_queries_tempos_e_exatidao(self):
-        resultados = {}
+        resultados = {'controle_volume': self.controle_volume}
+        for total, medicao in self.controle_volume.items():
+            with self.subTest(vendas=total, verificacao='sem_crescimento_de_consultas'):
+                self.assertEqual(medicao['status'], 200)
+                self.assertEqual(medicao['consultas'], sum(self.CONTRATO_CONSULTAS[(90, 'semanal')].values()))
+        self.assertEqual(len({m['consultas'] for m in self.controle_volume.values()}), 1)
         factory = RequestFactory()
         for dias, modo in ((1, 'diario'), (90, 'semanal'), (1095, 'diario'), (1095, 'semanal'), (1095, 'mensal')):
+            contrato = self.CONTRATO_CONSULTAS[(dias, modo)]
+            consultas_esperadas = sum(contrato.values())
             inicio = HOJE-timedelta(days=dias-1)
             esperado = Decimal('0')
             quantidade = 0
@@ -627,15 +667,17 @@ class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase
                     antes = perf_counter()
                     resposta = views_relatorios.vendas(request)
                     tempos.append((perf_counter()-antes)*1000)
-                self.assertEqual(len(queries), (3 if dias == 1 else 4) + int(modo == 'semanal') + 2 * int(modo == 'mensal'))
+                self.assertEqual(resposta.status_code, 200)
+                self.assertEqual(len(queries), consultas_esperadas, contrato)
                 partes = dict(parte.strip().split(';dur=') for parte in resposta['Server-Timing'].split(','))
                 sql_tempos.append(float(partes['report-db']))
                 app_tempos.append(float(partes['report-app']))
-            resultados[f'{dias}_{modo}'] = {'vendas_base': 100000, 'consultas': (3 if dias == 1 else 4) + int(modo == 'semanal') + 2 * int(modo == 'mensal'), 'mediana_sql_ms': round(median(sql_tempos), 2),
+            limite_html = self.LIMITE_HTML_SEMANAL_3_ANOS if (dias, modo) == (1095, 'semanal') else self.LIMITE_HTML_PADRAO
+            resultados[f'{dias}_{modo}'] = {'vendas_base': 100000, 'consultas': consultas_esperadas, 'contrato_consultas': contrato, 'limite_html_bytes': limite_html, 'mediana_sql_ms': round(median(sql_tempos), 2),
                                       'mediana_app_ms': round(median(app_tempos), 2), 'mediana_html_ms': round(median(tempos), 2),
                                       'max_html_ms': round(max(tempos), 2), 'html_bytes': len(resposta.content),
                                       'meta_2s_observada': max(tempos) < 2000}
-            self.assertLess(len(resposta.content), 100_000, f'{dias} dias, {modo}')
+            self.assertLess(len(resposta.content), limite_html, f'{dias} dias, {modo}')
         request = factory.get('/relatorios/')
         request.user = self.admin
         with self.assertNumQueries(0):
@@ -676,7 +718,7 @@ class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase
                             return {http_ms:n.responseEnd-n.requestStart,dom_pronto_ms:n.domContentLoadedEventEnd,
                                 pagina_carregada_ms:n.loadEventEnd,server_timing:Object.fromEntries(n.serverTiming.map(s=>[s.name,s.duration])),
                                 sem_overflow:document.documentElement.scrollWidth<=innerWidth,
-                                linhas:document.querySelectorAll('.relatorios tbody tr').length};
+                                linhas:document.querySelectorAll('[aria-labelledby=\"evolucao-diaria\"] tbody tr').length};
                         })()''')
                         self.assertTrue(medidas['sem_overflow'])
                         if nome != 'menu':
@@ -687,11 +729,11 @@ class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase
                             self.assertEqual(tab.evaluate("document.querySelectorAll('.grafico-barra-dia').length"), min(31, len(dados_analise['itens'])))
                             self.assertTrue(tab.evaluate("[...document.querySelectorAll('.grafico-barra-dia')].every(c=>{const v=c.querySelector('.grafico-barra-valor').getBoundingClientRect(),d=c.querySelector('.grafico-barra-data').getBoundingClientRect(),p=c.querySelector('.grafico-barra-variacao').getBoundingClientRect();return v.bottom<=d.top && d.bottom<=p.top && p.bottom<=c.getBoundingClientRect().bottom;})"))
                             primeira = tab.evaluate("document.querySelector('.grafico-barra-dia').dataset.data")
-                            dia_tabela = tab.evaluate("document.querySelector('.relatorios tbody th').textContent")
+                            dia_tabela = tab.evaluate("document.querySelector('[aria-labelledby=\"evolucao-diaria\"] tbody th').textContent")
                             if len(dados_analise['itens']) > 31:
                                 tab.evaluate("document.querySelector('[data-barras-proximo]').click()")
                                 self.assertNotEqual(tab.evaluate("document.querySelector('.grafico-barra-dia').dataset.data"), primeira)
-                            self.assertEqual(tab.evaluate("document.querySelector('.relatorios tbody th').textContent"), dia_tabela)
+                            self.assertEqual(tab.evaluate("document.querySelector('[aria-labelledby=\"evolucao-diaria\"] tbody th').textContent"), dia_tabela)
                             tab.evaluate("document.querySelector('[data-barras-anterior]').click()")
                             self.assertEqual(tab.evaluate("document.querySelector('.grafico-barra-dia').dataset.data"), primeira)
                             self.assertEqual(tab.evaluate("getComputedStyle(document.querySelector('.relatorios')).maxWidth"), '1240px')
@@ -707,10 +749,15 @@ class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase
                 browser.stop()
         return medicoes
 
-    def conferir_filtros_navegador(self, tab):
+    # The default-month UI assertions need the month containing the fixture.
+    # Otherwise 01/12 has no closed days and correctly has no average line.
+    @patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE)
+    def conferir_filtros_navegador(self, tab, _data_da_fixture):
         destino = self.live_server_url+'/relatorios/vendas/'
         tab.call('Page.navigate', {'url': destino})
-        tab.wait("location.href==="+json.dumps(destino)+" && document.readyState==='complete' && document.querySelector('[name=periodo]')?.value==='mes_atual'")
+        # Weekly charts persist their selection in the query string. The
+        # canonical route must stay exact without rejecting those approved keys.
+        tab.wait("location.origin+location.pathname==="+json.dumps(destino)+" && document.readyState==='complete' && document.querySelector('[name=periodo]')?.value==='mes_atual'")
         dados = tab.evaluate("JSON.parse(document.getElementById('relatorios-periodos-datas').textContent)")
         tab.wait("document.querySelectorAll('.grafico-barra-dia').length>0")
         barras = tab.evaluate("JSON.parse(document.getElementById('relatorios-barras-dados').textContent)")
@@ -739,16 +786,17 @@ class DesempenhoRelatoriosTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase
             tab.evaluate("document.querySelector('[name=periodo]').value="+json.dumps(chave)+";document.querySelector('[name=periodo]').dispatchEvent(new Event('change',{bubbles:true}));")
             self.assertEqual(tab.evaluate("[document.querySelector('[name=data_inicial]').value,document.querySelector('[name=data_final]').value]"), [intervalo['inicio'], intervalo['fim']])
             self.assertEqual(tab.evaluate('location.href').split('?')[0], destino)
-        # Simula edição de cada data, incluindo teclado (input) e calendário (change).
-        tab.evaluate("document.querySelector('[name=data_inicial]').value='2000-01-01';document.querySelector('[name=data_inicial]').dispatchEvent(new Event('input',{bubbles:true}));")
+        # Simula teclado/calendário num período vazio de uma semana completa,
+        # que contém o dia filtrado em qualquer modo de evolução selecionado.
+        tab.evaluate("document.querySelector('[name=data_inicial]').value='2000-01-03';document.querySelector('[name=data_inicial]').dispatchEvent(new Event('input',{bubbles:true}));")
         self.assertEqual(tab.evaluate("document.querySelector('[name=periodo]').value"), 'personalizado')
-        tab.evaluate("document.querySelector('[name=data_final]').value='2000-01-02';document.querySelector('[name=data_final]').dispatchEvent(new Event('change',{bubbles:true}));")
+        tab.evaluate("document.querySelector('[name=data_final]').value='2000-01-09';document.querySelector('[name=data_final]').dispatchEvent(new Event('change',{bubbles:true}));")
         self.assertEqual(tab.evaluate('location.href').split('?')[0], destino)
         tab.evaluate("document.querySelector('.relatorios-filtros button').click();")
-        tab.wait("location.search.includes('periodo=personalizado') && document.readyState==='complete' && document.querySelector('.relatorios-tabela')?.textContent.includes('Nenhuma venda comercial')")
-        self.assertIn('data_inicial=2000-01-01', tab.evaluate('location.search'))
-        self.assertIn('data_final=2000-01-02', tab.evaluate('location.search'))
-        self.assertEqual(tab.evaluate("[document.querySelector('[name=data_inicial]').value,document.querySelector('[name=data_final]').value]"), ['2000-01-01', '2000-01-02'])
+        tab.wait("location.search.includes('periodo=personalizado') && document.readyState==='complete' && document.querySelector('[aria-labelledby=\"evolucao-diaria\"]')?.textContent.includes('Nenhuma venda comercial')")
+        self.assertIn('data_inicial=2000-01-03', tab.evaluate('location.search'))
+        self.assertIn('data_final=2000-01-09', tab.evaluate('location.search'))
+        self.assertEqual(tab.evaluate("[document.querySelector('[name=data_inicial]').value,document.querySelector('[name=data_final]').value]"), ['2000-01-03', '2000-01-09'])
         tab.wait("document.querySelectorAll('.grafico-barra-dia').length>0")
         self.assertTrue(all(v == 'R$ 0,00' for v in tab.evaluate("Array.from(document.querySelectorAll('.grafico-barra-valor'),e=>e.textContent)")))
         self.assertTrue(tab.evaluate("document.querySelector('[data-barras-proximo]').disabled"))

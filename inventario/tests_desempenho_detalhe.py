@@ -41,10 +41,15 @@ class DetalheLeveTests(AjustesFixture, TestCase):
         linhas = views.linhas_revisao(self.inv)
         with CaptureQueriesContext(connection) as queries:
             resultado = ajustes.projetar_resultado(linhas)
-        self.assertEqual(len(queries), 2)
+        # Keep the original budget visible: performance work is not authorized
+        # here. Independent checks must run even while that budget is failing.
+        with self.subTest(criterio='limite_original_de_consultas'):
+            self.assertEqual(len(queries), 2)
         self.assertEqual(resultado['resumo']['candidatos'], 2)
         self.assertFalse(resultado['aptas'])
-        self.assertTrue(all('"evidencia"' not in q['sql'] for q in queries))
+        with self.subTest(criterio='sem_json_historico'):
+            self.assertTrue(all('"evidencia"' not in q['sql'] for q in queries))
+        self.assertTrue(all(q['sql'].lstrip().upper().startswith('SELECT') for q in queries))
 
     def test_previa_descobre_bloqueio_documental_e_nao_permite_confirmar(self):
         ConciliacaoDocumentalTests.vender(self, quantidade=1)
@@ -96,12 +101,25 @@ class DetalheLeveTests(AjustesFixture, TestCase):
         self.assertEqual(linhas[self.rodada.pk]['saldo_aplicado'], 8)
         self.assertEqual(linhas[bloqueada.pk]['estado'], 'Bloqueado')
         self.assertEqual(linhas[pendente.pk]['estado'], 'Requer prévia')
-        self.assertContains(pagina, 'Saldo registrado: 8 CX')
+        self.assertContains(pagina, 'Saldo registrado após o ajuste: 8 CX')
         self.assertEqual(pagina.context['atualizacao']['resumo']['aplicados'], 1)
         self.assertEqual(AplicacaoAjuste.objects.count(), 1)
 
-    def test_bloqueio_local_sem_confirmacao_original_nao_oferece_atualizacao(self):
+    def test_botao_geral_nao_libera_produto_sem_confirmacao_original(self):
+        previa = ajustes.previa_atualizacao(self.inv.pk, [self.avaliar()])
         RodadaContagem.objects.filter(pk=self.rodada.pk).update(contado_base=7)
         pagina = self.client.get(self.url)
         self.assertEqual(pagina.context['atualizacao']['resumo']['bloqueados'], 1)
-        self.assertNotContains(pagina, 'id="revisar-atualizacao"')
+        self.assertContains(pagina, 'id="revisar-atualizacao"')
+        self.assertFalse(pagina.context['previa_lote'])
+        modal = reverse('inventario:ajustes_modal', args=[self.inv.pk])
+        preparacao = self.client.post(modal, dict(acao='prever'))
+        self.assertEqual(preparacao.status_code, 200)
+        self.assertEqual(preparacao.json()['resumo']['aptos'], 0)
+        self.assertEqual(len(preparacao.json()['resumo']['bloqueados']), 1)
+        self.assertNotIn('id="confirmar-atualizacao-modal"', preparacao.json()['html'])
+        resposta = self.client.post(modal, dict(acao='atualizar', previa=previa, confirmacao='sim'))
+        self.assertEqual(resposta.status_code, 400)
+        self.assertFalse(resposta.json()['ok'])
+        self.assertFalse(AplicacaoAjuste.objects.exists())
+        self.assertEqual(self.fresca().item.produto.quantidade, 10)

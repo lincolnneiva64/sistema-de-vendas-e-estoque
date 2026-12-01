@@ -68,7 +68,7 @@ class Operacoes:
             doc = Venda.objects.create(data_venda=timezone.localdate(), operador='Venda fictícia')
             item = ItemVenda.objects.create(venda=doc, produto=self.produto, quantidade=q,
                 unidade=unidade, preco_unitario=0, valor_total=0, estoque_antes=antes,
-                estoque_movimentado=base, estoque_depois=depois, estoque_unidade_snapshot='CX')
+                estoque_movimentado=base, estoque_depois=depois, estoque_unidade_snapshot=self.produto.unidade_venda_1)
         with transaction.atomic():
             from .rastreabilidade import identificar
             Produto.objects.filter(pk=self.produto.pk).update(quantidade=depois)
@@ -81,7 +81,7 @@ class Operacoes:
                     acao='entrada' if entrada else 'saida', documento_tipo=origem,
                     documento_id=str(doc.pk), item_referencia=str(item.pk),
                     executor=self.usuario, executor_nome=self.usuario.username, contexto='autenticado',
-                    unidade_base='CX', quantidade_entrada=q, unidade_entrada=unidade,
+                    unidade_base=self.produto.unidade_venda_1, quantidade_entrada=q, unidade_entrada=unidade,
                     conversao='divisao', fator=Decimal(str(fator)))
         return m
 

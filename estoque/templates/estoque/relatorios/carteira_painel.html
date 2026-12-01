@@ -1,0 +1,14 @@
+<section class="localidades-relatorio carteira-localidades" id="carteira" aria-labelledby="carteira-titulo">
+  <div class="localidades-corpo"><section class="localidades-bloco">
+    <h2 id="carteira-titulo">Carteira de clientes</h2>
+    <form method="get" class="localidades-controles carteira-ordem" action="#carteira">
+      {% for nome, valor in ordem_campos %}<input type="hidden" name="{{ nome }}" value="{{ valor }}">{% endfor %}
+      <label for="id_grupo">Mostrar clientes<select name="grupo" id="id_grupo">{% for filtro in rapidos %}<option value="{{ filtro.chave }}"{% if filtro.selecionado %} selected{% endif %}{% if not filtro.disponivel %} disabled{% endif %}>{{ filtro.rotulo }}</option>{% endfor %}</select></label>
+      <label for="id_ordem">Ordenar por{{ form.ordem }}</label><button type="submit">Ordenar</button>
+    </form>
+    <p class="localidades-nota">Cidade, bairro e cliente filtram os cards e a carteira. “Mostrar clientes” recorta somente a lista, sem alterar os cards. “Todos” inclui cadastros sem movimento.</p>
+    <p class="localidades-nota">{{ carteira.pagina.paginator.count }} de {{ carteira.total_cadastros }} cadastros na lista. Ordenação global dos clientes.</p>
+    {% include 'estoque/relatorios/carteira_tabela.html' %}
+    <p class="localidades-nota">Última compra e frequência consideram o histórico comercial até {{ carteira.desempenho.fim|date:'d/m/Y' }}. Frequência usa dias distintos; notas no mesmo dia não são visitas diferentes.</p>
+  </section></div>
+</section>

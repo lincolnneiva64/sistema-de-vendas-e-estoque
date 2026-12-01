@@ -54,15 +54,19 @@ def resumo_painel(linhas):
         comparavel = (rodada.ok_em is not None and original is not None
             and comparacao['estoque'] is not None and bool(unidade)
             and (unidade == base_original or fator is not None))
-        comparacao['anterior'] = bool(not operacional or comparacao.get('projetada')
-            or linha.get('marco') or fator is not None)
+        comparacao['anterior'] = bool(not operacional or fator is not None)
         comparacao['projecao_texto'] = quantidade(projetado, cadastro) if operacional else ''
         resultado = 'pendente'
         if comparavel:
             diferenca = comparacao['contado'] - comparacao['estoque']
+            comparacao['diferenca_historica'] = diferenca
+            # The actionable difference is the same physical projection used by
+            # ajustes.avaliar; the original count remains a separate datum.
+            if operacional:
+                diferenca = linha['comparacao_operacional']['diferenca']
             comparacao.update(diferenca=diferenca,
                 diferenca_texto=quantidade(diferenca, cadastro).replace('-', '−', 1))
-            resultado = ('anterior' if comparacao['anterior'] else
+            resultado = ('anterior' if comparacao['anterior'] and not operacional else
                 'falta' if diferenca < 0 else 'sobra' if diferenca > 0 else 'correto')
             base = abs(comparacao['estoque'])
             comparacao['base_percentual'] = quantidade(base, cadastro)
@@ -78,6 +82,7 @@ def resumo_painel(linhas):
             'falta': 'Falta', 'sobra': 'Sobra', 'correto': 'Sem diferença',
             'anterior': 'Comparação com contagem anterior'}[resultado]
         comparacao['destaque'] = resultado if resultado in ('falta', 'sobra') else 'neutro'
+        comparacao['ajuste_aplicavel'] = operacional
         # Explanatory equivalences never replace the primary comparison unit.
         linha['estoque_atual_texto'] = comparacao['estoque_texto']
         linha['estoque_atual_equivalencia'] = equivalencia_visual(

@@ -50,6 +50,7 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
                      estado='Pendente de revisão', bloqueio='', evidencia=None)
     if rodada.ok_em and rodada.contado_base is not None and rodada.esperado is not None:
         resultado['diferenca'] = rodada.contado_base - rodada.esperado
+    resultado['diferenca_original'] = resultado['diferenca']
     movimentos = (list(_lote.movimentos[item.produto_id]) if _lote is not None
         else list(services.movimentos_relevantes(rodada))) if rodada.ok_em else []
     resultado['movimentos'] = movimentos
@@ -57,7 +58,9 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
     try:
         # All conferences use the same evidence checks for preparation/approval.
         # Actual execution remains separately guarded in aplicar().
-        if PropostaAjuste.objects.filter(rodada__item=item, estado='aplicado').exists() or (item.pk in _lote.decisoes if _lote is not None else DecisaoAjuste.objects.filter(item=item).exists()):
+        if ((item.pk in _lote.itens_aplicados if _lote is not None else
+                PropostaAjuste.objects.filter(rodada__item=item, estado='aplicado').exists())
+                or (item.pk in _lote.decisoes if _lote is not None else DecisaoAjuste.objects.filter(item=item).exists())):
             resultado['estado'] = 'Aplicado'
             return resultado
         if (not rodada.ok_em or rodada.esperado is None or rodada.contado_base is None
@@ -74,13 +77,11 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
         sequencia, documentos = comprovar_cadeia(rodada, produto, movimentos,
             travar=travar_documentos, _lote=_lote)
         resultado['documentos'] = documentos
-        from .marco_fisico import REGRA, resultante as saldo_marco
+        from .marco_fisico import REGRA, previa as previa_marco
         diferenca_ok = rodada.contado_base - rodada.esperado
-        resultante = saldo_marco(rodada.contado_base, documentos)
-        diferenca = resultante - produto.quantidade
-        resultado.update(diferenca=diferenca, resultante=resultante)
-        if not Decimal(0) <= resultante < Decimal('1000000000'):
-            raise ValueError('Saldo proposto fora dos limites do estoque.')
+        projecao = previa_marco(rodada.contado_base, documentos, produto.quantidade)
+        resultante, diferenca = projecao['resultante'], projecao['diferenca']
+        resultado.update(projecao)
         dados = dict(regra=REGRA, diferenca_ok=str(diferenca_ok), inventario=item.inventario_id, item=item.pk, produto=produto.pk,
             rodada=rodada.pk, versao=rodada.versao, confirmacao=confirmacao.pk,
             ok_em=rodada.ok_em.isoformat(), esperado=str(rodada.esperado), contado=str(rodada.contado_base),
@@ -107,6 +108,9 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
                          contagem_fisica=exc.contagem_fisica)
     except ValueError as exc:
         resultado.update(estado='Bloqueado', bloqueio=f'{item.cadastro["nome"]} (produto #{produto.pk}): {exc}')
+        from .temporalidade import ConflitoTemporal
+        if isinstance(exc, ConflitoTemporal):
+            resultado['conflito_temporal'] = exc.conflito
     return resultado
 
 
@@ -403,11 +407,23 @@ def projetar_resultado(linhas_revisao):
         proposta__estado='aplicado').values(
             'decisao__item_id', 'decisao__rodada_id', 'proposta__rodada_id',
             'antes', 'diferenca', 'depois', 'unidade')}
-    from .marco_fisico import recibos
-    propostas_aplicadas = list(PropostaAjuste.objects.filter(
-        rodada_id__in=[l['rodada'].pk for l in linhas_revisao], estado='aplicado'))
-    marcos = {a.proposta.rodada_id: a for a in recibos(propostas_aplicadas)}
-    sem_recibo = {p.rodada_id for p in propostas_aplicadas} - marcos.keys()
+    # linhas_revisao already validates the signed receipts in this same call.
+    # Keep those objects local to the read model; application never trusts them
+    # and still builds fresh evidence inside its existing transaction/locks.
+    marcos = {l['rodada'].pk: l['marco'] for l in linhas_revisao
+        if l.get('recibos_consultados') and l.get('marco') is not None}
+    sem_recibo = {l['rodada'].pk for l in linhas_revisao
+        if l.get('recibos_consultados') and l.get('sem_recibo')}
+    pendentes = [l['rodada'].pk for l in linhas_revisao if not l.get('recibos_consultados')]
+    if pendentes:
+        # Compatibility for callers that did not load validated receipts. Never
+        # interpret missing request-local context as proof of no application.
+        from .marco_fisico import recibos
+        propostas_aplicadas = list(PropostaAjuste.objects.filter(
+            rodada_id__in=pendentes, estado='aplicado'))
+        outros = {a.proposta.rodada_id: a for a in recibos(propostas_aplicadas)}
+        marcos.update(outros)
+        sem_recibo.update({p.rodada_id for p in propostas_aplicadas} - outros.keys())
     campos_ok = ('ok_em', 'esperado', 'contado_base', 'contado', 'sequencia_ok', 'embalagens', 'avulsos')
     ultima = ConfirmacaoContagem.objects.filter(rodada_id=OuterRef('rodada_id')).order_by(
         '-versao_entrada').values('pk')[:1]

@@ -82,8 +82,8 @@ class PrecisaoModalTests(Fixture, TestCase):
         payload, dados = self.prever()
         self.assertEqual(payload['resumo']['aptos'], 7)
         self.assertEqual(len(payload['resumo']['bloqueados']), 1)
-        self.assertIn('7 produtos que serão atualizados', payload['html'])
-        self.assertIn('1 produto pendente por precisão', payload['html'])
+        self.assertIn('7 produtos com referências físicas a confirmar', payload['html'])
+        self.assertIn('1 produto(s) fora do lote, exigem revisão', payload['html'])
         for total in ['30 UN', '17 UN', '148 KG']:
             self.assertIn(total, payload['html'])
         entradas = ajustes.ler_token(dados['previa'])['rodadas']
@@ -110,12 +110,18 @@ class PrecisaoModalTests(Fixture, TestCase):
 
     def test_previa_antiga_com_oito_recusada_integralmente_no_servidor(self):
         self.preparar_oito()
-        with patch('inventario.ajustes.exigir_precisao_ajuste'):
-            _, dados = self.prever()
+        # Model an old, correctly signed selection containing the now-blocked
+        # round. Do not disable either of the current precision validators.
+        _, dados = self.prever()
+        antiga = ajustes.ler_token(dados['previa'])
+        bloqueada = self.precisao[-1][1]
+        antiga['rodadas'].append(dict(rodada=bloqueada, assinatura='0' * 64))
+        dados['previa'] = ajustes.token(antiga)
         self.assertEqual(len(ajustes.ler_token(dados['previa'])['rodadas']), 8)
         saldos = list(Produto.objects.order_by('pk').values_list('quantidade', flat=True))
         resposta = self.client.post(self.modal, dados)
         self.assertEqual(resposta.status_code, 400, resposta.content)
+        self.assertIn('148 KG', resposta.json()['erro'])
         self.assertFalse(AplicacaoAjuste.objects.exists())
         self.assertFalse(MovimentacaoEstoqueManual.objects.exists())
         self.assertEqual(saldos, list(Produto.objects.order_by('pk').values_list('quantidade', flat=True)))
@@ -137,9 +143,9 @@ class PrecisaoModalTests(Fixture, TestCase):
         resultado = ajustes.projetar_resultado(linhas_revisao(self.inv))
         self.assertEqual(sum(l.get('bloqueio_codigo') == 'precisao' for l in resultado['linhas']), 1)
         sem_diferenca = next(l for l in resultado['linhas'] if l['rodada'].pk == self.precisao[0][1])
-        self.assertEqual(sem_diferenca['estado'], 'Sem diferença')
+        self.assertEqual(sem_diferenca['estado'], 'Requer prévia')
         payload, _ = self.prever()
-        self.assertEqual(payload['resumo']['aptos'], 6)
+        self.assertEqual(payload['resumo']['aptos'], 7)
         self.assertEqual(len(payload['resumo']['bloqueados']), 1)
 
 
@@ -162,7 +168,7 @@ class AjustesModalHTTPTests(Fixture,TestCase):
     def test_finalizada_autorizacao_historica_no_clique_e_bloqueio_sem_token(self):
         self.finalizar()
         pagina=self.client.get(self.detalhe)
-        self.assertContains(pagina,'Revisar ajustes de estoque')
+        self.assertContains(pagina,'id="revisar-atualizacao"')
         payload,dados=self.prever()
         self.assertTrue(dados['revisao_historica'])
         r=self.client.post(self.modal,{**dados,'revisao_historica':''})
@@ -263,6 +269,7 @@ class AjustesModalConcorrenciaTests(Fixture,TransactionTestCase):
         self.assertEqual([s for s,p in rs],[200,200])
         self.assertEqual(rs[0][1]['aplicacoes'],rs[1][1]['aplicacoes'])
         self.assertEqual(AplicacaoAjuste.objects.count(),1)
+        self.assertEqual(MovimentacaoEstoqueManual.objects.count(),1)
         self.assertEqual(Produto.objects.get(pk=self.produto.pk).quantidade,8)
 
 
@@ -284,10 +291,11 @@ class AjustesModalBrowserTests(Fixture,StaticLiveServerTestCase):
         (pasta/(nome+".png")).write_bytes(base64.b64decode(tab.call("Page.captureScreenshot",{"format":"png"})["data"]))
     def sucesso(self,tab):
         tab.wait("!!document.querySelector('#modal-sucesso-estoque')?.open")
-        self.assertIn('1 produto',tab.evaluate("document.querySelector('[data-quantidade-sucesso]').textContent"))
+        self.assertEqual(tab.evaluate("document.querySelector('[data-quantidade-sucesso]').textContent"),
+            '1 referência(s) física(s) confirmada(s) nesta operação.')
 
     def test_desktop_mobile_previa_somente_diferencas_bloqueado_sucesso_e_f5(self):
-        self.bloqueada()
+        bloqueada = self.bloqueada()
         with TemporaryDirectory(prefix='ajustes-modal-') as profile:
             chrome=Chrome(CHROME,profile).start()
             try:
@@ -306,8 +314,10 @@ class AjustesModalBrowserTests(Fixture,StaticLiveServerTestCase):
                 tab.evaluate("document.querySelector('#confirmar-atualizacao-modal button[type=submit]').click();true")
                 self.sucesso(tab)
                 self.capturar(tab,"sucesso-320")
-                self.assertIn('1 produto(s) bloqueado',tab.evaluate("document.querySelector('[data-pendencias-sucesso]').textContent"))
+                self.assertIn('1 produto(s) exigem revisão',tab.evaluate("document.querySelector('[data-pendencias-sucesso]').textContent"))
                 self.assertEqual(AplicacaoAjuste.objects.count(),1)
+                self.assertEqual(Produto.objects.get(pk=bloqueada.item.produto_id).quantidade,20)
+                self.assertFalse(MovimentacaoEstoqueManual.objects.filter(produto_id=bloqueada.item.produto_id).exists())
                 tab.call('Page.reload');tab.wait('window.inventarioAjustesModalPronto===true')
                 self.assertFalse(tab.evaluate("document.querySelector('#modal-sucesso-estoque').open"))
                 self.assertFalse(tab.evaluate("document.querySelector('[data-revisar-estoque]').hidden"))
@@ -321,10 +331,17 @@ class AjustesModalBrowserTests(Fixture,StaticLiveServerTestCase):
             chrome=Chrome(CHROME,profile).start()
             try:
                 tab=chrome.tab();self.abrir(tab,390);self.previa_browser(tab)
-                tab.evaluate("window.fetchReal=fetch;window.perdeu=false;window.fetch=async(...args)=>{if(args[1]?.method==='POST'&&args[1]?.body?.get('acao')==='atualizar'){sessionStorage.setItem('teste-posts',String(Number(sessionStorage.getItem('teste-posts')||0)+1));const r=await fetchReal(...args);if(!perdeu){perdeu=true;throw new TypeError('Resposta perdida sintetica')}return r}return fetchReal(...args)};const b=document.querySelector('#confirmar-atualizacao-modal button[type=submit]');b.click();b.click();true")
+                tab.evaluate("window.fetchReal=fetch;window.perdeu=false;window.fetch=async(...args)=>{if(args[1]?.method==='POST'&&args[1]?.body?.get('acao')==='atualizar'){sessionStorage.setItem('teste-posts',String(Number(sessionStorage.getItem('teste-posts')||0)+1));const r=await fetchReal(...args);if(!perdeu){perdeu=true;sessionStorage.setItem('teste-resposta-perdida','sim');throw new TypeError('Resposta perdida sintetica')}return r}if(args[1]?.method==='GET'&&new URL(args[0],location.href).searchParams.has('resultado_atualizacao')){sessionStorage.setItem('teste-recibos',String(Number(sessionStorage.getItem('teste-recibos')||0)+1))}return fetchReal(...args)};const b=document.querySelector('#confirmar-atualizacao-modal button[type=submit]');b.click();b.click();true")
                 self.sucesso(tab)
+                self.assertEqual(tab.evaluate("sessionStorage.getItem('teste-resposta-perdida')"),'sim')
+                self.assertEqual(tab.evaluate("sessionStorage.getItem('teste-recibos')"),'1')
                 self.assertEqual(tab.evaluate("sessionStorage.getItem('teste-posts')"),'1')
                 self.assertEqual(AplicacaoAjuste.objects.count(),1)
+                self.assertEqual(MovimentacaoEstoqueManual.objects.count(),1)
+                self.assertEqual(Produto.objects.get(pk=self.produto.pk).quantidade,8)
+                from .models import MovimentoObservado, EventoAjuste
+                self.assertEqual(MovimentoObservado.objects.filter(produto=self.produto).count(),1)
+                self.assertEqual(EventoAjuste.objects.filter(acao='confirmado_gestor').count(),1)
                 self.inv.refresh_from_db();self.assertIsNotNone(self.inv.finalizada_em)
                 tab.evaluate("document.querySelector('#modal-sucesso-estoque a.secondary').click();true")
                 tab.wait('window.inventarioAjustesModalPronto===true')

@@ -110,8 +110,9 @@ def linhas_revisao(inventario):
         "decisao",
     ).order_by("pk"))
     from .marco_fisico import referencias_estoque
+    sem_recibo = set()
     marcos, referencias = referencias_estoque((i.produto for i in itens),
-        rodada_ids=[i.rodadas_revisao[-1].pk for i in itens])
+        rodada_ids=[i.rodadas_revisao[-1].pk for i in itens], sem_recibo=sem_recibo)
     carregar_relacoes(itens)
     sinais_por_item, eventos_por_item = defaultdict(list), defaultdict(list)
     for sinal in SinalizacaoFisica.objects.filter(rodada__item__in=itens).select_related(
@@ -153,13 +154,13 @@ def linhas_revisao(inventario):
                     bloqueio = 'Referência física aplicada. Nenhum novo ajuste será aplicado nesta conferência.'
                 else:
                     # Reuse this read-only proof once; keep the historical OK intact.
-                    from .marco_fisico import comprovar, resultante
+                    from .marco_fisico import comprovar, previa as previa_marco
                     _, documentos = comprovar(rodada, item.produto, todos_movimentos, lote=lote)
                     movimentos_comprovados = {d['observador'] for d in documentos}
-                    projetado = resultante(rodada.contado_base, documentos)
-                    if projetado < 0:
-                        raise ValueError('Movimentações posteriores excedem a contagem; projeção não comparável.')
-                    comparacao_atual.update(contado=projetado, projetada=bool(documentos), limite='')
+                    projecao = previa_marco(rodada.contado_base, documentos, item.produto.quantidade)
+                    projetado = projecao['resultante']
+                    comparacao_atual.update(contado=projetado, projetada=bool(documentos), limite='',
+                        efeito_fisico=projetado - rodada.contado_base)
                     if rodada.revisao_sequencia is None:
                         bloqueio = "Histórico validado. Revisão administrativa não registrada."
                     elif rodada.revisao_sequencia != lote.sequencias.get(item.produto_id, 0):
@@ -183,6 +184,7 @@ def linhas_revisao(inventario):
             linhas.append({"item": item, "rodada": rodada, "diferenca": diferenca, "valor": valor,
                 "comparacao_atual": comparacao_atual,
                 "bloqueio": bloqueio, "decisao": decisao, "marco": marcos.get(rodada.pk),
+                "recibos_consultados": True, "sem_recibo": rodada.pk in sem_recibo,
                 "saldo_estimado": referencias[item.produto_id]['estado'] == 'provavel',
                 "referencia_estoque": referencias[item.produto_id],
                 "situacao": situacao, "destaque": destaque,

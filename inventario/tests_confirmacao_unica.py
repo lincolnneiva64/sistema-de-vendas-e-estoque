@@ -119,17 +119,27 @@ class ConfirmacaoUnicaTests(AjustesFixture, TransactionTestCase):
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(AplicacaoAjuste.objects.count(), 2)
 
-    def test_sem_diferenca_e_bloqueados_fora_do_lote(self):
+    def test_marco_sem_diferenca_entra_no_lote_bloqueados_ficam_fora(self):
         r2 = self.segunda()
         from .models import RodadaContagem, ConfirmacaoContagem
         valores = dict(contado=20, contado_base=20, embalagens=20)
         RodadaContagem.objects.filter(pk=r2.pk).update(**valores)
         ConfirmacaoContagem.objects.filter(rodada=r2).update(**valores)
+        from . import services
+        from uuid import uuid4
+        bloqueada = self.segunda()
+        services.sinalizar_fisico(bloqueada.pk, 'Dúvida física não resolvida', str(uuid4()), usuario=self.usuario)
         pagina = self.client.get(self.url, {'confirmar': 'todos'})
-        self.assertEqual(len(pagina.context['confirmacoes']), 1)
+        self.assertEqual({l['rodada'].pk for l in pagina.context['confirmacoes']}, {self.rodada.pk, r2.pk})
+        self.aplicar(pagina.context['token_aplicacao'])
         self.aplicar(pagina.context['token_aplicacao'])
         self.assertEqual(AplicacaoAjuste.objects.count(), 1)
+        self.assertEqual(PropostaAjuste.objects.filter(estado='aplicado').count(), 2)
+        self.assertEqual(EventoAjuste.objects.filter(acao='marco_sem_ajuste').count(), 1)
+        self.assertEqual(MovimentacaoEstoqueManual.objects.count(), 1)
         self.assertEqual(self.fresca(r2.pk).item.produto.quantidade, 20)
+        self.assertEqual(self.fresca(bloqueada.pk).item.produto.quantidade, 20)
+        self.assertFalse(PropostaAjuste.objects.filter(rodada=bloqueada).exists())
 
     def test_rejeitada_bloqueada_e_selecao_parcial_nao_reaplica(self):
         r2 = self.segunda()

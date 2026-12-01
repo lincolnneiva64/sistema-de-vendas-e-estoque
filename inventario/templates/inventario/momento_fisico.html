@@ -1,0 +1,15 @@
+{% if linha.conflito_temporal %}{% with conflito=linha.conflito_temporal %}
+<section class="aviso revisao-temporal" aria-label="Revisão do momento físico">
+<p><strong>{{ conflito.referencia }} · movimento #{{ conflito.movimento }}</strong>{% if conflito.data_comercial %} · Data comercial: {{ conflito.data_comercial|date:"d/m/Y" }}{% endif %}</p>
+<p>A data comercial não comprova o momento físico. Esta decisão não altera o saldo documental.</p>
+{% if conflito.decisao %}<p>Decisão registrada: solicitar nova contagem. A confirmação permanece bloqueada.</p>{% endif %}
+{% if pode_aprovar %}<form method="post">
+{% csrf_token %}{% if revisao_historica %}<input type="hidden" name="revisao_historica" value="{{ revisao_historica }}">{% endif %}
+<input type="hidden" name="acao" value="momento_fisico"><input type="hidden" name="rodada" value="{{ linha.rodada.pk }}"><input type="hidden" name="previa" value="{{ conflito.previa }}">
+<fieldset><legend>A mercadoria já havia saído ou entrado no estoque quando foi realizada a contagem física?</legend>
+<label><input type="radio" name="momento" value="anterior" required> Movimentação física anterior à contagem.</label>
+<label><input type="radio" name="momento" value="posterior" required> Movimentação física posterior à contagem.</label>
+<label><input type="radio" name="momento" value="incerto" required> Não tenho certeza — solicitar nova contagem.</label></fieldset>
+<label>Justificativa e evidências<textarea name="justificativa" maxlength="4000" required></textarea></label>
+<button type="submit">Registrar decisão e atualizar prévia</button><p>Esta ação não confirma nem altera o estoque. Confira a nova prévia antes de confirmar.</p>
+</form>{% endif %}</section>{% endwith %}{% endif %}

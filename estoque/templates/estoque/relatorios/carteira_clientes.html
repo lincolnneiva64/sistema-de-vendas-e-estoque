@@ -1,0 +1,45 @@
+{% extends 'estoque/relatorios/base.html' %}
+{% load static relatorios l10n %}
+{% block title %}Inteligência comercial por cliente{% endblock %}
+{% block classe_relatorios %}relatorios-carteira{% endblock %}
+{% block relatorio %}
+<link rel="stylesheet" href="{% static 'estoque/relatorios-localidades.css' %}?v=12">
+<link rel="stylesheet" href="{% static 'estoque/carteira-clientes.css' %}?v=filtros-compactos-20261201">
+<h1>Inteligência comercial por cliente</h1>
+<p>Acompanhamento da carteira de clientes</p>
+<form method="get" class="relatorios-filtros carteira-filtros" id="relatorios-filtros-vendas">
+  {{ form.non_field_errors }}
+  {% for campo in form %}{% if campo.name != 'grupo' and campo.name != 'ordem' %}<div><label for="{{ campo.id_for_label }}">{% if campo.name == 'q' %}Cliente{% else %}{{ campo.label }}{% endif %}</label>{{ campo }}{{ campo.errors }}</div>{% endif %}{% endfor %}
+  <input type="hidden" name="ordem" value="{{ form.ordem.value|default:'impacto' }}">
+  <input type="hidden" name="grupo" value="{{ form.grupo.value|default:'' }}">
+  {{ form.ordem.errors }}{{ form.grupo.errors }}
+  <button type="submit">Consultar</button>
+</form>
+{{ periodos_datas|json_script:'relatorios-periodos-datas' }}
+{{ bairros_por_cidade|json_script:'carteira-bairros' }}
+<script defer src="{% static 'estoque/relatorios-filtros.js' %}?v=semanas-20261125"></script>
+<script defer src="{% static 'estoque/carteira-clientes.js' %}?v=carteira-cabecalho-20261201"></script>
+{% if carteira %}
+{% if carteira.disponivel %}
+<p><strong>Período comercial: {{ inicio|date:'d/m/Y' }} a {{ fim|date:'d/m/Y' }}</strong> · Datas de Belém.</p>
+{% if carteira.comparavel %}
+<p>Comparação: {{ carteira.desempenho.referencia_inicio|date:'d/m/Y' }} a {{ carteira.desempenho.referencia_fim|date:'d/m/Y' }} → {{ carteira.desempenho.inicio|date:'d/m/Y' }} a {{ carteira.desempenho.fim|date:'d/m/Y' }}.</p>
+{% else %}<p class="relatorios-aviso" role="status">Comparação indisponível: {{ carteira.desempenho.motivo }} As ausências comparativas e as variações ficam indisponíveis.</p>{% endif %}
+{% if carteira.desempenho.inclui_hoje %}<p class="grafico-nota">Indicadores comerciais até ontem, sem o dia atual, seguindo a comparação dos relatórios existentes.</p>{% endif %}
+<dl class="carteira-indicadores" aria-label="Indicadores da carteira filtrada">
+  <div class="carteira-compradores"><dt>Compradores no período atual</dt><dd>{{ carteira.totais.compradores|default_if_none:'—' }}</dd><dd class="carteira-legenda">Anterior: {{ carteira.totais.anterior|default_if_none:'—' }}</dd></div>
+  <div class="carteira-ambos"><dt>Presentes nos dois períodos</dt><dd>{{ carteira.totais.ambos|default_if_none:'—' }}</dd><dd class="carteira-legenda">Compraram nos dois recortes</dd></div>
+  <div class="carteira-ausentes"><dt>Compraram antes, mas não no atual</dt><dd>{{ carteira.totais.ausentes|default_if_none:'—' }}</dd><dd class="carteira-legenda">Ausência no recorte, sem afirmar abandono</dd></div>
+  <div class="carteira-somente"><dt>Compraram somente no período atual</dt><dd>{{ carteira.totais.somente_atual|default_if_none:'—' }}</dd><dd class="carteira-legenda">Não significa clientes novos</dd></div>
+  <div class="carteira-saldo"><dt>Saldo atual em aberto das vendas</dt><dd>{{ carteira.totais.saldo|moeda_br }}</dd></div>
+  <div class="carteira-vencido"><dt>Valor atualmente vencido</dt><dd>{{ carteira.totais.vencido|moeda_br }}</dd></div>
+</dl>
+<p><strong>Situação financeira atual — {{ carteira.data_financeira|date:'d/m/Y' }} (Belém).</strong> Saldos de contas de vendas abertas/parciais com saldo positivo, independentes do período comercial; não representam saldos históricos. Locações não estão incluídas.</p>
+{% include 'estoque/relatorios/carteira_painel.html' %}
+<p class="grafico-nota">Consumo próprio e notas canceladas estão excluídos. Cadastros são identificados por ID, sem unir nomes iguais. O detalhamento individual será integrado em etapa posterior.</p>
+{% if carteira.origens %}<details class="carteira-origens"><summary>Origens separadas da carteira individual</summary>
+<p>Valores gerais do período, antes dos filtros de cidade, bairro e cliente. Não entram nos compradores individuais nem nos saldos dos cards.</p>
+<ul>{% for origem in carteira.origens %}<li>{{ origem.rotulo }}: {% if carteira.comercial_disponivel %}{{ origem.atual|moeda_br }}{% else %}—{% endif %}{% if carteira.comparavel %} · Anterior: {{ origem.anterior|moeda_br }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+{% else %}<p class="relatorios-aviso" role="status">{{ carteira.motivo }}</p>{% endif %}
+{% endif %}
+{% endblock %}
