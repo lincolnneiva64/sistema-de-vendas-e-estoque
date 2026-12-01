@@ -133,3 +133,30 @@ class FaturamentoNegocioTests(DadosResumo, PostgreSQLIsoladoTests, TestCase):
         self.assertContains(response,'Faturamento total')
         self.assertNotContains(response,'Margem total')
         self.assertContains(response,'data_inicial=2026-10-01')
+
+    def test_cards_consumo_respeitam_periodo_cancelamento_e_totais_comerciais(self):
+        admin=get_user_model().objects.create_superuser('consumo-cards-admin','','fixture-only')
+        self.client.force_login(admin)
+        cliente=Cliente.objects.create(nome='Cliente dos cards')
+        Venda.objects.create(cliente=cliente,data_venda=INICIO,total=D('100.19'),tipo_pagamento='Pix')
+        Venda.objects.create(cliente=cliente,data_venda=INICIO,total=D('34.24'),tipo_pagamento='consumo_proprio')
+        Venda.objects.create(cliente=cliente,data_venda=FIM,total=D('10.01'),tipo_pagamento='consumo_proprio')
+        Venda.objects.create(cliente=cliente,data_venda=INICIO,total=900,tipo_pagamento='consumo_proprio',cancelada=True)
+        Venda.objects.create(cliente=cliente,data_venda=date(2026,9,30),total=800,tipo_pagamento='consumo_proprio')
+        self.criar(status='entregue',total=D('74.00'),cliente=cliente,tipo_pessoa='cliente',data_entrega=INICIO)
+        for fim,consumo,notas in [('2026-10-31',D('44.25'),2),('2026-10-01',D('34.24'),1)]:
+            with self.subTest(fim=fim):
+                response=self.client.get('/relatorios/vendas/',dict(periodo='personalizado',
+                    data_inicial='2026-10-01',data_final=fim,modo='mensal'))
+                self.assertEqual(response.status_code,200)
+                resumo=response.context['resumo']
+                negocio=response.context['faturamento_negocio']
+                self.assertEqual(resumo['faturamento'],D('100.19'))
+                self.assertEqual(resumo['quantidade'],1)
+                self.assertEqual(resumo['consumo']['quantidade'],notas)
+                self.assertEqual(resumo['total_registros_consulta'],D('100.19')+consumo)
+                self.assertEqual(negocio['total'],D('174.19'))
+                self.assertEqual(negocio['total_com_consumo'],D('174.19')+consumo)
+                self.assertContains(response,'Mercadorias com consumo próprio:')
+                self.assertContains(response,'Total geral com consumo próprio:')
+                self.assertContains(response,'Resultado bruto combinado simulado')

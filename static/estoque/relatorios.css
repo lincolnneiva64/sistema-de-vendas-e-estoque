@@ -88,6 +88,17 @@ body:has(.relatorios-investigacao) .atalho-despesa-global { position: static !im
 .relatorios-card { display: block; color: inherit; text-decoration: none; }
 a.relatorios-card:hover { border-color: #167347; background: #f2faf5; }
 .relatorios-card p { margin-bottom: 0; }
+.relatorios-inicio .relatorios-card { min-width: 0; border-top: 5px solid var(--card-acento); background: var(--card-fundo); }
+.relatorios-inicio .relatorios-card-resumo { --card-acento: #176345; --card-fundo: #cce6d7; }
+.relatorios-inicio .relatorios-card-produtos { --card-acento: #235b98; --card-fundo: #ccdff3; }
+.relatorios-inicio .relatorios-card-classes { --card-acento: #8a601a; --card-fundo: #eddfbd; }
+.relatorios-inicio .relatorios-card-preparacao { --card-acento: #6f7f8e; --card-fundo: #e3e8ed; }
+.relatorios-inicio .relatorios-card h2 { color: var(--card-acento); font-weight: 700; }
+.relatorios-inicio .relatorios-card-icone { width: 24px; height: 24px; margin-right: 8px; vertical-align: -4px; color: var(--card-acento); }
+.relatorios-inicio a.relatorios-card { transition: box-shadow 160ms ease, border-color 160ms ease; }
+.relatorios-inicio a.relatorios-card:hover, .relatorios-inicio a.relatorios-card:focus-visible { border-color: var(--card-acento); background: var(--card-fundo); box-shadow: 0 3px 10px #172b3a14; }
+.relatorios-inicio a.relatorios-card:focus-visible { outline: 2px solid var(--card-acento); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .relatorios-inicio a.relatorios-card { transition: none; } }
 .relatorios-filtros { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; padding: 20px; background: white; border: 1px solid #d6dfe5; border-radius: 5px; margin-bottom: 20px; }
 .relatorios-filtros label { display: block; margin-bottom: 4px; }
 .relatorios-filtros input, .relatorios-filtros select, .relatorios-filtros button { min-height: 44px; max-width: 100%; padding: 8px; border: 1px solid #82929d; border-radius: 6px; font-size: 16px; }

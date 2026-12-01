@@ -553,6 +553,8 @@ def vendas(request):
                 contexto['inicio'], contexto['fim'], contexto['resumo'])
             contexto['faturamento_negocio'] = consolidar_faturamento(
                 contexto['inicio'], contexto['fim'], contexto['resumo']['faturamento'])
+            contexto['faturamento_negocio']['total_com_consumo'] = (
+                contexto['faturamento_negocio']['total'] + contexto['resumo']['consumo']['valor'])
             contexto['margem_geral_simulada'] = simular_margem_geral(
                 contexto['faturamento_negocio'], contexto['resumo']['rentabilidade'])
         parametros = request.GET.copy()

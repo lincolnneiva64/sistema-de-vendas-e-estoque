@@ -1,13 +1,14 @@
 {% extends 'estoque/relatorios/base.html' %}
+{% block classe_relatorios %}relatorios-inicio{% endblock %}
 {% block relatorio %}
 <h1>Relatórios e Análises Gerenciais</h1>
 <p>Escolha o relatório que deseja consultar.</p>
 <div class="relatorios-opcoes">
-  <a class="relatorios-card" href="{% url 'estoque:relatorios_vendas' %}"><h2>Resumo de vendas</h2><p>Faturamento, quantidade de vendas, ticket médio e evolução diária.</p></a>
-  <a class="relatorios-card" href="{% url 'estoque:relatorios_produtos' %}"><h2>Vendas por produto</h2><p>Ranking comercial e evolução de cada produto, com unidades separadas.</p></a>
-  <a class="relatorios-card" href="{% url 'estoque:relatorios_classes_produtos' %}"><h2>Análise de vendas por classes e produtos</h2><p>Rentabilidade por classes e produtos e comparação das classes entre períodos.</p></a>
-  <section class="relatorios-card"><h2>Vendas por cliente</h2><p>Em preparação</p></section>
-  <section class="relatorios-card"><h2>Recebimentos e atrasos</h2><p>Em preparação</p></section>
-  <section class="relatorios-card"><h2>Compras por fornecedor</h2><p>Em preparação</p></section>
+  <a class="relatorios-card relatorios-card-resumo" href="{% url 'estoque:relatorios_vendas' %}"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>Resumo de vendas</h2><p>Faturamento, quantidade de vendas, ticket médio e evolução diária.</p></a>
+  <a class="relatorios-card relatorios-card-produtos" href="{% url 'estoque:relatorios_produtos' %}"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 8 4v10l-8 4-8-4V7l8-4Zm-8 4 8 4 8-4M12 11v10M8 5l8 4"/></svg>Vendas por produto</h2><p>Ranking comercial e evolução de cada produto, com unidades separadas.</p></a>
+  <a class="relatorios-card relatorios-card-classes" href="{% url 'estoque:relatorios_classes_produtos' %}"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Análise de vendas por classes e produtos</h2><p>Rentabilidade por classes e produtos e comparação das classes entre períodos.</p></a>
+  <section class="relatorios-card relatorios-card-preparacao"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Vendas por cliente</h2><p>Em preparação</p></section>
+  <section class="relatorios-card relatorios-card-preparacao"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Recebimentos e atrasos</h2><p>Em preparação</p></section>
+  <section class="relatorios-card relatorios-card-preparacao"><h2><svg class="relatorios-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Compras por fornecedor</h2><p>Em preparação</p></section>
 </div>
 {% endblock %}

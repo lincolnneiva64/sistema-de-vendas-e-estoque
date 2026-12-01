@@ -18,9 +18,13 @@
 <p>Valores pela data da venda. Faturamento não representa recebimento nem lucro. Vendas canceladas estão excluídas.</p>
 {% if faturamento_negocio %}
 <dl class="faturamento-negocio" aria-label="Faturamento da Santa Bárbara">
-  <div><dt>Faturamento de mercadorias</dt><dd>{{ faturamento_negocio.mercadorias|moeda_br }}</dd></div>
+  <div><dt>Faturamento de mercadorias</dt><dd>{{ faturamento_negocio.mercadorias|moeda_br }}</dd>
+    <dd class="faturamento-negocio-legenda">Consumo próprio: {{ resumo.consumo.valor|moeda_br }} · {{ resumo.consumo.quantidade }} nota(s)</dd>
+    <dd class="faturamento-negocio-legenda">Mercadorias com consumo próprio: {{ resumo.total_registros_consulta|moeda_br }}</dd>
+  </div>
   <div class="faturamento-negocio-locacoes"><dt>Faturamento de locações de mesas e cadeiras</dt><dd>{{ faturamento_negocio.locacoes.faturamento|moeda_br }}</dd><dd class="faturamento-negocio-legenda">{{ faturamento_negocio.locacoes.quantidade }} locaç{{ faturamento_negocio.locacoes.quantidade|pluralize:'ão,ões' }} no período · {{ faturamento_negocio.participacao_locacoes|numero_br }}% do faturamento total</dd></div>
   <div class="faturamento-negocio-total"><dt>Faturamento total da Santa Bárbara</dt><dd>{{ faturamento_negocio.total|moeda_br }}</dd>
+    <dd class="faturamento-negocio-legenda">Total geral com consumo próprio: {{ faturamento_negocio.total_com_consumo|moeda_br }}</dd>
     <dd class="faturamento-resultado-titulo">Resultado bruto combinado simulado{% if margem_geral_simulada.parcial %} · Parcial{% endif %}</dd>
     <dd class="faturamento-resultado-valor">{% if margem_geral_simulada.resultado_bruto != None %}{{ margem_geral_simulada.resultado_bruto|moeda_br }}{% else %}Indisponível{% endif %}</dd>
   </div>
