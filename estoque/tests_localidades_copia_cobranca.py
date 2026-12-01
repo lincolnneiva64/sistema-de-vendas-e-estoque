@@ -1,4 +1,4 @@
-"""Report-only copy orchestration; actual OS clipboard is checked separately on Chrome."""
+"""Shared billing copy orchestration; actual OS clipboard is checked separately on Chrome."""
 import json
 from pathlib import Path
 from django.test import SimpleTestCase
@@ -7,15 +7,22 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class CopiaCobrancaLocalidadesTests(SimpleTestCase):
-    def evaluate(self, scenario, *, report=True):
+    def evaluate(self, scenario, *, report=True, note=False):
         from offline.tests_suspension_js import SuspensionJavaScriptTests
         markup=(ROOT/'estoque/templates/estoque/includes/cobranca_cliente.html').read_text(encoding='utf-8')
         markup=markup[markup.index('<div id="cobrancaPreviewOverlay"'):markup.index('<script src=')]
         shared=(ROOT/'static/estoque/cobranca-cliente.js').read_text(encoding='utf-8')
         copy=(ROOT/'static/estoque/localidades-copia-cobranca.js').read_text(encoding='utf-8')
+        core=(ROOT/'static/estoque/copia-imagem-whatsapp.js').read_text(encoding='utf-8')
+        if note:
+            markup='<button id="btnCopiarNotaWhatsapp"></button><p id="copiaNotaWhatsappStatus"></p>'
+            shared=''
+            copy=(ROOT/'static/estoque/nota-copia-whatsapp.js').read_text(encoding='utf-8')
         prefix='<details id="desempenho-localidades"></details>' if report else ''
         setup='document.body.innerHTML='+json.dumps(prefix+markup)+';'
-        setup+="document.getElementById('cobrancaPreviewOverlay').dataset.clientesUrl='http://127.0.0.1:8000/clientes/';"
+        if not note:
+            setup+="document.getElementById('cobrancaPreviewOverlay').dataset.clientesUrl='http://127.0.0.1:8000/clientes/';"
+        setup+='const statusId='+json.dumps('copiaNotaWhatsappStatus' if note else 'copiaCobrancaLocalidadesStatus')+';'
         setup+=r'''
 Object.defineProperty(window,'isSecureContext',{configurable:true,value:true});
 const png=new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],{type:'image/png'});
@@ -36,10 +43,12 @@ window.fetch=(url,options)=>{
  return mode==='slow'?new Promise(resolve=>{release=()=>resolve(response())}):Promise.resolve(response());
 };
 window.open=(url)=>{events.push('popup');if(blockPopup)return null;return {opener:window,location:{set href(value){opened.push(value)}}}};
-async function settle(){for(let i=0;i<100;i++){if(events.includes('written')||document.getElementById('copiaCobrancaLocalidadesStatus').textContent.startsWith('Não foi possível copiar'))return;await new Promise(resolve=>setTimeout(resolve,10))}throw Error('Clipboard operation did not settle')}
+async function settle(){for(let i=0;i<100;i++){if(events.includes('written')||document.getElementById(statusId).textContent.startsWith('Não foi possível copiar'))return;await new Promise(resolve=>setTimeout(resolve,10))}throw Error('Clipboard operation did not settle')}
 const customer={id:1146,nome:'Cliente de teste',whatsapp:'91988887777',financeiro:{},whatsapp_cobranca:{numero:'5591988887777',url:'https://web.whatsapp.com/send?phone=5591988887777&text=Mensagem%20existente',visual_url:'about:blank'}};
 '''
-        return SuspensionJavaScriptTests().evaluate(setup+shared+copy+scenario)
+        if note:
+            setup+="document.getElementById('btnCopiarNotaWhatsapp').dataset.imagemUrl=customer.whatsapp_cobranca.visual_url;document.getElementById('btnCopiarNotaWhatsapp').dataset.whatsappUrl=customer.whatsapp_cobranca.url;"
+        return SuspensionJavaScriptTests().evaluate(setup+core+shared+copy+scenario)
 
     def test_write_solicitado_no_clique_png_aguardado_antes_do_whatsapp(self):
         self.assertTrue(self.evaluate(r'''
@@ -94,12 +103,15 @@ const text=document.getElementById('copiaCobrancaLocalidadesStatus').textContent
 if(!written||!text.includes('Imagem copiada.')||!text.includes('bloqueou')||!text.includes('Abrir WhatsApp'))throw Error('Popup fallback');return true;
 '''))
 
-    def test_sem_suporte_explica_manual_e_vendas_nao_recebe_a_nova_acao(self):
+    def test_sem_suporte_explica_manual_e_vendas_reutiliza_a_mesma_acao(self):
         self.assertTrue(self.evaluate(r'''
 Object.defineProperty(window,'isSecureContext',{configurable:true,value:false});
 window.CobrancaCliente.abrir(customer);window.CopiaCobrancaLocalidades.preparar(customer);
 if(!document.getElementById('btnCopiarCobrancaLocalidades').disabled||!document.getElementById('copiaCobrancaLocalidadesStatus').textContent.includes('manualmente'))throw Error('Unsupported browser');return true;
 '''))
         self.assertTrue(self.evaluate(r'''
-if(window.CopiaCobrancaLocalidades||document.getElementById('btnCopiarCobrancaLocalidades'))throw Error('Feature leaked to Vendas');return true;
+window.CobrancaCliente.abrir(customer);
+const button=document.getElementById('btnCopiarCobrancaLocalidades');
+if(!button||button.textContent!=='Copiar imagem e abrir WhatsApp'||button.parentElement.lastElementChild!==button||button.style.flexBasis!=='100%')throw Error('Vendas missing full-width final action');
+button.click();await settle();if(!written||opened[0]!==customer.whatsapp_cobranca.url)throw Error('Vendas did not reuse PNG copy');return true;
 ''',report=False))

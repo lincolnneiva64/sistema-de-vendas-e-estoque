@@ -85,10 +85,12 @@ function abrirPreviewCobranca(cliente, opcoes = {}) {
     });
     cobrancaPreviewOverlay.classList.add("visivel");
     cobrancaPreviewOverlay.setAttribute("aria-hidden", "false");
+    window.CopiaCobrancaLocalidades?.preparar(cliente);
     requestAnimationFrame(() => btnAbrirCobrancaVisual.focus());
 }
 
 function fecharPreviewCobranca() {
+    window.CopiaCobrancaLocalidades?.cancelar();
     cobrancaPreviewOverlay.classList.remove("visivel");
     cobrancaPreviewOverlay.setAttribute("aria-hidden", "true");
     cobrancaPreviewUrl = "";
@@ -132,7 +134,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
-        const botoes = [btnCancelarCobrancaPreview, btnAbrirWhatsappCobranca, btnAbrirCobrancaVisual].filter(b => !b.disabled);
+        const botoes = [...cobrancaPreviewOverlay.querySelectorAll('.venda-confirmacao-acoes button')].filter(b => !b.disabled);
         const indiceAtual = botoes.indexOf(document.activeElement);
         const proximoIndice = indiceAtual >= 0 ? (indiceAtual + 1) % botoes.length : 0;
         botoes[proximoIndice].focus();

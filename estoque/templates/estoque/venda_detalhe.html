@@ -1874,9 +1874,9 @@
                         <button type="button" id="btnImprimir">Imprimir</button>
                         {% if not venda.cancelada %}
                         {% if whatsapp_atualizacao and whatsapp_atualizacao.tem_whatsapp %}
-                            <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao{% if not whatsapp_atualizacao.whatsapp_aberto %} whatsapp-confirmacao-pendente{% endif %}" data-whatsapp-atualizacao-pendente data-whatsapp-atualizado-link id="btnEnviarWhatsappAtualizado" data-registrar-url="{% url 'estoque:registrar_whatsapp_aberto' venda.id %}">Enviar nota atualizada pelo WhatsApp</a>
+                            <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao{% if not whatsapp_atualizacao.whatsapp_aberto %} whatsapp-confirmacao-pendente{% endif %}" data-whatsapp-atualizacao-pendente data-whatsapp-preparar-link id="btnEnviarWhatsappAtualizado" data-registrar-url="{% url 'estoque:registrar_whatsapp_aberto' venda.id %}">Reenviar nota pelo WhatsApp</a>
                         {% else %}
-                            <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao">Imagem / WhatsApp</a>
+                            <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao">{% if venda.whatsapp_status == "enviado_confirmado" %}Reenviar nota pelo WhatsApp{% else %}Imagem / WhatsApp{% endif %}</a>
                         {% endif %}
                         <a href="{% url 'estoque:venda_whatsapp_pdf' venda.id %}" target="_blank" rel="noopener">PDF</a>
                         {% if whatsapp_atualizacao %}
@@ -1951,7 +1951,7 @@
                             <span class="edit-review-whatsapp-text">{{ whatsapp_atualizacao.texto_resumo }} Envie a nota atualizada pelo WhatsApp e confirme o reenvio.</span>
                             <div class="edit-review-whatsapp-flow">
                                 {% if whatsapp_atualizacao.tem_whatsapp %}
-                                    <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao{% if not whatsapp_atualizacao.whatsapp_aberto %} whatsapp-confirmacao-pendente{% endif %}" data-whatsapp-atualizado-link data-registrar-url="{% url 'estoque:registrar_whatsapp_aberto' venda.id %}">Enviar nota atualizada pelo WhatsApp</a>
+                                    <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao{% if not whatsapp_atualizacao.whatsapp_aberto %} whatsapp-confirmacao-pendente{% endif %}" data-whatsapp-preparar-link data-registrar-url="{% url 'estoque:registrar_whatsapp_aberto' venda.id %}">Reenviar nota pelo WhatsApp</a>
                                 {% else %}
                                     <span class="edit-review-whatsapp-text">Cliente sem WhatsApp cadastrado para envio automatico.</span>
                                 {% endif %}
@@ -1963,7 +1963,7 @@
                         <div class="edit-review-whatsapp" id="whatsappBlocoPrincipal" data-whatsapp-envio-pendente>
                             <span class="edit-review-whatsapp-text">{{ venda.whatsapp_status_texto }}. Abra o envio pelo WhatsApp ou marque a nota como enviada quando concluir.</span>
                             <div class="edit-review-whatsapp-flow">
-                                <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao whatsapp-confirmacao-pendente">Imagem / WhatsApp</a>
+                                <a href="{% url 'estoque:preparar_whatsapp_venda' venda.id %}" class="whatsapp-acao whatsapp-confirmacao-pendente">{% if venda.whatsapp_status == "enviado_confirmado" %}Reenviar nota pelo WhatsApp{% else %}Imagem / WhatsApp{% endif %}</a>
                                 <button type="button" class="whatsapp-acao whatsapp-confirmacao-pendente" data-whatsapp-confirmar-envio>Marcar como enviada pelo WhatsApp</button>
                                 <span class="edit-review-whatsapp-step" data-whatsapp-confirmado-feedback>Envio confirmado.</span>
                             </div>
@@ -2690,7 +2690,7 @@
 
         const btnImprimir = document.getElementById("btnImprimir");
         const botoesConfirmarWhatsapp = Array.from(document.querySelectorAll("[data-whatsapp-confirmar-envio]"));
-        const botoesEnviarWhatsappAtualizado = Array.from(document.querySelectorAll("[data-whatsapp-atualizado-link]"));
+        const botoesEnviarWhatsappAtualizado = Array.from(document.querySelectorAll("[data-whatsapp-preparar-link]"));
         const btnWhatsappSemNumero = document.getElementById("btnWhatsappSemNumero");
         const avisoWhatsapp = document.getElementById("avisoWhatsapp");
         const whatsappStatusNota = document.getElementById("whatsappStatusNota");
@@ -2698,9 +2698,9 @@
         const confirmarWhatsappUrl = "{% url 'estoque:confirmar_whatsapp' venda.id %}";
         const whatsappPendenteKey = "whatsapp_pending_confirm_venda_{{ venda.id }}";
         const whatsappPendenteValor = "conversa_aberta";
-        const whatsappStatusInicial = "{{ venda.whatsapp_status }}";
-        const whatsappAtualizacaoPendente = {% if whatsapp_atualizacao %}true{% else %}false{% endif %};
-        const whatsappAtualizacaoAberta = {% if whatsapp_atualizacao and whatsapp_atualizacao.whatsapp_aberto %}true{% else %}false{% endif %};
+        let whatsappStatusInicial = "{{ venda.whatsapp_status }}";
+        let whatsappAtualizacaoPendente = {% if whatsapp_atualizacao %}true{% else %}false{% endif %};
+        let whatsappAtualizacaoAberta = {% if whatsapp_atualizacao and whatsapp_atualizacao.whatsapp_aberto %}true{% else %}false{% endif %};
         const desfazerRemocaoModal = document.getElementById("desfazerRemocaoModal");
         const desfazerRemocaoProduto = document.getElementById("desfazerRemocaoProduto");
         const desfazerRemocaoQuantidade = document.getElementById("desfazerRemocaoQuantidade");
@@ -2779,6 +2779,7 @@
             botoesConfirmarWhatsapp.forEach((botao) =>
                 botao.classList.add("whatsapp-confirmacao-pendente")
             );
+            botoesConfirmarWhatsapp.forEach((botao) => { botao.hidden = false; botao.disabled = false; });
         }
 
         function removerLembreteWhatsapp() {
@@ -2812,8 +2813,13 @@
             });
         }
 
+        function sincronizarLembreteWhatsapp() {
         try {
-            if (whatsappAtualizacaoPendente && whatsappAtualizacaoAberta) {
+            if (whatsappStatusInicial === "enviado_confirmado" && !whatsappAtualizacaoPendente) {
+                limparLembreteWhatsapp();
+            } else if (localStorage.getItem(whatsappPendenteKey) === whatsappPendenteValor) {
+                aplicarLembreteWhatsapp();
+            } else if (whatsappAtualizacaoPendente && whatsappAtualizacaoAberta) {
                 aplicarLembreteWhatsapp();
             } else if (whatsappAtualizacaoPendente) {
                 removerLembreteWhatsapp();
@@ -2830,6 +2836,12 @@
             removerLembreteWhatsapp();
         }
 
+        }
+        sincronizarLembreteWhatsapp();
+        window.addEventListener("pageshow", sincronizarLembreteWhatsapp);
+        window.addEventListener("focus", sincronizarLembreteWhatsapp);
+        window.addEventListener("storage", sincronizarLembreteWhatsapp);
+
         if (btnImprimir) {
             btnImprimir.addEventListener("click", async (event) => {
                 event.preventDefault();
@@ -2840,30 +2852,6 @@
             });
         }
 
-        botoesEnviarWhatsappAtualizado.forEach((botaoEnviar) => {
-            botaoEnviar.addEventListener("click", async (event) => {
-                event.preventDefault();
-                const janelaWhatsapp = window.open("", "_blank");
-                const resultado = await enviarEvento(botaoEnviar.dataset.registrarUrl, "WhatsApp aberto para envio da nota atualizada.");
-                if (!resultado) {
-                    if (janelaWhatsapp) {
-                        janelaWhatsapp.close();
-                    }
-                    return;
-                }
-                botoesConfirmarWhatsapp.forEach((botao) => {
-                    botao.hidden = false;
-                    botao.disabled = false;
-                });
-                aplicarLembreteWhatsapp();
-                if (janelaWhatsapp) {
-                    janelaWhatsapp.location.href = botaoEnviar.href;
-                } else {
-                    window.open(botaoEnviar.href, "_blank", "noopener");
-                }
-            });
-        });
-
         botoesConfirmarWhatsapp.forEach((botaoConfirmar) => {
             botaoConfirmar.addEventListener("click", async (event) => {
                 event.preventDefault();
@@ -2872,9 +2860,13 @@
                 });
                 const resultado = await enviarEvento(confirmarWhatsappUrl, "Nota marcada como enviada pelo WhatsApp.");
                 if (resultado) {
+                    whatsappStatusInicial = resultado.whatsapp_status;
+                    whatsappAtualizacaoPendente = false;
+                    whatsappAtualizacaoAberta = false;
                     limparLembreteWhatsapp();
                     limparPendenciaAtualizacaoWhatsapp();
                     removerBlocoEnvioWhatsappPendente();
+                    window.location.reload();
                     atualizarStatusWhatsapp(resultado.whatsapp_status, resultado.whatsapp_status_texto);
                     adicionarComunicacaoWhatsapp(
                         resultado.comunicacao_descricao,

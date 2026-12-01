@@ -15,6 +15,7 @@ SOURCE_DIRS = {'estoque', 'sistema', 'static', 'inventario', 'locacoes', 'offlin
 SUITES = [
     'estoque.tests_localidades_comerciais', 'estoque.tests_localidades_cobranca',
     'estoque.tests_localidades_copia_cobranca', 'estoque.tests_cobranca_whatsapp',
+    'estoque.tests_copia_vendas_nota',
     'estoque.tests_vencimento_conta', 'estoque.tests_compatibilidade_condicoes_clientes',
     'estoque.tests_textos_clientes', 'sistema.tests_urls',
     'sistema.tests_publicacao_integridade',

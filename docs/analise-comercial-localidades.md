@@ -1,5 +1,48 @@
 # Desempenho por bairro/localidade
 
+## Reutilização da cópia em Vendas e na nota — 30/11/2026
+
+Sobre a base consolidada `572e6384`, a operação já aprovada de copiar o PNG foi
+extraída para `static/estoque/copia-imagem-whatsapp.js`. O adaptador de cobrança
+é carregado pelo include compartilhado, atendendo Vendas e localidades com os
+mesmos IDs, botões manuais e orientações. O novo botão ocupa a linha inteira
+no rodapé fixo da janela, inclusive com muitas contas. A navegação por teclado
+também considera o novo botão. O código de localidades não precisa prepará-lo
+separadamente: a própria janela compartilhada recebe o cliente correto.
+
+A tela existente Imagem / WhatsApp da nota usa o mesmo mecanismo com o endpoint
+`venda_whatsapp_imagem`. A imagem original é copiada inteira, sem canvas de captura
+da tela nem alterações nos geradores. A instrução principal é clicar, colar com
+Ctrl+V e enviar; a alternativa manual e os acessos a imagem, conversa, PDF e
+retorno permanecem disponíveis. Não há POST novo nem confirmação automática de
+envio. O registro manual existente continua separado da cópia.
+
+As garantias anteriores permanecem: escrita de image/png solicitada no clique,
+validação de origem, tipo, assinatura e final do PNG, sucesso somente após a
+promessa de escrita resolvida e abertura da conversa somente depois disso.
+Permissão negada, resposta de login/HTML e PNG incompleto impedem a conversa.
+Sem número válido, a ação permite apenas copiar; cadastro ou informação manual
+do telefone continuam pelos fluxos existentes. Fechar/trocar a cobrança ou sair
+da nota invalida operações pendentes. Nenhuma mensagem é enviada automaticamente.
+
+Testes e evidências desta alteração ficam somente em
+`artifacts/copia-vendas-nota-20261130/`. A validação usa o runner PostgreSQL
+descartável e Chrome/Edge com aberturas externas interceptadas. Não publicar
+capturas, logs, perfis ou arquivos desse diretório. Esta implementação não
+autoriza commit, push, deploy ou migrations.
+
+Validação final: 22 testes dirigidos aprovados no PostgreSQL descartável, sem
+migrations, com o cluster encerrado. A cópia nativa da nota longa no Chrome
+preservou 1080 × 8096 pixels e o SHA-256 dos pixels RGBA do gerador. A cobrança
+em Vendas foi copiada com o PNG real e seus botões foram conferidos com 45 contas,
+no começo/fim da rolagem, em 1366, 390 e 320 px. Aberturas de conversa foram
+interceptadas; não houve envio nem POST de confirmação e o estado das vendas,
+contas e eventos permaneceu idêntico no teste. Celular foi emulado em navegador
+desktop; colagem dentro de WhatsApp autenticado fica para validação do usuário.
+`manage.py check` e a conferência estrutural do manifesto passaram. A nova suíte
+foi incluída no gate existente para futuras publicações; o gate completo não é
+executado como substituto dos testes dirigidos nesta etapa de desenvolvimento.
+
 ## Sugestão de vencimento e retorno rápido — 30/11/2026
 
 A correção mostra a data original da compra (`Venda.data_venda`) junto à

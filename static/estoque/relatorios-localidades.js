@@ -185,7 +185,6 @@
       window.CobrancaCliente.abrir(cliente, {
         prepararCadastro: link => prepararRecebimento(link, cobrar, true),
       });
-      window.CopiaCobrancaLocalidades?.preparar(cliente);
     } catch (_) {
       aviso.textContent = 'Não foi possível consultar a cobrança. Tente novamente.';
     } finally {

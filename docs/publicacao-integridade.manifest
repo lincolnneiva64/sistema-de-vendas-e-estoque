@@ -1,10 +1,10 @@
 {
-  "published_commit": "e26462c93c9d268cf587fbd413ce1be2d40b6717",
+  "published_commit": "572e6384c1225218fa3ff6d74a5f6361ae1222fa",
   "reviewed_changes": {
     "AGENTS.md": "144ec00db8e283db228df9678d43de7a4412254fd208a4e69b1d984c1848f551",
     "estoque/compatibilidade_condicoes_clientes.py": "da6401760cf5c2289dc1123ab0483471aeb31cc24769c1d094ec524b09b3c7d4",
     "estoque/services/vencimento_conta.py": "ecf569e53f856126607bdafd0c6bb235bfe8530910d152eb3f51aca4dd1e6370",
-    "estoque/templates/estoque/relatorios/localidades.html": "f35678e1bebf7194dbbc851765884c693adf8db75899bd2be93376f22168f205",
+    "estoque/templates/estoque/relatorios/localidades.html": "e1eb235df266a9f16eb91f7f6f5d1cf1a878eacb633f540770fab99a631be305",
     "estoque/templates/estoque/relatorios/localidades_dividas.html": "f597458a69ca282d77ce301890f45bd475987403a0722c0e85ab94b873d3482c",
     "estoque/templates/estoque/relatorios/vencimento_conta.html": "57114716ec02a2845c77c696fd1b0aaaaad977d1dc1dfed59d0269a52673c256",
     "estoque/tests_compatibilidade_condicoes_clientes.py": "91b75e4fa68d2c4c63a9bccd82d4299d13ba9a964460853e022bbc83d247d451",
@@ -17,7 +17,17 @@
     "sistema/urls.py": "ff9aa7e8b3c2e8805fa1c293a8a48305b65d5d869a3ebfd000eba912af799a1d",
     "static/estoque/localidades-vencimento.js": "38375732c4b9e7d85d7994d9ed439c3eadfbb218eabf2e59e3d51d7d556ba22b",
     "static/estoque/relatorios-localidades.css": "3cc87e2e19cc9ffa3081ea107992ab1812352f19f82d623667816ce593b77ca5",
-    "static/estoque/relatorios-localidades.js": "b02fa8fa6ad7a6c5ff5ebd70b3635c47547640960848cee415401557bd724a41",
-    "tools/publicacao_integridade.py": "4a365eada5f4b8f45dcebefb99a9028d1eaf48d05590686d9c4442a5282beaa8"
+    "static/estoque/relatorios-localidades.js": "3ef800f3a4c4b2c8d80e768daeadd2a53d44bd89b3bdabb5e914c367a95ccc99",
+    "tools/publicacao_integridade.py": "6203baf9a30baea7473b37eb495930648c16bd94a2486304a362cf295329a4a0",
+    "estoque/templates/estoque/includes/cobranca_cliente.html": "36f3523a48fb797b5447ae0b33983ee4f98bea4d6043d81ad92f153873c54915",
+    "estoque/templates/estoque/preparar_whatsapp.html": "924b8f7365975c2d134199ea0bec5d47d752ee11c0e8377a2bd0cfd66e9b80bf",
+    "estoque/tests_localidades_copia_cobranca.py": "64c70862218ea07c09c4f17076a2a2536af9bf9c978a615cf603870459d4597d",
+    "static/estoque/cobranca-cliente.js": "498d248099d9744755b39b0944ba970d45806da3e3fe808e6e9670b45b3406ea",
+    "static/estoque/localidades-copia-cobranca.js": "0ba760849e63198394ffe8ec01cc69cb8f945038068c549b40357dfb380e7eb8",
+    "static/estoque/copia-imagem-whatsapp.js": "e0dfe02c2a04cf749be64fc35ebc9124190ecd6aef49d0dd754b7f3ae105e943",
+    "static/estoque/nota-copia-whatsapp.js": "196d2d3bc119f2e25e6321fa893c5720e7c388531ecf43960bffc27b3ca85d0e",
+    "estoque/tests_copia_vendas_nota.py": "3bdf03f4d5fdd273b6a3fcdd0ac840afda330e6c7922797acab9203ec18a9306",
+    "estoque/templates/estoque/venda_detalhe.html": "baf2324312eb4b872775b37fc154e726c26da29b3de4ea0c7bfaaf38cb0845f7",
+    "estoque/views.py": "a09ae36cd4fc625531e51e858b550d925db3f23dac0db09b53c09be151f9c08a"
   }
 }

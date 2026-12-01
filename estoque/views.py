@@ -26344,8 +26344,9 @@ def confirmar_checklist_whatsapp(request, pk):
 
 
 @require_POST
+@transaction.atomic
 def confirmar_whatsapp(request, pk):
-    venda = get_object_or_404(Venda, pk=pk)
+    venda = get_object_or_404(Venda.objects.select_for_update(), pk=pk)
     if venda.cancelada:
         return JsonResponse({"sucesso": False, "mensagem": "Venda cancelada. WhatsApp bloqueado."}, status=400)
     ultimo_whatsapp_aberto = venda.eventos.filter(
@@ -26365,6 +26366,18 @@ def confirmar_whatsapp(request, pk):
         numero_whatsapp, origem_numero = _dados_numero_whatsapp_evento(venda)
     if not origem_numero:
         origem_numero = EventoVenda.ORIGEM_NUMERO_DESCONHECIDO
+    # Repeated confirmation of the same preparation must not duplicate its audit.
+    ultima_confirmacao = venda.eventos.filter(canal="whatsapp", tipo_evento="whatsapp_confirmado").order_by("-criado_em", "-id").first()
+    if (venda.whatsapp_status == Venda.WHATSAPP_ENVIADO_CONFIRMADO
+            and ultima_confirmacao
+            and (not ultimo_whatsapp_aberto or
+                 (ultima_confirmacao.criado_em, ultima_confirmacao.id) >
+                 (ultimo_whatsapp_aberto.criado_em, ultimo_whatsapp_aberto.id))):
+        return JsonResponse({
+            "sucesso": True, "already_exists": True,
+            "whatsapp_status": venda.whatsapp_status,
+            "whatsapp_status_texto": venda.whatsapp_status_texto,
+        })
     venda.whatsapp_status = Venda.WHATSAPP_ENVIADO_CONFIRMADO
     venda.whatsapp_confirmado_em = timezone.now()
     venda.save(update_fields=[

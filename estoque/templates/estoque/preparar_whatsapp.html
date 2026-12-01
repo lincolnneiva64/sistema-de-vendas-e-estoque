@@ -1,4 +1,5 @@
 {% extends "estoque/base.html" %}
+{% load static %}
 
 {% block title %}Imagem para WhatsApp{% endblock %}
 
@@ -6,7 +7,7 @@
 <style>
   .whatsapp-preparo-page {
     min-height: calc(100vh - 90px);
-    padding: 16px 14px;
+    padding: 8px 14px;
     background: #eef3f8;
     color: #172033;
     font-family: "Segoe UI", Arial, sans-serif;
@@ -26,7 +27,7 @@
   }
 
   .whatsapp-preparo-header {
-    padding: 16px 20px;
+    padding: 10px 16px;
     background: #f8fafc;
     border-bottom: 1px solid #e2e8f0;
   }
@@ -46,19 +47,19 @@
   }
 
   .whatsapp-preparo-body {
-    padding: 16px 20px 18px;
+    padding: 10px 16px 12px;
   }
 
   .whatsapp-preparo-dados {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
   }
 
   .whatsapp-preparo-campo {
-    min-height: 56px;
-    padding: 8px 10px;
+    min-height: 42px;
+    padding: 5px 8px;
     border: 1px solid #e2e8f0;
     border-radius: 11px;
     background: #f8fafc;
@@ -188,6 +189,17 @@
     pointer-events: none;
   }
 
+  #destinatarioWhatsappNota.whatsapp-telefone-destaque {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+    background: #eff6ff;
+  }
+
+  #btnCopiarNotaWhatsapp { width:100%; min-height:44px; cursor:pointer; }
+  #btnCopiarNotaWhatsapp:disabled { opacity:.6; cursor:default; }
+  #btnCopiarNotaWhatsapp:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
+  #copiaNotaWhatsappStatus { margin:10px 0; line-height:1.5; }
+
   .whatsapp-preparo-btn.whatsapp-pendente {
     display: none;
   }
@@ -300,7 +312,7 @@
   .whatsapp-modal-erro {
     display: none;
     margin-top: 8px;
-    padding: 8px 10px;
+    padding: 5px 8px;
     border: 1px solid #fed7aa;
     border-radius: 9px;
     background: #fff7ed;
@@ -319,6 +331,9 @@
     gap: 8px;
     margin-top: 16px;
   }
+
+  .whatsapp-mensagem-cliente-titulo { font-size:.9rem; margin:6px 0; }
+  .whatsapp-mensagem-cliente-feedback { font-size:.8rem; margin:3px 0 8px; color:#64748b; }
 
   @media (max-width: 640px) {
     .whatsapp-preparo-dados {
@@ -364,7 +379,11 @@
             <span class="whatsapp-preparo-valor whatsapp-preparo-total">R$ {{ venda.total|floatformat:2 }}</span>
           </div>
           <div class="whatsapp-preparo-campo">
-            <span class="whatsapp-preparo-label">WhatsApp do cliente</span>
+            <label class="whatsapp-preparo-label" for="destinatarioWhatsappNota">WhatsApp do cliente</label>
+            {% if not whatsapp_url %}
+              <input type="tel" id="destinatarioWhatsappNota" placeholder="(91) 99999-9999" autocomplete="off" inputmode="tel" aria-describedby="destinatarioWhatsappAjuda" style="width:100%; border:1px solid #cbd5e1; border-radius:6px; padding:3px 6px; font:inherit;">
+              <small id="destinatarioWhatsappAjuda">Opcional, somente para este envio.</small>
+            {% else %}
             <span class="whatsapp-preparo-valor">
               {% if venda.cliente and venda.cliente.whatsapp %}
                 {{ venda.cliente.whatsapp }}
@@ -374,35 +393,34 @@
                 -
               {% endif %}
             </span>
+            {% endif %}
           </div>
         </div>
 
-        <div class="whatsapp-preparo-orientacao">
-          O WhatsApp Web abre a conversa, mas nao anexa a imagem automaticamente.<br>
-          O envio da imagem precisa ser feito manualmente.
-        </div>
 
-        
+
+
         <div class="whatsapp-mensagem-cliente">
           <h2 class="whatsapp-mensagem-cliente-titulo">{% if whatsapp_atualizacao %}Mensagem da atualização{% else %}Mensagem curta para o cliente{% endif %}</h2>
-          <textarea id="mensagemClienteWhatsapp" class="whatsapp-mensagem-cliente-texto" readonly style="width:100%; min-height:120px; padding:12px; border:1px solid #86efac; border-radius:12px; font-size:18px; line-height:1.35; font-weight:800; box-sizing:border-box;">{% if whatsapp_atualizacao %}{{ whatsapp_atualizacao.texto_resumo }}{% else %}Olá, segue sua nota de venda.
+          <textarea id="mensagemClienteWhatsapp" class="whatsapp-mensagem-cliente-texto" readonly style="width:100%; height:76px; min-height:76px; padding:8px; border:1px solid #86efac; border-radius:12px; font-size:15px; line-height:1.35; font-weight:800; box-sizing:border-box;">{% if whatsapp_atualizacao %}{{ whatsapp_atualizacao.texto_resumo }}{% else %}Olá, segue sua nota de venda.
 Total: R$ {{ venda.total|floatformat:2 }}
 Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</textarea>
-          <div id="mensagemClienteCopiada" class="whatsapp-mensagem-cliente-feedback">Segure no texto acima, selecione, copie e cole no WhatsApp depois de enviar a imagem.</div>
+          <div id="mensagemClienteCopiada" class="whatsapp-mensagem-cliente-feedback">Mensagem opcional: copie o texto depois de enviar a imagem.</div>
         </div>
 
-        <ol class="whatsapp-preparo-passos">
-          <li>Clique em "Abrir imagem da nota".</li>
-          <li>Na imagem aberta, clique com o botao direito e escolha "Copiar imagem".</li>
-          <li>Volte para esta tela e clique em "Abrir conversa no WhatsApp".</li>
-          <li>No WhatsApp, pressione Ctrl + V no campo de mensagem.</li>
-          <li>Envie a imagem.</li>
-          <li>Depois do envio, volte para a nota e marque como enviada, se desejar registrar.</li>
-        </ol>
+        <p class="whatsapp-preparo-observacao">Copie a imagem, cole no WhatsApp com Ctrl+V e envie.</p>
 
-        <div class="whatsapp-preparo-observacao">
-          Se copiar imagem nao funcionar, salve em Downloads e envie pelo + &gt; Fotos e videos.
-        </div>
+        <button type="button" id="btnCopiarNotaWhatsapp" class="whatsapp-preparo-btn imagem"
+                data-imagem-url="{% url 'estoque:venda_whatsapp_imagem' venda.id %}"
+                data-whatsapp-url="{{ whatsapp_url|default:'' }}">Copiar imagem e abrir WhatsApp</button>
+        <p id="copiaNotaWhatsappStatus" role="status" aria-live="polite" hidden></p>
+        <details class="whatsapp-preparo-observacao">
+          <summary>Alternativa manual</summary>
+          <p>Use "Abrir imagem da nota" e escolha "Copiar imagem" com o botão direito.
+             Depois, use "Abrir conversa no WhatsApp", cole com Ctrl+V e envie.
+             Também é possível salvar a imagem e anexá-la em Fotos e vídeos.</p>
+        </details>
+        <p class="whatsapp-preparo-observacao">Depois de enviar, volte para a nota e confirme o envio manualmente.</p>
 
         <div class="whatsapp-preparo-acoes whatsapp-preparo-acoes-principais">
           <a class="whatsapp-preparo-btn imagem" href="{% url 'estoque:venda_whatsapp_imagem' venda.id %}" target="_blank" rel="noopener">Abrir imagem da nota</a>
@@ -416,6 +434,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
 
         <div class="whatsapp-preparo-acoes">
           <a class="whatsapp-preparo-btn pdf" href="{% url 'estoque:venda_whatsapp_pdf' venda.id %}" target="_blank" rel="noopener">Abrir PDF da nota</a>
+          <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:vendas' %}">Voltar para Vendas</a>
           <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:consultar_vendas' %}">Voltar para consulta</a>
           <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:venda_detalhe' venda.id %}">Voltar para a nota</a>
         </div>
@@ -439,7 +458,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
       </p>
       <div class="whatsapp-modal-campo">
         <label for="numeroWhatsappManual">WhatsApp do cliente</label>
-        <input type="tel" id="numeroWhatsappManual" placeholder="(91) 99999-9999" autocomplete="tel">
+        <input type="tel" id="numeroWhatsappManual" placeholder="(91) 99999-9999" autocomplete="off" inputmode="tel">
       </div>
       <div id="whatsappManualErro" class="whatsapp-modal-erro" role="status" aria-live="polite"></div>
       <div class="whatsapp-modal-acoes">
@@ -449,6 +468,8 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
     </div>
   </div>
 </div>
+<script src="{% static 'estoque/copia-imagem-whatsapp.js' %}?v=3"></script>
+<script src="{% static 'estoque/nota-copia-whatsapp.js' %}?v=3"></script>
 <script>
   const numeroManual = document.getElementById("numeroWhatsappManual");
   const btnAbrirWhatsappManual = document.getElementById("btnAbrirWhatsappManual");
@@ -471,7 +492,13 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
     return "";
   }
 
+  const reenvioOpcionalWhatsapp = {% if venda.whatsapp_status == "enviado_confirmado" and not whatsapp_atualizacao %}true{% else %}false{% endif %};
+
   function salvarLembreteWhatsapp() {
+    if (reenvioOpcionalWhatsapp) {
+      limparLembreteWhatsapp();
+      return;
+    }
     try {
       localStorage.setItem(whatsappPendenteKey, whatsappPendenteValor);
       if (btnConfirmarWhatsapp) {
@@ -483,6 +510,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
   }
 
   function aplicarLembreteWhatsapp() {
+    if (reenvioOpcionalWhatsapp) return;
     if (btnConfirmarWhatsapp) {
       btnConfirmarWhatsapp.classList.add("visivel");
     }
@@ -518,16 +546,61 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
     });
   }
 
+  document.getElementById("btnCopiarNotaWhatsapp")?.addEventListener("whatsapp-aberto", () => {
+    salvarLembreteWhatsapp();
+    registrarWhatsappAberto(document.getElementById("btnCopiarNotaWhatsapp").dataset.numeroUsado || "");
+  });
+
   function montarUrlWhatsapp(numero) {
     let digitos = String(numero || "").replace(/\D/g, "");
-    if (!digitos.startsWith("55") && (digitos.length === 10 || digitos.length === 11)) {
-      digitos = "55" + digitos;
-    }
-    if (digitos.length < 12) {
-      return "";
-    }
+    if (digitos.length === 10 || digitos.length === 11) digitos = "55" + digitos;
+    if (!/^55[1-9][0-9][0-9]{8,9}$/.test(digitos)) return "";
     return "https://web.whatsapp.com/send?phone=" + digitos + "&text=" + encodeURIComponent("Segue nota em imagem.");
   }
+
+  const destinatarioNota = document.getElementById("destinatarioWhatsappNota");
+    function formatarTelefone(valor) {
+      const numero = String(valor || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "").slice(0, 11);
+
+      if (numero.length <= 2) {
+        return numero ? `(${numero}` : "";
+      }
+
+      if (numero.length <= 6) {
+        return `(${numero.slice(0, 2)}) ${numero.slice(2)}`;
+      }
+
+      if (numero.length <= 10) {
+        return `(${numero.slice(0, 2)}) ${numero.slice(2, 6)}-${numero.slice(6)}`;
+      }
+
+      return `(${numero.slice(0, 2)}) ${numero.slice(2, 7)}-${numero.slice(7)}`;
+    }
+
+
+  function atualizarDestinatarioNota(campo) {
+    campo.value = formatarTelefone(campo.value);
+    const url = montarUrlWhatsapp(campo.value);
+    [destinatarioNota, numeroManual].forEach((destino) => {
+      if (!destino) return;
+      destino.value = campo.value;
+      destino.setCustomValidity(campo.value && !url ? "Informe um WhatsApp valido com DDD." : "");
+    });
+    const botao = document.getElementById("btnCopiarNotaWhatsapp");
+    if (destinatarioNota) {
+      botao.dataset.numeroUsado = url ? campo.value.replace(/\D/g, "") : "";
+      botao.dispatchEvent(new CustomEvent("whatsapp-destino", {detail: {url}}));
+    }
+  }
+  [destinatarioNota, numeroManual].forEach((campo) => {
+    campo?.addEventListener("input", () => atualizarDestinatarioNota(campo));
+  });
+  window.addEventListener("pageshow", (evento) => {
+    if (evento.persisted && destinatarioNota) {
+      destinatarioNota.value = "";
+      atualizarDestinatarioNota(destinatarioNota);
+    }
+  });
 
   function mostrarErroWhatsappManual(texto) {
     if (!whatsappManualErro) return;
@@ -544,6 +617,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
   function abrirModalWhatsappManual() {
     if (!whatsappManualModal || !numeroManual) return;
     limparErroWhatsappManual();
+    if (destinatarioNota) numeroManual.value = destinatarioNota.value;
     whatsappManualModal.classList.add("visivel");
     whatsappManualModal.setAttribute("aria-hidden", "false");
     setTimeout(() => numeroManual.focus(), 0);
@@ -566,7 +640,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
       }
       salvarLembreteWhatsapp();
       fecharModalWhatsappManual();
-      // Futuro: perguntar se o usuario deseja salvar este telefone no cadastro do cliente.
+      // Numero avulso: nunca salvar no cadastro do cliente.
       window.open(url, "_blank", "noopener");
       registrarWhatsappAberto(numeroManual.value);
     });
@@ -605,7 +679,11 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
   const whatsappStatusInicial = "{{ venda.whatsapp_status }}";
 
   try {
-    if (whatsappStatusInicial === "enviado_confirmado") {
+    if (reenvioOpcionalWhatsapp) {
+      limparLembreteWhatsapp();
+    } else if (localStorage.getItem(whatsappPendenteKey) === whatsappPendenteValor) {
+      aplicarLembreteWhatsapp();
+    } else if (whatsappStatusInicial === "enviado_confirmado") {
       localStorage.removeItem(whatsappPendenteKey);
       removerLembreteWhatsapp();
     } else if (whatsappStatusInicial === "aberto" || localStorage.getItem(whatsappPendenteKey) === whatsappPendenteValor) {
