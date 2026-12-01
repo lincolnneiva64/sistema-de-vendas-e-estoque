@@ -13,7 +13,7 @@ urlpatterns = [
     path('', include('estoque.urls', namespace='estoque')),
 
     path('admin/', admin.site.urls),
-    path('estoque/', include('estoque.urls')),
+    path('estoque/', include('estoque.urls', namespace='estoque_legado')),
 ]
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.BASE_DIR / "static")

@@ -68,6 +68,76 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         self.assertEqual(self.resultado()['grupos'][0]['cadastros'], 2)
         self.assertEqual(list(Cliente.objects.values()), antes)
 
+    def test_hierarquia_alfabetica_e_totais_geograficos_sem_duplicidade(self):
+        clientes = [self.c]
+        for cidade, bairro in [('Santa Bárbara do Pará', 'Centro'), ('Belém', 'Centro'),
+                              ('Mosqueiro', 'Murubira'), ('Mosqueiro', 'Carananduba')]:
+            clientes.append(Cliente.objects.create(nome=f'{cidade} {bairro}', cidade=cidade, bairro=bairro))
+        for n, cliente in enumerate(clientes, 1):
+            self.nota(cliente, 10, n * 10); self.nota(cliente, 11, n * 15)
+            self.conta(cliente, dias=21 if n % 2 else -1, saldo=n * 3)
+        pendente = Cliente.objects.create(nome='Fora do mapa', cidade='Mosqueiro')
+        balcao = Cliente.objects.create(pk=1126, nome='Balcão', cidade='Mosqueiro', bairro='Centro')
+        for cliente in (pendente, balcao):
+            self.nota(cliente, 11, 999); self.conta(cliente, dias=21, saldo=99)
+        antes = list(Cliente.objects.values())
+        r = self.resultado()
+        self.assertEqual([c['nome'] for c in r['cidades']], ['Belém', 'Mosqueiro', 'Santa Bárbara do Pará'])
+        mosqueiro = r['cidades'][1]
+        self.assertEqual([g['bairro'] for g in mosqueiro['grupos']], ['Carananduba', 'Furo da Marinha', 'Murubira'])
+        bairros = [g for c in r['cidades'] for g in c['grupos']]
+        self.assertEqual(len(bairros), len({g['chave'] for g in bairros}))
+        self.assertEqual(sum(c['atual'] for c in r['cidades']), 225)
+        self.assertEqual(sum(c['anterior'] for c in r['cidades']), 150)
+        self.assertEqual(sum(c['financeiro']['saldo'] for c in r['cidades']), 45)
+        self.assertEqual(sum(c['financeiro']['vencido'] for c in r['cidades']), 27)
+        for cidade in r['cidades']:
+            self.assertEqual(cidade['diferenca'], cidade['atual'] - cidade['anterior'])
+            self.assertEqual(cidade['percentual'], 50)
+            self.assertEqual(cidade['financeiro']['saldo'], sum(g['financeiro']['saldo'] for g in cidade['grupos']))
+        self.assertEqual(list(Cliente.objects.values()), antes)
+
+    def test_lista_principal_inclui_compra_zero_divida_futura_e_sem_vencimento(self):
+        zero = Cliente.objects.create(nome='Comprou valor zero', cidade='Mosqueiro', bairro='Furo da Marinha')
+        futura = Cliente.objects.create(nome='Saldo a vencer', cidade='Mosqueiro', bairro='Furo da Marinha')
+        sem_data = Cliente.objects.create(nome='Saldo sem data', cidade='Mosqueiro', bairro='Furo da Marinha')
+        vencida = Cliente.objects.create(nome='Saldo vencido', cidade='Mosqueiro', bairro='Furo da Marinha')
+        self.nota(zero, 10, 0)
+        self.conta(futura, dias=-3, saldo=11)
+        self.conta(sem_data, data_vencimento=None, saldo=12)
+        self.conta(vencida, dias=21, saldo=13)
+        # A reliable record outside the compared periods does not imply inactivity.
+        Venda.objects.create(cliente=self.c, data_venda=date(2026, 8, 1), total=10, tipo_pagamento='Pix')
+        grupo = self.resultado()['grupos'][0]
+        self.assertEqual({c['id'] for c in grupo['clientes_principais']}, {zero.pk, futura.pk, sem_data.pk, vencida.pk})
+        self.assertEqual([c['id'] for c in grupo['clientes_sem_movimento']], [self.c.pk])
+        self.assertEqual(len(grupo['clientes']), 5)
+        html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': self.resultado()})
+        self.assertIn('Clientes sem compras nos períodos e sem dívidas (1)', html)
+        self.assertIn('Isso não indica inatividade definitiva.', html)
+        self.assertEqual(html.count(f'id="localidades-cliente-{self.c.pk}"'), 1)
+        self.assertIn('<option value="todos">Todos</option><option value="alertas">Com alertas</option>', html)
+
+    def test_cidade_sem_base_percentual_e_periodo_nao_comparavel(self):
+        self.nota(self.c, 11, 99)
+        r = self.resultado()
+        self.assertIsNone(r['cidades'][0]['percentual'])
+        d = {**r['desempenho'], 'comparavel': False}
+        resultado = analisar_localidades(d, hoje=HOJE)
+        self.assertIsNone(resultado['cidades'][0]['diferenca'])
+        self.assertIsNone(resultado['cidades'][0]['percentual'])
+        self.assertEqual(resultado['grupos'][0]['clientes_sem_movimento'], [])
+
+    def test_html_cidades_abertas_bairros_e_clientes_sem_movimento_recolhidos(self):
+        self.nota(self.c, 10, 10); self.nota(self.c, 11, 20)
+        Cliente.objects.create(nome='Sem compras', cidade='Mosqueiro', bairro='Furo da Marinha')
+        html = render_to_string('estoque/relatorios/localidades_conteudo.html', {'localidades': self.resultado()})
+        self.assertIn('data-localidades-cidade open', html)
+        self.assertIn('class="localidades-detalhe" hidden', html)
+        self.assertIn('class="localidades-sem-movimento" data-clientes-sem-movimento>', html)
+        for texto in ('Faturamento anterior', 'Faturamento atual', 'Saldo em aberto', 'Valor vencido'):
+            self.assertIn(texto, html)
+
     def test_localidade_incompleta_nao_e_inventada(self):
         a = Cliente.objects.create(nome='Sem cidade', bairro='Centro')
         b = Cliente.objects.create(nome='Sem bairro', cidade='Mosqueiro')
@@ -292,6 +362,8 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         for texto in ['12,34', 'Situação financeira em 29/11/2026', 'Sem base percentual', 'aria-expanded="false"',
                       'Comprou apenas no período atual', 'localidades-positivo', 'Conferência dos saldos']:
             self.assertIn(texto, html)
+        self.assertIn('Total dos clientes individuais, incluindo localização não identificada', html)
+        self.assertIn('data-label="Compradores: antes → agora">1 → 2</td>', html)
         self.assertIn('Clientes com localidade cadastrada', html)
         self.assertIn('Clientes com localidade pendente', html)
         self.assertIn('Campos ausentes:', html)
@@ -322,8 +394,8 @@ class LocalidadesComerciaisTests(PostgreSQLIsoladoTests, TestCase):
         self.assertEqual(self.client.get(url, {**parametros, 'cliente_id': 1126}).status_code, 400)
         with patch('estoque.views_relatorios.timezone.localdate', return_value=HOJE):
             resposta = self.client.get(url, parametros)
-        for texto in (f'Conta #{parcial.pk} · Venda #{venda.pk}', f'Conta #{sem_vencimento.pk}',
-                      '02/10/2026', '22 dias', 'Não informado', 'R$ 6,00', 'R$ 17,00'):
+        for texto in (f'Conta #{parcial.pk}', f'Venda #{venda.pk}</a>', f'Conta #{sem_vencimento.pk}',
+                      '02/10/2026', '22 dias de atraso', 'Vencimento não informado', 'R$ 6,00', 'R$ 17,00'):
             self.assertContains(resposta, texto)
         self.assertNotContains(resposta, f'Conta #{paga.pk}')
         self.assertNotContains(resposta, f'Conta #{outro_saldo.pk}')
@@ -485,6 +557,67 @@ class IntervaloLocalidadesTests(SimpleTestCase):
 
 
 class LocalidadesJavaScriptTests(SimpleTestCase):
+    def avaliar_hierarquia(self, scenario, *, retorno=False):
+        from offline.tests_suspension_js import SuspensionJavaScriptTests
+        script = (Path(__file__).resolve().parents[1]/'static/estoque/relatorios-localidades.js').read_text(encoding='utf-8')
+        # The browser harness runs on about:blank; supply only its report URL.
+        script = script.replace('window.location.href', "'http://127.0.0.1:8000/relatorios/vendas/?modo=mensal&comparacao=anterior'")
+        setup = r'''
+document.body.innerHTML=`<details id="desempenho-localidades" data-localidades-url="http://127.0.0.1:8000/relatorios/vendas/?periodo=personalizado&data_inicial=2026-11-01&data_final=2026-11-28&secao=localidades"><summary>Localidades</summary><div data-localidades-corpo><p data-localidades-status></p><button data-localidades-repetir hidden>Retry</button></div></details>`;
+const content=`<div data-localidades-conteudo>
+<button data-localidade-destaque aria-controls="bairro-1" aria-pressed="false">Alta</button>
+<details id="cidade-1" data-localidades-cidade open><summary>Mosqueiro</summary><table><tbody>
+<tr id="bairro-1" data-localidade-resumo tabindex="-1"><th><button data-localidade-abrir aria-controls="clientes-1" aria-expanded="false"><span data-localidade-seta>▸</span>Centro</button></th></tr>
+<tr id="clientes-1" class="localidades-detalhe" hidden><td><div data-localidade-clientes>
+<select data-clientes-filtro><option value="todos">Todos</option><option value="alertas">Alertas</option><option value="vencidos">Vencidos</option></select>
+<select data-clientes-ordem><option value="atencao">Atenção</option><option value="nome">Nome</option></select>
+<p data-clientes-contagem></p><p data-clientes-vazio hidden>Vazio</p><table><tbody>
+<tr id="localidades-cliente-1" data-cliente-localidade="1" data-nome="Ana" data-alerta="0" data-comercial="sem_compras" data-vencido="0" data-atraso="0"><th><button data-localidades-cliente-abrir aria-controls="dividas-1">Ana</button><details id="dividas-1" data-localidades-dividas-url="http://127.0.0.1:8000/dividas"><summary>Dívidas</summary><div data-localidades-dividas-corpo><p role="status"></p><button data-localidades-dividas-repetir hidden>Retry</button></div><a href="http://127.0.0.1:8000/receber-cliente/1/" data-localidades-receber>Receber</a></details></th></tr>
+</tbody></table>
+<details data-clientes-sem-movimento><summary>Sem compras e dívidas</summary><table><tbody><tr id="localidades-cliente-2" data-cliente-localidade="2" data-cliente-sem-movimento tabindex="-1"><th>Bia</th></tr></tbody></table></details>
+</div></td></tr></tbody></table></details></div>`;
+let requests=0, debts=0;
+window.fetch=async url=>{const debt=String(url).endsWith('/dividas');if(debt)debts++;else requests++;return {ok:true,redirected:false,text:async()=>debt?'<div data-localidades-dividas-conteudo>Saldo a vencer</div>':content}};
+'''
+        if retorno:
+            setup += "window.location.hash='#desempenho-localidades?cliente=2&filtro=vencidos&ordem=nome&dividas=1&cidade=cidade-1&bairro=bairro-1';"
+        else:
+            setup += "window.location.hash='';"
+        return SuspensionJavaScriptTests().evaluate(setup + script + scenario)
+
+    def test_destaque_expande_cidade_bairro_desmarca_e_preserva_recebimento(self):
+        self.assertTrue(self.avaliar_hierarquia(r'''
+document.getElementById('desempenho-localidades').open=true;
+await new Promise(resolve=>setTimeout(resolve,40));
+const city=document.getElementById('cidade-1'),card=document.querySelector('[data-localidade-destaque]');
+city.open=false;card.click();
+if(!city.open||document.getElementById('clientes-1').hidden||card.getAttribute('aria-pressed')!=='true')throw Error('Highlight did not open city and neighbourhood');
+card.click();if(document.querySelector('.localidades-selecionada')||card.getAttribute('aria-pressed')!=='false')throw Error('Second click must deselect');
+const block=document.querySelector('[data-localidade-clientes]');
+if(document.getElementById('localidades-cliente-1').hidden)throw Error('Non-overdue debtor hidden');
+block.querySelector('[data-clientes-ordem]').value='nome';
+document.querySelector('[data-localidades-cliente-abrir]').click();
+await new Promise(resolve=>setTimeout(resolve,40));
+const link=document.querySelector('[data-localidades-receber]');
+link.addEventListener('click',event=>event.preventDefault());link.click();
+const next=new URL(new URL(link.href).searchParams.get('next'),'http://127.0.0.1:8000');
+const state=new URLSearchParams(next.hash.split('?')[1]);
+if(next.searchParams.get('data_final')!=='2026-11-28'||next.searchParams.get('comparacao')!=='anterior'||state.get('cidade')!=='cidade-1'||state.get('bairro')!=='bairro-1'||state.get('cliente')!=='1'||state.get('ordem')!=='nome'||state.get('dividas')!=='1')throw Error('Lost receiving context');
+if(requests!==1||debts!==1)throw Error('Unexpected queries');
+return true;
+'''))
+
+    def test_retorno_apos_quitacao_encontra_cliente_na_secao_recolhida(self):
+        self.assertTrue(self.avaliar_hierarquia(r'''
+await new Promise(resolve=>setTimeout(resolve,60));
+const archive=document.querySelector('[data-clientes-sem-movimento]');
+if(!document.getElementById('desempenho-localidades').open||!document.getElementById('cidade-1').open||document.getElementById('clientes-1').hidden||!archive.open)throw Error('Return hierarchy not restored');
+if(document.activeElement.id!=='localidades-cliente-2')throw Error('Lost customer after payment');
+if(document.querySelector('[data-clientes-filtro]').value!=='vencidos'||document.querySelector('[data-clientes-ordem]').value!=='nome')throw Error('Filters not restored');
+if(requests!==1||debts!==0)throw Error('Unexpected queries on return');
+return true;
+''', retorno=True))
+
     def test_filtros_ordenacoes_e_estados_vazios_sem_consultas_adicionais(self):
         # Execute the real script against DOM nodes in memory: no extra server.
         from offline.tests_suspension_js import SuspensionJavaScriptTests

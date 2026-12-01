@@ -1,0 +1,27 @@
+{% extends 'estoque/relatorios/base.html' %}
+{% load relatorios l10n %}
+{% block title %}Corrigir vencimento{% endblock %}
+{% block relatorio %}
+<section class="relatorio-vencimento" style="max-width:540px;margin:18px auto;padding:16px;border:1px solid #94a3b8;border-radius:7px;background:#fff">
+  <h1 style="font-size:22px">Corrigir vencimento</h1>
+  <p><strong>Conta #{{ conta.pk|unlocalize }}{% if conta.venda_id %} · Venda #{{ conta.venda_id|unlocalize }}{% endif %}</strong></p>
+  <p>Data da compra: <strong>{{ data_compra|date:'d/m/Y'|default:'Não informada' }}</strong></p>
+  <p>{{ conta.cliente.nome }} · ID {{ conta.cliente_id|unlocalize }}</p>
+  <p>Saldo em aberto: <strong>{{ conta.valor_em_aberto|moeda_br }}</strong></p>
+  <p>Vencimento atual: <strong>{{ conta.data_vencimento|date:'d/m/Y'|default:'Não informado' }}</strong></p>
+  <p>Somente o vencimento desta conta será alterado. Valores, pagamentos e outras contas serão mantidos.</p>
+  <form method="post" action="{{ request.get_full_path }}">
+    {% csrf_token %}{{ form.confirmacao }}
+    {% if form.non_field_errors %}<div role="alert" style="margin:12px 0;color:#993044">{{ form.non_field_errors }}</div>{% endif %}
+    {% if form.confirmacao.errors %}<p role="alert">Reabra a conta pelo relatório para confirmar a correção.</p>{% endif %}
+    <p><label for="{{ form.data_vencimento.id_for_label }}">{{ form.data_vencimento.label }}</label><br>
+      {{ form.data_vencimento }}{% if form.data_vencimento.errors %}<span role="alert">{{ form.data_vencimento.errors }}</span>{% endif %}</p>
+    {% if explicacao_sugestao %}<p id="vencimento-sugestao">{{ explicacao_sugestao }} A data pode ser editada e só será gravada ao salvar.</p>{% endif %}
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:18px">
+      <a href="{{ retorno_url }}" data-vencimento-cancelar style="min-height:44px;display:inline-flex;align-items:center;padding:6px 12px">Cancelar e voltar</a>
+      <button type="submit" style="min-height:44px;padding:8px 14px">Salvar vencimento</button>
+    </div>
+  </form>
+</section>
+<style>.relatorio-vencimento input[type=date]{box-sizing:border-box;min-height:44px;max-width:100%;padding:8px;font-size:16px;border:1px solid #94a3b8;border-radius:5px}.relatorio-vencimento p{line-height:1.5;overflow-wrap:anywhere}.relatorio-vencimento button{border:1px solid #1e40af;border-radius:5px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:650}.relatorio-vencimento a{color:#174c83}.relatorio-vencimento :focus-visible{outline:2px solid #2563eb;outline-offset:2px}</style>
+{% endblock %}

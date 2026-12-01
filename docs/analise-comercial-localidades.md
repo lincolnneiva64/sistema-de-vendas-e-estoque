@@ -1,4 +1,303 @@
-# Desempenho por bairro/localidade — entrega local de 29/11/2026
+# Desempenho por bairro/localidade
+
+## Sugestão de vencimento e retorno rápido — 30/11/2026
+
+A correção mostra a data original da compra (`Venda.data_venda`) junto à
+identificação da conta/venda. Um vencimento já cadastrado é mantido. Quando
+está ausente, a sugestão visual considera, nesta ordem: vencimento já informado
+na venda; acerto mensal cadastrado (dia do mês seguinte, limitado ao último dia
+do mês, conforme a regra da tela de Vendas); prazo próprio do cliente; sete
+dias corridos após a compra. Sem venda/data de compra confiável, não se deduz
+a compra pela emissão da conta. Nenhuma sugestão é gravada por GET. A data
+permanece editável e depende de “Salvar vencimento”.
+
+O diagnóstico medido mostrou que a demora vinha do retorno à página completa:
+download do relatório, consulta de localidades e consulta das dívidas em
+sequência. A correção agora abre o mesmo formulário protegido em um diálogo
+sobre o relatório existente. Cancelar, Escape e Voltar do navegador fecham o
+diálogo, preservando o DOM e a rolagem, sem consultas financeiras. Salvar usa
+o mesmo serviço e a mesma transação; não há redirecionamento HTTP nesse fluxo.
+Após confirmação, somente localidades e dívidas são consultadas, em paralelo,
+para atualizar também os totais vencidos, os alertas e os filtros de atraso.
+O formulário em página continua disponível como alternativa sem diálogo.
+
+Falhas de validação/concorrência permanecem no formulário. Se a gravação foi
+confirmada e a atualização da tela falhar, a mensagem informa “Vencimento
+salvo” e permite repetir apenas a consulta. O teste de falha comprovou um
+único POST e um único evento de auditoria. A lógica financeira de correção
+permaneceu igual; não se removeram permissões ou verificações.
+
+Medições antes/depois, Chrome e mesmo cenário/banco PostgreSQL descartável,
+três amostras por ação; medianas em ms:
+
+| Etapa | Antes | Depois |
+|---|---:|---:|
+| Processamento do POST no servidor (sem transporte HTTP) | 11,37 | 10,43 |
+| Retorno completo após cancelar | 567,52 | 33,32 |
+| Retorno completo após salvar | 598,63 | 212,46 |
+| Redirecionamento no retorno após salvar | 76,30 | 0 |
+| Download do HTML do relatório após salvar | 99,20 | 0 |
+| Restauração após o HTML/POST, incluindo consultas parciais | 301,00 | 137,66 |
+
+São medições independentes; as medianas das etapas não devem ser somadas.
+Os tempos completos incluem interação e observação pelo CDP. No cenário
+habitual, apenas consulta/cancelamento da conta #1359, com banco forçado a
+somente leitura, em 1366/390/320 px: mediana de **11.610,79 ms para 39,87 ms**.
+O novo cancelamento não fez nenhuma requisição ao relatório. Não se mede
+salvamento real com escrita no Neon. As amostras brutas, backups verificados,
+capturas e logs estão em `artifacts/vencimento-refino-20261130/`.
+
+Foram testados virada de mês/ano, fevereiro bissexto, prazo próprio, prioridade
+do acerto mensal, datas confirmadas, edição manual, GET sem gravação, segurança
+financeira, concorrência e retorno. Os 23 testes do conjunto direcionado
+passaram; os dois testes afetados pela paralelização final também passaram.
+O banco habitual já continha vencimento **03/10/2026** na conta #1359 ao iniciar
+esta etapa. Ele foi preservado integralmente, assim como a auditoria da venda.
+
+## Correção restrita de vencimento — 30/11/2026
+
+O diagnóstico anterior foi recuperado: o editor do cabeçalho da venda chama
+`_sincronizar_conta_receber` e pode modificar valores e situação. Ele permanece
+inalterado. A ação discreta “Corrigir vencimento”, no detalhamento da conta,
+abre um formulário com um único campo editável, com a sugestão visual descrita acima.
+
+A gravação usa transação e bloqueio da conta selecionada, permissão de
+administrador igual à do relatório, CSRF e confirmação assinada por conta,
+cliente e usuário, válida por uma hora. Uma conta alterada após a consulta
+precisa ser consultada novamente. Reenvios idênticos não duplicam a auditoria.
+Somente `data_vencimento` é atualizada; valores, saldo, recebimentos, status,
+demais contas e até o timestamp financeiro são preservados. Não se sincroniza
+o cabeçalho da venda nem se recalcula vencimento mensal automaticamente.
+
+A auditoria reutiliza `EventoVenda` com data anterior/nova, conta, cliente e
+usuário; contas sem venda usam `LogEntry` já existente. Falha na auditoria
+desfaz a alteração. Nenhum modelo ou migration foi criado. Salvar ou cancelar
+reutiliza o retorno do relatório, incluindo filtros, cidade, bairro, cliente,
+dívidas abertas e rolagem. A consulta após salvar carrega data e atraso atuais.
+
+Testes exclusivamente em PostgreSQL descartável: proteção de todos os demais
+campos, contas e recebimentos; permissões, CSRF, identidade, data inválida,
+expiração, alteração concorrente, reenvio e rollback. Chrome validou salvar e
+cancelar com retorno em 1366, 390 e 320 px. Evidências e backup verificado:
+`artifacts/vencimento-conta-20261130/`. As cópias de cobrança e seus botões
+manuais permanecem inalterados.
+
+No sistema habitual, a conta real #1359 / venda #543 / cliente #1146 foi
+consultada com PostgreSQL forçado a somente leitura e submissões bloqueadas
+no navegador. GET e cancelar foram validados nas três larguras, inclusive
+restauração da rolagem. O snapshot integral da conta e a quantidade de eventos
+da venda coincidiram antes/depois; a conta continua sem vencimento. A estrutura
+de auditoria já está disponível no banco habitual. `manage.py check` concluiu
+sem erros, com o aviso preexistente de namespace `estoque` duplicado.
+
+## Cópia do PNG de cobrança — validação retomada em 30/11/2026
+
+A implementação salva antes do reinício foi inspecionada e preservada, sem
+refazer funcionalidades. O módulo `localidades-copia-cobranca.js` e sua integração
+ficam restritos ao relatório; Vendas e o gerador de imagem não foram modificados.
+Os arquivos anteriores e seus hashes estão em `artifacts/localidades-copia-20261130/`.
+
+Com número válido, Copiar imagem e abrir WhatsApp solicita a escrita de um único
+ClipboardItem image/png no próprio clique. O PNG é obtido do gerador existente,
+sem cache financeiro, validando tipo, assinatura e final do arquivo. A promessa
+do PNG é entregue à Clipboard API antes de aguardar a rede. Somente após a escrita
+confirmada tenta-se abrir a URL de conversa já existente, incluindo sua mensagem
+pronta. A janela informa: Imagem copiada. Cole no WhatsApp com Ctrl+V e envie.
+Nenhum envio é automático. O diálogo continua disponível para orientação.
+
+Sem telefone, a ação se chama Copiar imagem e não abre conversa. O aviso,
+Cadastrar WhatsApp e seu retorno com contexto continuam funcionando; após voltar,
+a imagem não é copiada e o WhatsApp não é aberto sem novo clique. Os botões manuais
+Abrir WhatsApp e Abrir imagem da cobrança conservam seus manipuladores originais.
+
+Se a cópia falhar ou for bloqueada, não há mensagem de sucesso nem abertura de
+conversa. A orientação manual aparece junto aos botões. Se a cópia funcionar, mas
+o navegador bloquear a nova janela, a orientação informa que o PNG já foi copiado
+e pede usar Abrir WhatsApp. Contexto inseguro ou navegador sem suporte mostra o
+procedimento manual. Fechar o diálogo ou trocar de cliente cancela a preparação
+pendente e impede abertura posterior da conversa antiga.
+
+Referências técnicas primárias: [Async Clipboard no Chrome](https://web.dev/articles/async-clipboard)
+e [especificação Clipboard API](https://www.w3.org/TR/clipboard-apis/).
+
+Validação concluída na retomada:
+
+- Sete testes no PostgreSQL descartável passaram: cópia, recusa de permissão,
+  conteúdo inválido/truncado, cliente sem número, fechamento, popup bloqueado,
+  ausência do recurso em Vendas e cadastro/salvamento/retorno no navegador.
+- Chrome real 158.0.8127.88, no sistema habitual 127.0.0.1:8000 protegido por
+  READ ONLY: clique nativo solicitou a cópia com ativação de usuário. A leitura
+  posterior encontrou image/png. O PNG gerado e o copiado tinham 1080 × 1034 px
+  e hashes SHA-256 idênticos dos pixels RGBA, incluindo valores e vencimentos.
+- Ctrl+V nativo colou o PNG em um alvo temporário do roteiro, sem enviar ou
+  inserir mensagem; os pixels colados também coincidiram com o gerador. Esse
+  alvo não integra o produto nem substitui o teste dentro do WhatsApp Web.
+- Cliente real sem telefone copiou o PNG sem abrir conversa; o cadastro correto
+  e o retorno à cobrança foram conferidos sem salvar. As larguras 1366, 390 e
+  320 px foram conferidas; mobile foi emulado no Chrome desktop, não em aparelho físico.
+- A permissão de clipboard-write foi negada no perfil temporário de teste:
+  houve falha visível, nenhuma conversa aberta e os dois botões manuais funcionaram.
+  Telefones e contas permaneceram iguais à leitura anterior. A tela de Vendas
+  não carregou o módulo nem apresentou o novo botão.
+
+**Limitação restante:** a colagem dentro do WhatsApp Web depende de conferência
+em uma sessão autenticada do usuário. Não havia sessão conectada acessível ao
+navegador de teste; as aberturas externas foram interceptadas, sem ler mensagens
+ou enviar cobrança. A cópia real do sistema e a colagem nativa foram confirmadas.
+
+Evidências: `validacao-clipboard-chrome.json` e capturas no diretório desta etapa.
+Sem migrations, alterações de dados reais, commit, push ou deploy.
+
+## Cobrança sem WhatsApp — refinamento local de 30/11/2026
+
+A janela compartilhada informa Cliente sem WhatsApp cadastrado quando não há
+número com o formato esperado, explica por que Abrir WhatsApp está indisponível
+e conserva a imagem da cobrança. Com número válido, a explicação e a ação de
+cadastro não aparecem; o envio continua dependendo do clique do funcionário.
+
+Cadastrar WhatsApp abre o cadastro habitual pelo ID do cliente. Nessa entrada,
+apenas o WhatsApp fica editável, com foco inicial. O mesmo ClienteForm e o mesmo
+salvamento do cadastro são reutilizados. A gravação é limitada a whatsapp,
+whatsapp_normalizado e atualizado_em: nome, endereço, crédito, acerto mensal,
+contas e demais campos não são gravados. O ID do POST deve coincidir com o
+selecionado na URL e nenhuma criação ou alteração de status é permitida nessa
+entrada. As validações e a proteção CSRF existentes permanecem. O cadastro aberto
+pelos acessos comuns continua com seu comportamento anterior.
+
+Salvar ou Voltar retornam ao relatório com período, parâmetros, cidade, bairro,
+cliente, painel e rolagens preservados. A marca de retorno reabre a prévia com
+nova consulta dos dados atuais; não abre WhatsApp nem envia mensagem. Se o cliente
+deixar de ter um painel de dívidas disponível, não se força uma cobrança.
+O retorno passa pela validação existente de URL local, sem redirecionamento externo.
+
+Validação: 23 testes pertinentes passaram no PostgreSQL descartável e um teste
+de navegador percorreu cadastro, Voltar e salvamento em 1366, 390 e 320 px.
+O salvamento foi executado somente no cluster isolado e confirmou a preservação
+dos demais campos e contas. Na porta 8000, com PostgreSQL READ ONLY, cliente real
+sem telefone e cliente com número foram conferidos; cadastro e Voltar foram
+percorridos sem salvar, mantendo telefones e contas reais inalterados. A imagem
+foi gerada normalmente e nenhum WhatsApp foi aberto pela validação.
+
+Cópias anteriores com hashes e evidências ficam em
+`artifacts/localidades-whatsapp-20261130/`. A hierarquia e todos os refinamentos
+anteriores foram preservados. Sem migrations, commit, push ou deploy.
+
+## Separação dos clientes e cobrança — refinamento local de 30/11/2026
+
+O trabalho local da hierarquia foi preservado e copiado, antes desta etapa,
+para `artifacts/localidades-cobranca-20261130/antes/`, com hashes conferidos.
+As linhas principais receberam divisórias mais visíveis, faixas alternadas
+discretas e espaçamento vertical moderado. O detalhamento continua dentro do
+cliente; a lista de contas tem altura máxima de 320 px e rolagem acessível por
+teclado para não alongar excessivamente clientes com muitas dívidas.
+
+Cada conta apresenta seu ID e a venda de origem, quando existe, com link para a
+nota habitual. Vencidas mostram os dias individuais de atraso; contas com data
+de hoje ou futura mostram Em dia junto ao vencimento. Sem data, o texto é
+Vencimento não informado, sem classificá-la como em dia ou vencida. Os mesmos
+valores originais, abatimentos e saldos continuam sendo usados, sem recalcular
+datas ou interpretar acerto mensal como vencimento novo.
+
+Enviar cobrança, próximo de Abrir recebimento, consulta o resumo atual existente
+de Vendas e abre a mesma prévia. O HTML, o CSS e o JavaScript da prévia foram
+extraídos para um componente compartilhado; não foi criada uma cobrança paralela.
+A abrangência de Vendas é mantida, inclusive locações abertas quando houver.
+O gerador de imagem e a abertura manual do WhatsApp continuam sendo os existentes.
+Vendas também consulta novamente os dados ao abrir a prévia. A representação de
+vencimento ausente foi corrigida na prévia e na imagem. Nada é enviado ou
+registrado automaticamente ao abrir a cobrança.
+
+O retorno da consulta da origem e do recebimento inclui a rolagem da página e
+da lista interna de dívidas, além de período, demais filtros, cidade, bairro,
+cliente e painel aberto. A nota habitual mantém sua auditoria de visualização;
+o texto do seu retorno identifica o relatório quando esse for o destino.
+
+**Correção do vencimento não implementada nesta etapa:** o diagnóstico confirmou
+que editar o cabeçalho da venda chama `_sincronizar_conta_receber`, que também
+pode atualizar valores, saldo, status e observação e não identifica uma conta
+escolhida por ID. Contas a Receber não tem editor isolado de vencimento, nem há
+um editor de ContaReceber no admin. Não foi encontrado fluxo existente adequado
+às garantias solicitadas. Nenhum botão foi ligado ao editor amplo da venda e
+nenhuma gravação nova foi criada. O diagnóstico completo está em
+`artifacts/localidades-cobranca-20261130/diagnostico-vencimento.txt` para decisão
+posterior. A conta real #1359, venda #543, cliente #1146, permanece com saldo
+R$ 51,00 e vencimento ausente.
+
+Testes e evidências ficam em `artifacts/localidades-cobranca-20261130/`.
+As suítes pertinentes passaram no PostgreSQL descartável, sem migrations,
+incluindo conta parcial, múltiplos atrasos, vencimento futuro/ausente, cliente
+sem dívida, imagem PNG, permissões, auditoria da nota, retorno e JavaScript
+compartilhado. Na porta 8000 foram conferidos clientes reais, incluindo #1146
+(sem data), #94 (39 contas), #478 (saldo parcial), #80 (conta em dia) e #553
+(sem dívida), em 1366, 390 e 320 px. O resumo de Vendas também abriu a mesma
+prévia e só tentou abrir WhatsApp depois de clique explícito, interceptado no teste.
+Na inspeção, o servidor e o PostgreSQL foram protegidos por READ ONLY e os
+formulários bloqueados. A nota real não foi aberta, pois sua auditoria gravaria
+nota_visualizada; essa rota, sua auditoria e seu retorno foram testados no banco
+descartável. O retorno exato gerado pelo link foi conferido na porta 8000 com os
+dados reais. As janelas de WhatsApp foram interceptadas na validação; não houve
+envio. Os saldos, vencimentos e demais campos das contas foram conferidos antes
+e depois da inspeção. Sem migrations, commit, push ou deploy.
+
+## Hierarquia por cidade — refinamento local de 30/11/2026
+
+Sobre o commit publicado `cc0d4cc27772ea4684a40d662b2cf5b6506b8081`, a seção
+passa a apresentar cidade → bairro → clientes, com cidades abertas e bairros
+recolhidos. As duas ordens são alfabéticas, usando a normalização em memória já
+existente. Mosqueiro permanece independente. Nenhum cadastro é reclassificado.
+
+Cada cidade mostra faturamento anterior/atual, diferença e percentual válido,
+saldo aberto e vencido. São somados os mesmos bairros previamente conciliados,
+sem consultas adicionais. Localização incompleta fica em seção separada; Balcão,
+outros coletivos e vendas sem cliente continuam fora dos totais geográficos.
+Os totais individuais e a conciliação geral anteriores permanecem disponíveis.
+
+Na lista principal ficam compradores de qualquer período (inclusive notas de
+valor zero) e clientes com saldo atual positivo, vencido, a vencer ou sem data.
+O filtro inicial agora é **Todos**, mantendo os filtros anteriores e a ordem
+**Atenção primeiro**. Isso evita ocultar saldos ainda não vencidos. Os clientes
+sem compras nos dois períodos e sem dívidas ficam em uma seção nativa recolhida,
+com contagem e aviso de que a ausência não significa inatividade definitiva.
+Quando os períodos não são comparáveis, não se presume ausência no período
+anterior: todos os clientes permanecem na lista principal.
+
+Não se apresenta uma data de última compra: a consulta existente cobre apenas
+os períodos selecionados e não fornece uma data histórica confiável. Não houve
+consulta adicional por cliente nem varredura do histórico para este refinamento.
+
+Os cartões de crescimento/redução agora abrem a cidade e o bairro de destino.
+Seleção, destaque e segundo clique para desmarcar foram preservados. O retorno
+do recebimento mantém período, demais parâmetros, filtro, ordem, cidade, bairro,
+cliente e painel de dívidas. Se a quitação levar o cliente à seção sem compras e
+sem dívidas, essa seção é aberta e o cliente recebe foco, sem reaplicar pagamentos.
+
+Reutilização: a tabela anterior de bairros/clientes foi extraída para
+`localidades_bairros.html`; `localidades_cidade.html` contém apenas o cabeçalho e
+o agrupamento. Estilos e JavaScript continuam restritos à seção. Sem alterações
+em vendas, CMV, recebimentos, saldos, vencimentos, models, forms ou migrations.
+
+Verificações: 46 testes pertinentes no PostgreSQL descartável protegido e mais
+dois cenários JavaScript no Edge passaram, sem migrations. A conciliação dos
+registros reais foi comparada à implementação anterior no mesmo snapshot
+REPEATABLE READ / READ ONLY: todos os totais comerciais, financeiros, compradores
+e classificações por bairro coincidem; os totais das cidades conciliam sem
+duplicidade. A agregação manteve três consultas antes e depois. A amostra de tempo
+registrada inclui aquecimento/latência e não demonstra ganho de desempenho.
+
+Evidências e cópias anteriores ficam em `artifacts/localidades-hierarquia-20261130/`,
+somente locais. Esta entrega não autoriza commit, push, deploy ou alteração de dados.
+
+Conferência visual autenticada no sistema habitual em 1366, 390 e 320 px: cidades
+abertas, bairros recolhidos, separadores, valores e controles de toque, seleção e
+desmarcação, filtros e ordens existentes, seção sem compras e ausência de rolagem
+horizontal. A legenda móvel recebeu largura total. O percurso real de abrir
+dívidas → Receber → Voltar restaurou cidade, bairro, cliente, painel, filtro Todos,
+ordem Nome e as datas consultadas. A sessão já existia; nenhum formulário foi
+enviado. O servidor e as leituras usaram PostgreSQL READ ONLY durante a inspeção.
+No recorte de 01–28/11 contra o anterior, 107 clientes ficam na lista principal e
+49 nas seções recolhidas, distribuídos em 14 bairros de três cidades.
+
+## Histórico da entrega de 29/11/2026
 
 ## Refinamento final de legibilidade e layout — 29/11/2026
 

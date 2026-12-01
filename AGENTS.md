@@ -23,3 +23,22 @@ Aplicam-se a todo o repositório. Antes de alterar uma área, consulte sua docum
 **10. Priorizar urgências e eliminar pendências na estabilidade.** Problemas que interrompem ou prejudicam operações essenciais têm prioridade. Durante sua resolução, pendências não urgentes podem ser adiadas e devem ser registradas. Assim que a operação estiver estabilizada, antes de iniciar melhorias de menor prioridade, revisar e resolver as pendências acumuladas, priorizando as que comprometem a manutenção, a confiabilidade e as futuras atualizações. Não deixar problemas conhecidos indefinidamente para depois.
 
 **11. Reutilizar antes de criar.** Antes de implementar uma nova tela, editor, procedimento ou componente, identificar as funcionalidades existentes que já atendem à necessidade. Preferir reutilizá-las ou adaptá-las, preservando os fluxos conhecidos pelos funcionários. Criar uma interface nova somente quando houver necessidade comprovada que não possa ser atendida adequadamente pela existente.
+
+## Verificação obrigatória antes de preparar uma publicação
+
+Preservar os onze princípios acima. Seguir `docs/git-publicacao.md` e
+`docs/consolidacao-base-local.md`. Antes de transportar alterações, executar
+`venv\Scripts\python.exe -B tools/publicacao_integridade.py --auditar` na pasta
+principal. Esse diagnóstico usa banco descartável e não aprova publicação.
+Na pasta fixa de publicação, executar o mesmo script sem `--auditar` sobre o
+candidato revisado e versionado, somente após autorização de commit. Qualquer
+falha bloqueia o procedimento; nunca contorná-la com limpeza ou troca integral
+de arquivos. O script não faz add, commit, migration, push ou deploy.
+
+O manifesto `docs/publicacao-integridade.manifest` registra a base publicada e
+os hashes normalizados das diferenças revisadas. Não regenerá-lo automaticamente
+para silenciar falhas. Atualizar somente após revisar os trechos e dependências,
+integrar a nova ponta publicada e executar os testes. Não considerar um teste da
+pasta principal como aprovação do SHA da publicação. Rede indisponível, fonte
+necessário não rastreado, exclusão, alteração sem revisão, dependência ausente ou
+regressão impedem aprovação. Preservar evidências e backups privados fora do commit.

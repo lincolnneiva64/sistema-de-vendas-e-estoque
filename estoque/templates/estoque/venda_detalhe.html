@@ -1849,7 +1849,7 @@
                             <a href="{% url 'estoque:pendencias_entrega' %}">Voltar para pendÃªncias de entrega</a>
                         {% endif %}
                         {% if retorno_url %}
-                            <a href="{{ retorno_url }}">Voltar para Contas a Receber</a>
+                            <a href="{{ retorno_url }}">{% if '#desempenho-localidades' in retorno_url %}Voltar ao relatório{% else %}Voltar para Contas a Receber{% endif %}</a>
                         {% endif %}
                         <a href="{% url 'estoque:vendas' %}">Voltar para Vendas</a>
                         <a href="{% url 'estoque:consultar_vendas' %}">Voltar para Consulta</a>

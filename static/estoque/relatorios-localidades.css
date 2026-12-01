@@ -1,4 +1,13 @@
 /* Scoped to the locality section; approved report/form styles remain unchanged. */
+.localidades-vencimento-dialog {box-sizing:border-box;width:min(572px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:16px;border:1px solid #94a3b8;border-radius:7px;color:#172b43;background:#fff}
+.localidades-vencimento-dialog::backdrop {background:rgba(15,23,42,.35)}
+.localidades-vencimento-dialog>.relatorio-vencimento,.localidades-vencimento-dialog .relatorio-vencimento {margin:0!important;padding:0!important;border:0!important}
+.localidades-vencimento-dialog>[role=status]:empty {display:none}
+.localidades-vencimento-dialog p {line-height:1.5;overflow-wrap:anywhere}
+.localidades-vencimento-dialog input[type=date] {box-sizing:border-box;min-height:44px;max-width:100%;padding:8px;font-size:16px;border:1px solid #94a3b8;border-radius:5px}
+.localidades-vencimento-dialog button {min-height:44px;border:1px solid #1e40af;border-radius:5px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:650}
+.localidades-vencimento-dialog a {color:#174c83}
+.localidades-vencimento-dialog :focus-visible {outline:2px solid #2563eb;outline-offset:2px}
 .localidades-relatorio {margin:14px 0;padding:0 12px;border:1px solid #94a3b8;border-radius:7px;background:#f8fafc;color:#172b43;min-width:0}
 .localidades-relatorio>summary {padding:12px 0;font-size:18px;font-weight:750;cursor:pointer;line-height:1.4}
 .localidades-relatorio>summary>span {margin-left:8px;font-size:14px;font-weight:500;color:#41536a}
@@ -64,7 +73,55 @@
 .localidades-relatorio .localidades-divida dl {margin:4px 0 0;font-weight:500}
 .localidades-relatorio .localidades-divida dl>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
 .localidades-relatorio .localidades-divida dd {margin:0;text-align:left}
+.localidades-relatorio .localidades-clientes>table>tbody>[data-cliente-localidade]>:is(th,td){padding-top:12px;padding-bottom:12px;border-bottom:2px solid #91a5bd;background:#fff}
+.localidades-relatorio .localidades-clientes>table>tbody>[data-cliente-localidade]:nth-child(even)>:is(th,td){background:#edf3fa}
+.localidades-relatorio .localidades-dividas{padding:5px 0 2px}
+.localidades-relatorio [data-localidades-dividas-corpo]{max-height:320px;overflow:auto;overscroll-behavior:contain;padding-right:3px}
+.localidades-relatorio [data-localidades-dividas-corpo]:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.localidades-relatorio .localidades-divida{border-color:#9bafc6;background:#fff}
+.localidades-relatorio .localidades-divida a{color:#174c83;text-decoration:underline}
+.localidades-relatorio .localidades-corrigir-vencimento{display:inline-flex;align-items:center;min-height:32px;font-size:13px}
+.localidades-relatorio .localidades-divida-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px}
+.localidades-relatorio .localidades-divida-acoes a,.localidades-relatorio .localidades-divida-acoes button{display:inline-flex;align-items:center;min-height:36px;font:inherit;font-size:14px;font-weight:650;color:#174c83}
+.localidades-relatorio .localidades-divida-acoes button{border:1px solid #94a3b8;border-radius:5px;background:#fff;padding:6px 10px;cursor:pointer}
+.localidades-relatorio .localidades-divida-acoes button:disabled{opacity:.6;cursor:wait}
+.localidades-relatorio .localidades-cidade {margin:16px 0;border:1px solid #94a3b8;border-radius:6px;min-width:0;background:#fff}
+.localidades-relatorio .localidades-cidade>summary {display:flex;align-items:flex-start;gap:12px;padding:12px;background:#edf2f7;cursor:pointer;list-style:none;border-radius:6px;font-size:14px}
+.localidades-relatorio .localidades-cidade>summary::-webkit-details-marker {display:none}
+.localidades-relatorio .localidades-cidade>summary::before {content:'▸';color:#243f5f;font-size:18px;flex:none}
+.localidades-relatorio .localidades-cidade[open]>summary::before {content:'▾'}
+.localidades-relatorio .localidades-cidade[open]>summary {border-bottom:1px solid #a2b2c5;border-radius:6px 6px 0 0}
+.localidades-relatorio .localidades-cidade>summary:focus-visible {outline:2px solid #2563eb;outline-offset:2px}
+.localidades-relatorio .localidades-cidade-nome {flex:1;min-width:100px;font-size:18px;font-weight:750;color:#203a57;overflow-wrap:anywhere}
+.localidades-relatorio .localidades-cidade-nome small {font-size:13px}
+.localidades-relatorio .localidades-cidade-valores {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;flex:4;min-width:0}
+.localidades-relatorio .localidades-cidade-valores>span {min-width:0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.localidades-relatorio .localidades-cidade-valores strong {display:block;margin-top:4px;font-size:16px;font-weight:750;font-variant-numeric:tabular-nums}
+.localidades-relatorio .localidades-cidade-bairros {padding:6px 10px 10px;min-width:0}
+.localidades-relatorio .localidades-cidade .localidades-tabela {border:0;border-radius:0}
+.localidades-relatorio .localidades-grade {border-collapse:separate;border-spacing:0 8px}
+.localidades-relatorio [data-localidade-resumo]>* {border-top:1px solid #a2b2c5;border-bottom:1px solid #a2b2c5;background:#f8fafc}
+.localidades-relatorio [data-localidade-resumo]>:first-child {border-left:1px solid #a2b2c5;border-radius:4px 0 0 4px}
+.localidades-relatorio [data-localidade-resumo]>:last-child {border-right:1px solid #a2b2c5;border-radius:0 4px 4px 0}
+.localidades-relatorio .localidades-sem-movimento {margin-top:12px;padding:10px;border:1px solid #b6c4d4;border-radius:5px;background:#fff}
+.localidades-relatorio .localidades-sem-movimento>summary {min-height:28px;cursor:pointer;color:#243f5f;font-size:14px;font-weight:650;line-height:1.5;overflow-wrap:anywhere}
+.localidades-relatorio .localidades-sem-movimento tr>:first-child {width:auto}
+.localidades-relatorio .localidades-pendentes {margin-top:16px}
 @media(max-width:760px) {
+  .localidades-relatorio .localidades-corrigir-vencimento{min-height:44px}
+  .localidades-relatorio .localidades-clientes>table>tbody>[data-cliente-localidade]{margin:12px 0;border:1px solid #91a5bd;border-bottom-width:2px}
+  .localidades-relatorio .localidades-clientes>table>tbody>[data-cliente-localidade]:nth-child(even){background:#edf3fa}
+  .localidades-relatorio .localidades-clientes>table>tbody>[data-cliente-localidade]>:is(th,td){background:transparent!important;padding-top:5px;padding-bottom:5px;border-bottom:0}
+  .localidades-relatorio .localidades-divida-acoes a,.localidades-relatorio .localidades-divida-acoes button{min-height:44px}
+  .localidades-relatorio .localidades-grade>caption {display:block;width:100%;box-sizing:border-box}
+  .localidades-relatorio .localidades-cidade>summary {flex-wrap:wrap;gap:6px 8px;padding:10px}
+  .localidades-relatorio .localidades-cidade-nome {flex-basis:calc(100% - 28px);min-width:0}
+  .localidades-relatorio .localidades-cidade-valores {flex-basis:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;padding-top:5px}
+  .localidades-relatorio .localidades-cidade-bairros {padding:4px}
+  .localidades-relatorio .localidades-grade>tbody {margin:8px 0;border:1px solid #a2b2c5;border-radius:5px;overflow:hidden}
+  .localidades-relatorio [data-localidade-resumo]>* {border:0!important;border-radius:0!important;background:transparent}
+  .localidades-relatorio .localidades-sem-movimento {padding:8px}
+  .localidades-relatorio .localidades-sem-movimento>summary {min-height:44px}
   .localidades-relatorio {padding:0 8px}
   .localidades-relatorio>summary>span {display:block;margin:4px 0 0 16px}
   .localidades-relatorio .localidades-bloco {padding:8px}

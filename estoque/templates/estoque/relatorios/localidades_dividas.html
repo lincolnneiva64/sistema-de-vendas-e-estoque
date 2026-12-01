@@ -1,16 +1,17 @@
-{% load relatorios %}
+{% load relatorios l10n %}
 <div data-localidades-dividas-conteudo>
   {% for conta in resumo.contas %}
     <article class="localidades-divida">
-      <strong>Conta #{{ conta.id }}{% if conta.venda_id %} · Venda #{{ conta.venda_id }}{% endif %}</strong>
+      <strong>Conta #{{ conta.id|unlocalize }}{% if conta.venda_id %} · <a href="{% url 'estoque:venda_detalhe' conta.venda_id %}" data-localidades-origem>Venda #{{ conta.venda_id|unlocalize }}</a>{% endif %}</strong>
       <dl>
         {% if conta.data_compra %}<div><dt>Compra</dt><dd>{{ conta.data_compra|date:'d/m/Y' }}</dd></div>{% endif %}
-        <div><dt>Vencimento</dt><dd>{{ conta.vencimento|date:'d/m/Y'|default:'Não informado' }}</dd></div>
-        {% if conta.dias_atraso %}<div class="localidades-negativo"><dt>Atraso</dt><dd>{{ conta.dias_atraso }} dia{{ conta.dias_atraso|pluralize }}</dd></div>{% endif %}
+        <div><dt>Vencimento</dt><dd>{{ conta.vencimento|date:'d/m/Y'|default:'Vencimento não informado' }}</dd></div>
+        {% if conta.dias_atraso %}<div class="localidades-negativo"><dt>Situação</dt><dd>{{ conta.dias_atraso }} dia{{ conta.dias_atraso|pluralize }} de atraso</dd></div>{% elif conta.vencimento %}<div><dt>Situação</dt><dd>Em dia</dd></div>{% endif %}
         <div><dt>Original</dt><dd>{{ conta.original|moeda_br }}</dd></div>
         <div><dt>Pago / abatido</dt><dd>{{ conta.pago|moeda_br }}</dd></div>
         <div><dt>Saldo</dt><dd><strong>{{ conta.saldo|moeda_br }}</strong></dd></div>
       </dl>
+      <a href="{% url 'estoque:conta_corrigir_vencimento' conta.id %}?cliente_id={{ cliente_id|unlocalize }}" class="localidades-corrigir-vencimento" data-localidades-vencimento>Corrigir vencimento</a>
     </article>
   {% empty %}
     <p class="localidades-nota">Nenhuma conta de venda em aberto.</p>

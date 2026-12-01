@@ -1,0 +1,155 @@
+"""Gate somente de leitura; nunca prepara indice, commit, migration ou deploy."""
+import argparse
+import hashlib
+import io
+import json
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+BRANCH = 'preparacao/publicacao-marco-zero'
+MANIFEST = 'docs/publicacao-integridade.manifest'
+SOURCE_DIRS = {'estoque', 'sistema', 'static', 'inventario', 'locacoes', 'offline', 'produtos', 'compat', 'tools'}
+SUITES = [
+    'estoque.tests_localidades_comerciais', 'estoque.tests_localidades_cobranca',
+    'estoque.tests_localidades_copia_cobranca', 'estoque.tests_cobranca_whatsapp',
+    'estoque.tests_vencimento_conta', 'estoque.tests_compatibilidade_condicoes_clientes',
+    'estoque.tests_textos_clientes', 'sistema.tests_urls',
+    'sistema.tests_publicacao_integridade',
+]
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.PIPE, timeout=30)
+
+
+def digest(data):
+    return hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
+
+
+def published_contents(root, revision):
+    # Um unico processo Git, em vez de abrir um processo por arquivo.
+    with tarfile.open(fileobj=io.BytesIO(git(root, 'archive', '--format=tar', revision))) as archive:
+        return {entry.name: archive.extractfile(entry).read()
+                for entry in archive if entry.isfile() and source(entry.name)}
+
+
+def source(path):
+    return (path.split('/')[0] in SOURCE_DIRS or
+            path in {'manage.py', 'requirements.txt', 'Dockerfile', 'build.sh', 'apt.txt', 'AGENTS.md', MANIFEST})
+
+
+def local_artifact(path):
+    parts = Path(path).parts
+    return (any(p in {'.git', '.worktrees', 'artifacts', 'diagnostics', 'secrets', 'media', 'venv', '__pycache__'} for p in parts)
+            or '.backup' in path or path.endswith(('.pyc', '.log', '.sqlite3', '.zip'))
+            or Path(path).name == '.env')
+
+
+def inspect_tree(root, manifest, *, prepare):
+    """Compare todos os fontes publicados e as excecoes explicitamente revisadas."""
+    errors = []
+    published = manifest['published_commit']
+    tracked = set(filter(None, git(root, 'ls-files', '-z').decode().split('\0')))
+    contents = published_contents(root, published)
+    published_paths = set(contents)
+    exceptions = manifest['reviewed_changes']
+    for path in sorted(published_paths | set(exceptions)):
+        if not source(path) or path == MANIFEST:
+            continue
+        file = root / path
+        if not file.is_file():
+            errors.append('Arquivo necessario ausente/excluido: ' + path)
+            continue
+        expected = exceptions.get(path)
+        if expected is None:
+            expected = digest(contents[path])
+        if digest(file.read_bytes()) != expected:
+            errors.append('Diferenca sem revisao ou melhoria consolidada perdida: ' + path)
+        if prepare and path not in tracked:
+            errors.append('Arquivo necessario nao rastreado: ' + path)
+    others = set(filter(None, git(root, 'ls-files', '--others', '--exclude-standard', '-z').decode().split('\0')))
+    for path in sorted(tracked - published_paths - set(exceptions) - {MANIFEST}):
+        if source(path) and not local_artifact(path):
+            errors.append('Fonte rastreado novo fora da revisao: ' + path)
+    for path in sorted(others):
+        if source(path) and not local_artifact(path):
+            if path not in exceptions and path not in published_paths and path != MANIFEST:
+                errors.append('Fonte novo fora da revisao: ' + path)
+            elif prepare:
+                errors.append('Fonte revisado ainda nao rastreado: ' + path)
+    # Dependencias literais dos templates alterados/novos; Django e os testes
+    # verificam imports, urls e inclusoes dinamicas com dados ficticios.
+    for path in exceptions:
+        file = root / path
+        if not path.endswith('.html') or not file.is_file():
+            continue
+        content = file.read_text(encoding='utf-8')
+        for kind, dependency in re.findall(r"{%\s*(include|extends|static)\s+['\"]([^'\"]+)['\"]", content):
+            if kind == 'static':
+                candidates = [root / 'static' / dependency] + list(root.glob('*/static/' + dependency))
+            else:
+                candidates = list(root.glob('*/templates/' + dependency))
+            if not any(p.is_file() for p in candidates):
+                errors.append(f'Dependencia ausente: {path} -> {dependency}')
+    staged = git(root, 'diff', '--cached', '--name-only').decode().splitlines()
+    for path in staged:
+        if local_artifact(path):
+            errors.append('Artefato/segredo selecionado para publicacao: ' + path)
+    if prepare:
+        # Um teste de pasta suja nao aprova o commit que sera enviado.
+        if git(root, 'diff', '--name-only') or staged:
+            errors.append('Candidato possui alteracoes sem commit; exige revisao e autorizacao do usuario.')
+        if MANIFEST not in tracked:
+            errors.append('Manifesto de integridade ainda nao rastreado.')
+        if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', published, 'HEAD'],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            errors.append('HEAD candidato nao descende da ultima publicacao; integrar sobre a base publicada.')
+    return sorted(set(errors))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--auditar', action='store_true', help='Diagnostico local; NAO aprova preparacao/publicacao.')
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    try:
+        manifest = json.loads((root / MANIFEST).read_text(encoding='utf-8'))
+        errors = inspect_tree(root, manifest, prepare=not args.auditar)
+        if not args.auditar:
+            # Sem rede ou ponta atual desconhecida: falha fechada. Nao usa cache
+            # origin/*, pois o fetch habitual deste repositorio e restrito.
+            try:
+                remote = git(root, 'ls-remote', '--exit-code', 'origin', 'refs/heads/' + BRANCH).decode().split()[0]
+                if remote != manifest['published_commit']:
+                    errors.append('Publicacao avancou: revisar/integrar a nova ponta antes de atualizar o manifesto.')
+            except (OSError, subprocess.SubprocessError, IndexError):
+                errors.append('Ponta remota nao confirmada; rede indisponivel ou branch ausente.')
+            if git(root, 'branch', '--show-current').decode().strip() != BRANCH:
+                errors.append('Preparacao permitida apenas na branch fixa de publicacao.')
+        if errors:
+            print('\n'.join('BLOQUEADO: ' + e for e in errors))
+            return 1
+        commands = [
+            [sys.executable, '-B', '-m', 'pip', 'check'],
+            [sys.executable, '-B', '-W', 'error::RuntimeWarning', 'manage.py', 'check',
+             '--settings=inventario.test_settings_confiabilidade', '--fail-level=WARNING'],
+            [sys.executable, '-B', '-m', 'inventario.validar_confiabilidade_postgresql', *SUITES],
+        ]
+        for command in commands:
+            if subprocess.run(command, cwd=root).returncode:
+                print('BLOQUEADO: dependencias, check ou regressao falhou.')
+                return 1
+        print('AUDITORIA LOCAL OK; nao autoriza publicacao.' if args.auditar else
+              'INTEGRIDADE OK. Ainda exige aprovacao explicita do SHA e dos gatilhos de deploy.')
+        return 0
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print('BLOQUEADO: nao foi possivel comprovar integridade:', type(exc).__name__)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
