@@ -9323,6 +9323,8 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
         self.usuario = get_user_model().objects.create_user(
             username="compras_whatsapp",
             password="senha-teste",
+            is_staff=True,
+            is_superuser=True,
         )
         self.client.force_login(self.usuario)
         self.fornecedor = Fornecedor.objects.create(
@@ -9366,7 +9368,7 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
 
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Envio interno")
-        self.assertContains(resposta, "Ultimo envio")
+        self.assertContains(resposta, "Último envio interno registrado")
         self.assertContains(resposta, "Lincoln")
         self.assertContains(resposta, "Sintetica")
         self.assertContains(resposta, "Ver historico completo")
@@ -9497,7 +9499,7 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
             "telefone": "91988887777",
         })
 
-        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.status_code, 401)
         self.assertFalse(EnvioInternoListaCompraFornecedor.objects.filter(lista=self.lista).exists())
         self.assertFalse(EnvioListaCompraFornecedor.objects.filter(lista=self.lista).exists())
 
@@ -9868,7 +9870,7 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
         self.assertFalse(payload["temContatoFornecedor"])
         self.assertEqual(payload["opcoes"], [])
 
-    def test_payload_corrige_caso_legado_com_um_unico_contato_ativo_sem_principal(self):
+    def test_payload_nao_promove_contato_unico_ao_consultar_destinatario(self):
         contato = FornecedorContato.objects.create(
             fornecedor=self.fornecedor,
             nome="Leandro",
@@ -9887,8 +9889,10 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
         payload = views._payload_destinatarios_lista_fornecedor(self.fornecedor)
 
         contato.refresh_from_db()
-        self.assertTrue(contato.principal)
-        self.assertEqual(payload["opcoes"][0]["numero"], telefone.numero)
+        self.assertFalse(contato.principal)
+        self.assertEqual(payload["opcoes"], [])
+        telefone.refresh_from_db()
+        self.assertTrue(telefone.whatsapp)
 
     def test_payload_nao_escolhe_principal_quando_ha_varios_contatos_ativos_sem_principal(self):
         primeiro = FornecedorContato.objects.create(
@@ -9937,7 +9941,9 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
         self.assertContains(resposta, 'data-destinatario-status')
         self.assertContains(resposta, 'destinatariosRapidos.hidden = true;')
         self.assertNotContains(resposta, 'class="destinatario-btn" data-origem="padrao"')
-        self.assertContains(resposta, "const vendedorPadrao = opcoes.length ? opcoes[0] : null;")
+        self.assertContains(resposta, "const vendedorPadrao = opcoes.find(opcao => telefoneValidoLista(opcao.whatsapp || opcao.numero)) || null;")
+        self.assertContains(resposta, "Enviar para outro vendedor")
+        self.assertContains(resposta, "Usar vendedor principal")
         self.assertNotContains(resposta, '"nome": "Lincoln"')
         self.assertNotContains(resposta, '"nome": "Roseli"')
 
@@ -10138,10 +10144,10 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
 
         self.assertEqual(resposta.status_code, 405)
 
-    def test_endpoint_destinatario_recente_funciona_sem_usuario_autenticado_com_csrf(self):
+    def test_endpoint_destinatario_recente_recusa_anonimo_mesmo_com_csrf_valido(self):
         cliente = Client(enforce_csrf_checks=True)
-        cliente.get(self.url, secure=True)
-        token = cliente.cookies["csrftoken"].value
+        token = "a" * 32
+        cliente.cookies["csrftoken"] = token
 
         resposta = cliente.post(
             self._url_destinatario_recente(),
@@ -10152,15 +10158,14 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
             HTTP_REFERER=f"https://testserver{self.url}",
         )
 
-        self.assertEqual(resposta.status_code, 200)
-        self.assertTrue(resposta.json()["registrado"])
-        self.assertTrue(FornecedorDestinatarioRecente.objects.filter(fornecedor=self.fornecedor).exists())
+        self.assertEqual(resposta.status_code, 401)
+        self.assertFalse(FornecedorDestinatarioRecente.objects.filter(fornecedor=self.fornecedor).exists())
 
-    def test_endpoint_confirmacao_envio_funciona_sem_usuario_autenticado_com_csrf(self):
+    def test_endpoint_confirmacao_envio_recusa_anonimo_mesmo_com_csrf_valido(self):
         cliente = Client(enforce_csrf_checks=True)
         self._criar_destinatario_padrao_envio(nome="Vendedor Sem Login", telefone="91988888888")
-        cliente.get(self.url, secure=True)
-        token = cliente.cookies["csrftoken"].value
+        token = "a" * 32
+        cliente.cookies["csrftoken"] = token
 
         resposta = cliente.post(
             self._url_confirmar_envio_vendedor(),
@@ -10176,12 +10181,8 @@ class ComprasListaFornecedorEnvioVendedorTests(TestCase):
             HTTP_REFERER=f"https://testserver{self.url}",
         )
 
-        self.assertEqual(resposta.status_code, 200)
-        envio = EnvioListaCompraFornecedor.objects.get(lista=self.lista)
-        self.assertEqual(envio.nome_destinatario, "Vendedor Sem Login")
-        self.assertIsNone(envio.confirmado_por)
-        self.assertIsNotNone(envio.confirmado_em)
-        self.assertEqual(resposta.json()["envio"]["confirmadoPor"], "")
+        self.assertEqual(resposta.status_code, 401)
+        self.assertFalse(EnvioListaCompraFornecedor.objects.filter(lista=self.lista).exists())
 
     def test_endpoint_confirmacao_envio_aceita_apenas_post(self):
         resposta = self.client.get(self._url_confirmar_envio_vendedor(), secure=True)

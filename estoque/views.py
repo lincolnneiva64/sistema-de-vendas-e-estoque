@@ -9404,7 +9404,7 @@ def _payload_destinatarios_lista_fornecedor(fornecedor):
             "avisoDestinatario": "Fornecedor nao informado.",
         }
 
-    contato_vendedor = _contato_principal_fornecedor(fornecedor)
+    contato_vendedor = _contato_principal_fornecedor(fornecedor, somente_leitura=True)
 
     if contato_vendedor:
         telefones_whatsapp = telefones_whatsapp_contato(contato_vendedor)
@@ -14561,7 +14561,7 @@ def _formatar_telefone_fornecedor_form(valor):
     return valor or ""
 
 
-def _contato_principal_fornecedor(fornecedor):
+def _contato_principal_fornecedor(fornecedor, *, somente_leitura=False):
     if not fornecedor or not getattr(fornecedor, "pk", None):
         return None
 
@@ -14573,6 +14573,9 @@ def _contato_principal_fornecedor(fornecedor):
     )
     if contato:
         return contato
+
+    if somente_leitura:
+        return None
 
     contatos_ativos = list(fornecedor.contatos.filter(ativo=True).order_by("id")[:2])
     if len(contatos_ativos) == 1:
@@ -15581,12 +15584,21 @@ def _montar_mensagem_curta_confirmacao_recebimento(dados):
     cliente_nome = dados.get("cliente_nome") or "cliente"
     valor_pago = _formatar_moeda(_decimal_comprovante(dados.get("valor_pago")))
     saldo_atual = _formatar_moeda(_decimal_comprovante(dados.get("saldo_atual")))
+    # Dado congelado do recebimento, nunca o saldo atual do cadastro do cliente.
+    try:
+        saldo = Decimal(str(dados.get("saldo_anterior")))
+        if not saldo.is_finite() or saldo < 0:
+            raise ValueError("Saldo histórico indisponível")
+        saldo_anterior = _formatar_moeda(saldo)
+    except (InvalidOperation, ValueError, TypeError):
+        saldo_anterior = "Não registrado"
     return "\n".join([
         f"Ola, {cliente_nome}.",
         "",
         "Segue seu comprovante de pagamento.",
         "",
         f"Data informada: {dados.get('data_recebimento') or 'Não informada'}",
+        f"Saldo anterior: {saldo_anterior}",
         f"Total pago: {valor_pago}",
         f"Saldo atual: {saldo_atual}",
     ] + [""] + texto_horarios(campos_comprovante(dados)))

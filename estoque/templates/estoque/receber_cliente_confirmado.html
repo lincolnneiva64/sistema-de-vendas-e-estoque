@@ -1,4 +1,4 @@
-{% extends 'estoque/base.html' %}{% load horarios_documentos horarios_recebimentos %}
+{% extends 'estoque/base.html' %}{% load static horarios_documentos horarios_recebimentos %}
 {% block title %}Recebimento confirmado{% endblock %}
 {% block content %}
 
@@ -126,6 +126,8 @@
   }
   .rcp-btn.whatsapp { border-color: #15803d; background: #15803d; color: #fff; }
   .rcp-actions > a { flex: 1 1 0; min-width: 0; }
+  #btn-copiar-comprovante-whatsapp { flex: 1 1 0; min-width: 0; }
+  #copiar-comprovante-status, #alternativa-manual-comprovante { flex: 1 1 100%; margin: 0; }
   .rcp-navigation {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -501,6 +503,7 @@
     }
     .rcp-actions-panel .rcp-panel-body { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
     .rcp-btn { width: 100%; }
+    #btn-copiar-comprovante-whatsapp { flex-basis: 100%; }
     .rcp-route-panel { border-left-width: 5px; }
     .rcp-route-actions .rcp-btn.primary { min-height: 50px; font-size: 1rem; }
     .rcp-actions > a { font-size: 0.8rem; }
@@ -574,11 +577,19 @@
         <div class="rcp-actions">
           <p class="rcp-recibo-orientacao" id="recibo-orientacao-envio">Confira o comprovante, envie ao cliente e confirme quando o envio estiver concluído.</p>
           <a class="rcp-btn secondary" id="btn-ver-comprovante-visual" href="{{ comprovante_imagem_url }}" target="_blank" rel="noopener">Ver comprovante detalhado</a>
+          <button type="button" class="rcp-btn whatsapp" id="btn-copiar-comprovante-whatsapp"
+                  data-imagem-url="{{ comprovante_imagem_url }}"
+                  data-whatsapp-url="{{ whatsapp_confirmacao.url }}">{% if whatsapp_confirmacao.tem_whatsapp %}Copiar comprovante e abrir WhatsApp{% else %}Copiar comprovante{% endif %}</button>
+          <p class="rcp-recibo-status" id="copiar-comprovante-status" role="status" aria-live="polite" hidden></p>
+          <details class="rcp-recibo-status" id="alternativa-manual-comprovante">
+            <summary>Alternativa manual</summary>
+            <p>Use “Ver comprovante detalhado” para copiar a imagem com o botão direito ou salvá-la. Depois, abra o WhatsApp, cole com Ctrl+V ou anexe a imagem e envie.</p>
           {% if whatsapp_confirmacao.tem_whatsapp %}
             <a class="rcp-btn whatsapp" id="btn-enviar-confirmacao-whatsapp" href="{{ whatsapp_confirmacao.url }}" target="_blank" rel="noopener">Abrir WhatsApp com mensagem</a>
           {% else %}
             <p class="rcp-recibo-status">Cliente sem WhatsApp cadastrado.</p>
           {% endif %}
+          </details>
           <button
             type="button"
             class="rcp-btn primary"
@@ -756,6 +767,7 @@
 </main>
 
 {% if operacao.status_recibo == "pendente" %}
+<script src="{% static 'estoque/copia-imagem-whatsapp.js' %}?v=recibo-20261202"></script>
 <script>
 (function () {
   let intencao = null;
@@ -823,6 +835,7 @@
 (function () {
   const page = document.querySelector(".rcp-page");
   const btnWhatsapp = document.getElementById("btn-enviar-confirmacao-whatsapp");
+  const btnCopiar = document.getElementById("btn-copiar-comprovante-whatsapp");
   const btnConfirmar = document.getElementById("btn-confirmar-recibo-enviado");
   const statusMensagem = document.getElementById("confirmar-recibo-status");
   const statusLabel = document.getElementById("statusReciboLabel");
@@ -928,6 +941,21 @@
     }
   }
 
+  if (btnCopiar && window.CopiaImagemWhatsapp) {
+    const copia = window.CopiaImagemWhatsapp.vincular({
+      botao: btnCopiar,
+      aviso: document.getElementById("copiar-comprovante-status"),
+      ativo: () => page?.dataset.statusRecibo === "pendente",
+      botaoWhatsapp: "Abrir WhatsApp com mensagem",
+      manual: () => {
+        document.getElementById("alternativa-manual-comprovante").open = true;
+        return 'Use “Ver comprovante detalhado” para copiar ou salvar a imagem e a alternativa manual para abrir o WhatsApp e enviar.';
+      },
+    });
+    copia.preparar({imagem: btnCopiar.dataset.imagemUrl, whatsapp: btnCopiar.dataset.whatsappUrl});
+    btnCopiar.textContent = btnCopiar.dataset.whatsappUrl ? "Copiar comprovante e abrir WhatsApp" : "Copiar comprovante";
+    btnCopiar.addEventListener("whatsapp-aberto", revelarConfirmacao);
+  }
   btnWhatsapp?.addEventListener("click", revelarConfirmacao);
   btnConfirmar?.addEventListener("click", confirmarRecibo);
 })();

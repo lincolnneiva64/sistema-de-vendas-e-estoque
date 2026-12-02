@@ -1,15 +1,11 @@
 {
-  "published_commit": "ff4d13f8d3c9888a2e6f5717d10bce950c3b9b81",
+  "published_commit": "ee5d1997a9de97e27705054b55c83a8cfb8edaab",
   "reviewed_changes": {
-    "estoque/templates/estoque/pedido_criar.html": "960c5f781884d0c1bd7094c45763f4e03522c97a5f3e38f783d47e3a1cb0255d",
-    "estoque/templates/estoque/relatorios/carteira_clientes.html": "fd06f36a8278c4d74b9bd864f5b19ecc585f7c8d1d5879de4b3b661ed00f205c",
-    "estoque/templates/estoque/vendas_layout_teste.html": "234bb22492fea07ecf2394672dcb90e4546478690d9e2fb56b7906515c2e9f27",
-    "estoque/tests.py": "f054c644e8dc0cab051b2b52f0d6a23c4adbd5f88e36400136788026051c5514",
-    "estoque/views.py": "2f1e65acb0094a108aa41597710240f5c92ca624fd44bf5346f92cae9cf3879d",
-    "static/estoque/carteira-clientes.css": "ec8c7d59856c888cf5232cd287a5e213150a7b9c5f9398f1ef961259ed98e172",
-    "estoque/services/recomendacoes_clientes.py": "a79c621647432f1c1ed69250dbbd3eec26fd7eeb4694c82430304c5e3e4c1105",
-    "estoque/tests_recomendacoes_clientes.py": "318487f3d25e0a4e4b9f91e190c8ad25381d3c31cb202fa0d4430bde395cb16d",
-    "estoque/tests_sugestoes_vendas.py": "4ef565b9c8770111374d3fd9af0d463f1f305c63d308651262aa3dc66652206e",
-    "static/estoque/sugestoes-venda.js": "bf956788b12b1f41abb7f687d11ff8bb130ea8385da9f8329240da65e26728a6"
+    "estoque/views.py": "0bf6180e4a157339946188df3ddc3bdc8a832045acffe2b7606667e74f167713",
+    "estoque/templates/estoque/receber_cliente_confirmado.html": "b6c21896557e5375e9ab0d14c006908445546a2eccfa7460e1f975b5c5698cd3",
+    "estoque/templates/estoque/compras_sugestao_fornecedor_whatsapp.html": "b3770f7f5e7e1ec627b748ca7f073476ff1055f44ebb9f93d331ffcce55dc6f3",
+    "estoque/tests_recibo_copia_whatsapp.py": "e341e4385981ee6ec36762db8a960abe3c38ae493fcd8ba5bf05d4d944af581a",
+    "estoque/tests_lista_copia_whatsapp.py": "af98d6891f2b9098f4dbb8714513889e1ddd173c7d63a69e4ceae3604590753f",
+    "estoque/tests.py": "dee8cfc20d01e7ec776b645d8ff00714cb192df44fed93a76ef640fe41aab721"
   }
 }

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="pt-br">
 <head>
   <meta charset="UTF-8">
@@ -67,6 +67,12 @@
       background: #14532d;
       box-shadow: 0 5px 12px rgba(20, 83, 45, .14);
     }
+
+    #btnCopiarListaWhatsapp { background: #15803d; min-height: 44px; }
+    #btnCopiarListaWhatsapp:disabled { opacity: .65; cursor: default; }
+    #copiaListaStatus { margin: 8px 0; color: #14532d; font-weight: 700; }
+    #alternativaManualLista { margin-top: 8px; }
+    #alternativaManualLista summary { cursor: pointer; }
 
     .documento {
       overflow: hidden;
@@ -903,10 +909,19 @@
           <input type="text" id="whatsappDestinatarioNome" autocomplete="off" placeholder="Opcional">
         </div>
         <div class="mensagem-acoes-envio">
+          <button type="button" class="acao-btn" id="btnCopiarListaWhatsapp">Copiar lista e abrir WhatsApp</button>
+        </div>
+      </div>
+      <p id="copiaListaStatus" role="status" aria-live="polite" hidden></p>
+      <button type="button" class="acao-btn secundario" id="btnOutroVendedor" hidden>Enviar para outro vendedor</button>
+      <details id="alternativaManualLista">
+        <summary>Alternativa manual</summary>
+        <p>Abra “Imagem da lista” e copie a imagem com o botão direito ou salve-a. Depois, use “Abrir conversa no WhatsApp”, cole com Ctrl+V ou anexe a imagem e envie.</p>
+        <div class="mensagem-acoes-envio">
           <a class="acao-btn imagem-lista" id="btnImagemLista" href="#" target="_blank" rel="noopener" hidden>Imagem da lista</a>
           <button type="button" class="acao-btn" id="btnEnviarWhatsapp">Abrir conversa no WhatsApp</button>
         </div>
-      </div>
+      </details>
       <div class="destinatarios-rapidos" id="destinatariosRapidos"></div>
       <div class="destinatario-status personalizado" id="destinatarioStatus" data-destinatario-status>Destinatário personalizado</div>
       <section class="destinatarios-recentes" id="destinatariosRecentes" hidden>
@@ -940,6 +955,7 @@
     {% endif %}
   </main>
 
+  <script src="{% static 'estoque/copia-imagem-whatsapp.js' %}?v=lista-vendedor-20261202"></script>
   <script>
   (function () {
     const chavePayload = "sugestaoCompraFornecedorWhatsappPayload";
@@ -952,6 +968,11 @@
     const btnCopiarTextoCompleto = document.getElementById("btnCopiarTextoCompleto");
     const btnImagemLista = document.getElementById("btnImagemLista");
     const btnEnviarWhatsapp = document.getElementById("btnEnviarWhatsapp");
+    const btnCopiarLista = document.getElementById("btnCopiarListaWhatsapp");
+    const copiaListaStatus = document.getElementById("copiaListaStatus");
+    let copiaLista = null, contextoCopiaLista = "";
+    const btnOutroVendedor = document.getElementById("btnOutroVendedor");
+    let usandoOutroVendedor = true;
     const whatsappDestinatario = document.getElementById("whatsappDestinatario");
     const whatsappDestinatarioNome = document.getElementById("whatsappDestinatarioNome");
     const destinatariosRapidos = document.getElementById("destinatariosRapidos");
@@ -1107,6 +1128,7 @@
       destinatarioStatus.classList.remove("padrao", "recente", "personalizado");
       destinatarioStatus.classList.add(classe);
       atualizarSelecaoRecentes();
+      atualizarCopiaLista();
     }
 
     function origemDestinatarioAtual() {
@@ -1318,6 +1340,41 @@
       return "Olá, segue lista de pedido para entrega.";
     }
 
+    function telefoneValidoLista(valor) {
+      const numero = normalizarWhatsapp(valor);
+      const internacional = String(valor || "").trim().startsWith("+") && !numero.startsWith("55");
+      return internacional ? /^[1-9]\d{7,14}$/.test(numero) : /^55[1-9]\d{9,10}$/.test(numero);
+    }
+
+    function atualizarModoDestinatario() {
+      const principal = Boolean(destinatarioPadraoAtual);
+      whatsappDestinatario.readOnly = whatsappDestinatarioNome.readOnly = principal && !usandoOutroVendedor;
+      btnOutroVendedor.hidden = !principal;
+      btnOutroVendedor.textContent = usandoOutroVendedor ? "Usar vendedor principal" : "Enviar para outro vendedor";
+      destinatariosRecentes.hidden = !usandoOutroVendedor || !payloadAtual?.destinatariosRecentes?.length;
+    }
+
+    function urlConversaLista(numero, mensagem) {
+      return `https://wa.me/${numero || ""}?text=${encodeURIComponent(mensagem)}`;
+    }
+
+    function contextoAtualCopiaLista() {
+      return JSON.stringify([payloadAtual?.imagemUrl, dadosDestinatarioAtual(), textoMensagemCurta?.textContent]);
+    }
+
+    function atualizarCopiaLista() {
+      if (!copiaLista) return;
+      contextoCopiaLista = contextoAtualCopiaLista();
+      const numero = dadosDestinatarioAtual().telefone;
+      copiaLista.preparar({imagem: payloadAtual?.imagemUrl,
+        whatsapp: numero ? urlConversaLista(numero, (textoMensagemCurta?.textContent || "").trim()) : ""});
+      btnCopiarLista.textContent = "Copiar lista e abrir WhatsApp";
+      if (!payloadAtual?.imagemUrl) {
+        copiaListaStatus.textContent = "Grave a lista para disponibilizar sua imagem. A alternativa manual continua disponível.";
+        copiaListaStatus.hidden = false;
+      }
+    }
+
     function montarTextoVisual(payload) {
       const partes = montarTexto(payload).split("\n");
       const fim = partes.splice(-4);
@@ -1336,11 +1393,12 @@
         destinatariosRapidos.hidden = true;
       }
 
-      const vendedorPadrao = opcoes.length ? opcoes[0] : null;
+      const vendedorPadrao = opcoes.find(opcao => telefoneValidoLista(opcao.whatsapp || opcao.numero)) || null;
       destinatarioPadraoAtual = vendedorPadrao ? {
         nome: texto(vendedorPadrao.nome, ""),
         telefone: texto(vendedorPadrao.numero || vendedorPadrao.whatsapp, "")
       } : null;
+      usandoOutroVendedor = !vendedorPadrao;
       if (whatsappDestinatario && vendedorPadrao) {
         whatsappDestinatario.value = formatarWhatsappCampo(texto(
           vendedorPadrao.numero || vendedorPadrao.whatsapp,
@@ -1352,19 +1410,20 @@
       }
 
       if (destinatarioAviso) {
-        const mostrarAviso = payload.temContatoFornecedor === false;
+        const mostrarAviso = !vendedorPadrao;
         destinatarioAviso.textContent = mostrarAviso
           ? (payload.avisoDestinatario || "O contato principal precisa de um telefone WhatsApp ativo para enviar a lista.")
           : "";
         destinatarioAviso.classList.toggle("visivel", mostrarAviso);
       }
       atualizarStatusDestinatario();
+      atualizarModoDestinatario();
     }
 
     function renderizarRecentes(payload) {
       const recentes = Array.isArray(payload.destinatariosRecentes) ? payload.destinatariosRecentes : [];
       if (!destinatariosRecentes || !destinatariosRecentesLista) return;
-      destinatariosRecentes.hidden = !recentes.length;
+      destinatariosRecentes.hidden = !usandoOutroVendedor || !recentes.length;
       destinatariosRecentesLista.innerHTML = recentes.map((destinatario) => {
         const nome = texto(destinatario.nome, "Sem nome");
         const telefone = texto(destinatario.telefone, "");
@@ -1535,9 +1594,7 @@
         return;
       }
       registrarDestinatarioRecente(numero, nome);
-      const url = numero
-        ? `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`
-        : `https://wa.me/?text=${encodeURIComponent(mensagem)}`;
+      const url = urlConversaLista(numero, mensagem);
       window.open(url, "_blank", "noopener");
       destacarConfirmacaoEnvioPendente(Boolean(payloadAtual?.envioVendedorRequerReenvio));
     });
@@ -1642,6 +1699,44 @@
       window.print();
     });
 
+    btnCopiarLista.addEventListener("click", function (event) {
+      if (!copiaLista || !telefoneValidoLista(whatsappDestinatario?.value)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        copiaListaStatus.textContent = !copiaLista ? "Cópia indisponível. Use a alternativa manual."
+          : "Informe um WhatsApp válido com DDD ou escolha um destinatário recente.";
+        copiaListaStatus.hidden = false;
+        if (copiaLista) whatsappDestinatario?.focus();
+        else document.getElementById("alternativaManualLista").open = true;
+      }
+    }, true);
+    btnOutroVendedor.addEventListener("click", function () {
+      usandoOutroVendedor = !usandoOutroVendedor;
+      if (!usandoOutroVendedor && destinatarioPadraoAtual) {
+        whatsappDestinatario.value = formatarWhatsappCampo(destinatarioPadraoAtual.telefone);
+        whatsappDestinatarioNome.value = destinatarioPadraoAtual.nome;
+        destinatarioRecenteSelecionado = null;
+      }
+      atualizarModoDestinatario();
+      atualizarStatusDestinatario();
+      if (usandoOutroVendedor) selecionarWhatsappDestinatario();
+    });
+    if (window.CopiaImagemWhatsapp) {
+      copiaLista = window.CopiaImagemWhatsapp.vincular({
+        botao: btnCopiarLista, aviso: copiaListaStatus,
+        ativo: () => contextoCopiaLista === contextoAtualCopiaLista(),
+        botaoWhatsapp: "Abrir conversa no WhatsApp",
+        manual: () => {
+          document.getElementById("alternativaManualLista").open = true;
+          return 'Use “Imagem da lista” e “Abrir conversa no WhatsApp” na alternativa manual.';
+        },
+      });
+      btnCopiarLista.addEventListener("whatsapp-aberto", function () {
+        const dados = dadosDestinatarioAtual();
+        registrarDestinatarioRecente(dados.telefone, dados.nome);
+        destacarConfirmacaoEnvioPendente(Boolean(payloadAtual?.envioVendedorRequerReenvio));
+      });
+    }
     renderizar(carregarPayload() || {});
   })();
   </script>
