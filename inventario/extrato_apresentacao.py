@@ -310,3 +310,5 @@ def preparar_fluxos_historicos(linhas, produto_id, evidencias=None):
                     resumo['informacao_sem_efeito'] = True
                     resumo.update(saldo_aviso='Cancelamento representado pelo movimento identificado no mesmo instante.',
                                   saldo_continuidade='')
+    from estoque.services.estoque_fisico import enriquecer_historico
+    enriquecer_historico(linhas, produto_id, evidencias)

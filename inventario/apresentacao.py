@@ -29,10 +29,11 @@ def comparacao_fisica(dados):
     if not dados:
         return {}
     fator = Decimal(dados['fator'])
+    secundaria = dados.get('secundaria', 'UN')
 
     def composicao(total, aproximada=False):
         pacotes, unidades = divmod(Decimal(total), fator)
-        return ('≈ ' if aproximada else '') + numero(pacotes) + ' ' + dados['base'] + ' + ' + numero(unidades) + ' UN = ' + numero(Decimal(total)) + ' UN'
+        return ('≈ ' if aproximada else '') + numero(pacotes) + ' ' + dados['base'] + ' + ' + numero(unidades) + ' ' + secundaria + ' = ' + numero(Decimal(total)) + ' ' + secundaria
 
     esperado = dados.get('esperado_unidades')
     diferenca = dados.get('diferenca_fisica')
@@ -43,7 +44,7 @@ def comparacao_fisica(dados):
         texto = 'Diferença física não comprovada — referência aproximada'
     else:
         d = Decimal(diferenca)
-        texto = 'Equivalência física' if d == 0 else ('Falta ' if d < 0 else 'Sobra ') + numero(abs(d)) + ' UN'
+        texto = 'Equivalência física' if d == 0 else ('Falta ' if d < 0 else 'Sobra ') + numero(abs(d)) + ' ' + secundaria
     return dict(esperado=composicao(esperado, not dados.get('esperado_canonico')) if esperado is not None else '',
         encontrado=composicao(dados['total_unidades']), diferenca=texto,
         dados=dados, normalizacao=natureza == 'normalizacao_decimal')

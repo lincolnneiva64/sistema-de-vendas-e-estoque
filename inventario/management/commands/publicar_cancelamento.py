@@ -10,6 +10,7 @@ from django.db import connection, migrations, models, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.writer import MigrationWriter
 from django.db.migrations.operations.models import CreateModel
+from inventario.publicacao_estoque_fisico import FISICO, validar_definicao, verificar_schema
 
 from locacoes.management.commands.publicar_recolhimento import (
     Command as RecolhimentoCommand, LOCK, TARGET as RECOLHIMENTO,
@@ -29,7 +30,7 @@ PRECISAO = ('estoque', '0136_itemvenda_quantidade_precisao')
 COLETA = ('estoque', '0137_lista_coleta_mobile')
 COMPROVANTE = ('locacoes', '0018_comprovante_cliente')
 CORRECAO = ('locacoes', '0019_correcao_pagamento_direto')
-AUTHORIZED = frozenset((RECOLHIMENTO, COMPROVANTE, CORRECAO, CANCELAMENTO, COMPRA, PRECISAO, COLETA, *RASTREABILIDADE))
+AUTHORIZED = frozenset((RECOLHIMENTO, COMPROVANTE, CORRECAO, CANCELAMENTO, COMPRA, PRECISAO, COLETA, FISICO, *RASTREABILIDADE))
 
 
 class Command(BaseCommand):
@@ -38,6 +39,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--plan', action='store_true', help='Valida e mostra o plano, sem gravar no banco.')
+        parser.add_argument('--aplicar-estoque-fisico', action='store_true',
+            help='Execução explícita da 0139 revisada; exige autorização operacional específica.')
 
     def handle(self, *args, **options):
         if connection.vendor != 'postgresql':
@@ -50,6 +53,8 @@ class Command(BaseCommand):
             plan = self.checked_plan(MigrationExecutor(connection))
         if options['plan'] or not plan:
             return
+        if any((m.app_label,m.name)==FISICO for m,_ in plan) and not options['aplicar_estoque_fisico']:
+            raise CommandError('Migration 0139 exige autorização específica e --aplicar-estoque-fisico. Nenhuma migration executada.')
 
         # Same lock as publicar_recolhimento: both entry points exclude each other.
         with transaction.atomic():
@@ -62,8 +67,19 @@ class Command(BaseCommand):
             plan = self.checked_plan(executor)
             if not plan:
                 return
+            if any((m.app_label,m.name)==FISICO for m,_ in plan) and not options['aplicar_estoque_fisico']:
+                raise CommandError('Migration 0139 exige autorização específica e --aplicar-estoque-fisico. Nenhuma migration executada.')
             # The final stock target includes exactly the checked 0135 -> 0136 -> 0137 chain.
-            executor.migrate([CORRECAO, TARGET, COLETA], plan=plan)
+            targets = [CORRECAO, TARGET, COLETA]
+            if any((m.app_label,m.name)==FISICO for m,_ in plan):
+                targets.append(FISICO)
+            executor.migrate(targets, plan=plan)
+            if any((m.app_label,m.name)==FISICO for m,_ in plan):
+                with connection.cursor() as cursor:
+                    for table in ('estoque_estoquefisicoindivisivel','estoque_eventoestoquefisico'):
+                        cursor.execute('SELECT EXISTS (SELECT 1 FROM '+table+')')
+                        if cursor.fetchone()[0]:
+                            raise CommandError('Migration 0139 deve criar tabelas vazias, sem ativar produtos.')
             if any((m.app_label, m.name) == RECOLHIMENTO for m, _ in plan):
                 create_permissions(apps.get_app_config('locacoes'), verbosity=0, interactive=False)
             # A later failure here also rolls back both DDL and migration records.
@@ -77,6 +93,10 @@ class Command(BaseCommand):
         if set(executor.loader.applied_migrations) - set(executor.loader.disk_migrations):
             raise CommandError('Publicação recusada: migrations aplicadas ausentes nesta versão.')
         self.validate_definitions(executor.loader)
+        validar_definicao(executor.loader)
+        if FISICO in executor.loader.applied_migrations:
+            with connection.cursor() as cursor:
+                verificar_schema(cursor)
         plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
         self.stdout.write('Plano completo de migrations pendentes:')
         for migration, backwards in plan:
@@ -84,6 +104,9 @@ class Command(BaseCommand):
         if any(backwards or (migration.app_label, migration.name) not in AUTHORIZED
                for migration, backwards in plan):
             raise CommandError('Publicação bloqueada: migrations inesperadas. Nenhuma migration foi executada.')
+        if any((m.app_label,m.name)==FISICO for m,_ in plan):
+            if ('estoque','0138_cliente_condicoes_habituais') not in executor.loader.applied_migrations:
+                raise CommandError('Migration 0139 exige a dependência 0138 já aplicada; nenhuma dependência extra será liberada.')
         if plan and CORRECAO in executor.loader.applied_migrations:
             with connection.cursor() as cursor:
                 self.verify_correction_schema(cursor)
@@ -440,3 +463,6 @@ class Command(BaseCommand):
                 raise CommandError('Publicação recusada: chave de estoque.0135 ausente ou incompatível.')
             Command.verify_correction_schema(cursor)
             Command.verify_traceability_schema(cursor)
+            cursor.execute('SELECT EXISTS (SELECT 1 FROM django_migrations WHERE app=%s AND name=%s)', FISICO)
+            if cursor.fetchone()[0]:
+                verificar_schema(cursor)

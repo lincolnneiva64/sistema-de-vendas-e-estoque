@@ -804,6 +804,31 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                 total_venda = Decimal("0.00")
                 for item in itens_validados:
                     produto_bloqueado = Produto.objects.select_for_update().get(pk=item["produto"].pk)
+                    from .estoque_fisico import controle, quantidade_fisica
+                    fisico = controle(produto_bloqueado.pk)
+                    if fisico:
+                        if fisico.saldo is None:
+                            raise ValueError('Aguarde confirmação da referência física do produto.')
+                        solicitado = quantidade_fisica(fisico, item['quantidade'], item['unidade'])
+                        disponivel = fisico.saldo
+                        if item['unidade'].upper() == 'FD':
+                            disponivel = (disponivel // fisico.fator) * fisico.fator
+                        vendido = min(solicitado, disponivel)
+                        divisor = Decimal(fisico.fator) if item['unidade'].upper() == 'FD' else Decimal(1)
+                        if vendido:
+                            quantidade_vendida = Decimal(vendido)/divisor
+                            snapshot = _baixar_estoque_produto(produto_bloqueado.pk,
+                                quantidade_vendida, unidade=item['unidade'])
+                            valor = (quantidade_vendida*item['preco_unitario']).quantize(Decimal('.01'))
+                            itens_para_venda.append(dict(produto=produto_bloqueado,
+                                quantidade=quantidade_vendida, unidade=item['unidade'],
+                                preco_unitario=item['preco_unitario'], valor_total=valor, **snapshot))
+                            total_venda += valor
+                            produtos_estoque_atualizados_ids.add(produto_bloqueado.pk)
+                        if vendido < solicitado:
+                            pedido_pendencias_estoque.append(
+                                f"{produto_bloqueado.nome}: {Decimal(solicitado-vendido)/divisor} {item['unidade']}")
+                        continue
                     quantidade_base, _unidade_base = _quantidade_estoque_para_unidade_base(
                         produto_bloqueado,
                         item["quantidade"],

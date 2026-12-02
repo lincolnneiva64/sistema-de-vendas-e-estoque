@@ -64,6 +64,10 @@ class ProdutoQuerySet(models.QuerySet):
             return super().delete()
 
     def update(self, **kwargs):
+        from .services.estoque_fisico import atualizar_queryset
+        fisico = atualizar_queryset(self, kwargs)
+        if fisico is not None:
+            return fisico
         campos = PRECOS_PRODUTO_CONTROLADOS.intersection(kwargs)
         estrutura = set(kwargs).intersection({'unidade_compra','unidade_venda_1','unidade_venda_2','fator_conversao','vende_fracionado','preco_venda_1','preco_venda_2','precos_canonicos_adotados'})
         if not campos and not estrutura:
@@ -231,7 +235,9 @@ class Produto(models.Model):
             self.autoria_precos = autoria
             if campos_salvos:
                 kwargs["update_fields"] = set(campos_salvos) | {"autoria_precos"}
-            super().save(*args, **kwargs)
+            from .services.estoque_fisico import salvar_produto
+            if not salvar_produto(self, anterior, args, kwargs):
+                super().save(*args, **kwargs)
 
 
 class MovimentacaoEstoqueManual(models.Model):
@@ -3248,3 +3254,6 @@ class EntregaChecklistItem(models.Model):
 
     def __str__(self):
         return f"Checklist entrega #{self.rota_item_id} - item #{self.item_venda_id}"
+
+
+from .models_fisico import EstoqueFisicoIndivisivel, EventoEstoqueFisico  # noqa: E402,F401

@@ -181,6 +181,7 @@ def comprovar(rodada, produto, movimentos, *, travar=False, lote=None):
         if (m.sequencia != posicao + 1 or m.antes != saldo or m.depois is None
                 or m.registrado_em < rodada.ok_em):
             raise ValueError(f'Movimento #{m.pk}: sequência posterior ao OK incompleta.')
+        from estoque.services.estoque_fisico import prova_evento
         d = detalhes.get(m.pk)
         aplicacao = (lote.aplicacoes_marco.get(m.referencia) if lote is not None else AplicacaoAjuste.objects.filter(decisao__movimentacao__produto_id=m.produto_id,
             decisao__movimentacao__estoque_antes=m.antes,
@@ -199,7 +200,14 @@ def comprovar(rodada, produto, movimentos, *, travar=False, lote=None):
                 raise ValueError('Auditoria da aplicação incompatível.')
             prova = dict(observador=m.pk, sequencia=m.sequencia, efeito='0',
                 origem=m.origem, referencia=m.referencia, unidade=aplicacao.unidade,
-                antes=str(m.antes), depois=str(m.depois), produto=m.produto_id)
+                antes=str(m.antes), depois=str(m.depois), produto=m.produto_id, referencia_aplicada=True)
+        elif (evento_fisico := prova_evento(m)) is not None:
+            if evento_fisico.antes is None or evento_fisico.depois is None:
+                raise ValueError('Movimento físico sem referência exata.')
+            prova = dict(observador=m.pk, sequencia=m.sequencia, produto=m.produto_id,
+                origem=m.origem, referencia=m.referencia, antes=str(m.antes), depois=str(m.depois),
+                efeito=str(m.depois-m.antes), evento_fisico=str(evento_fisico.pk),
+                registrado_em=m.registrado_em.isoformat())
         elif d:
             # Immutable attribution identifies the operand and frozen conversion.
             # A manual adjustment's operand is an absolute target, not a delta.

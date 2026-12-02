@@ -398,7 +398,18 @@ def salvar_edicao(request, compra_id):
                 movimento.delete()
         for pk, delta in deltas.items():
             if delta:
-                Produto.objects.filter(pk=pk).update(quantidade=(produtos[pk].quantidade or Decimal("0")) + delta, atualizado_em=timezone.now())
+                from .estoque_fisico import controle, corrigir_compra
+                if controle(pk):
+                    resultado_fisico = corrigir_compra(pk,
+                        [(i.quantidade, i.unidade) for i in itens if i.produto_id == pk],
+                        [(l['quantidade'], l['unidade']) for l in dados['itens'] if l['produto'].pk == pk],
+                        documento=compra.pk, usuario=request.user)
+                    if resultado_fisico:
+                        delta = resultado_fisico[1] - resultado_fisico[0]
+                    else:
+                        delta = Decimal('0')
+                else:
+                    Produto.objects.filter(pk=pk).update(quantidade=(produtos[pk].quantidade or Decimal('0')) + delta, atualizado_em=timezone.now())
                 from inventario.rastreabilidade import identificar
                 identificar(pk, produtos[pk].quantidade, (produtos[pk].quantidade or Decimal("0")) + delta, "edicao_compra", f"Compra #{compra.pk}")
         afetados_catalogo = []

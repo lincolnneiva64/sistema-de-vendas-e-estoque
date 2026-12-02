@@ -83,6 +83,7 @@ class PostgreSQLSemMigrationsRunner(DiscoverRunner):
         from importlib import import_module
         with connection.cursor() as cursor:
             cursor.execute(import_module('inventario.migrations.0007_auditoria_ajuste_imutavel').SQL)
+            cursor.execute(import_module('estoque.services.estoque_fisico_sql').SQL)
         # Baseline fixtures normally supplied by locacoes.0001 RunPython. The
         # guarded schema-only bootstrap intentionally does not run that migration.
         import_module('locacoes.migrations.0001_initial').criar_configuracoes_iniciais(apps, None)

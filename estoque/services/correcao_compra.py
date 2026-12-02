@@ -395,7 +395,18 @@ def aplicar(request, compra_id, automatica=False):
         for pk, delta in plano["deltas"].items():
             if delta:
                 p = plano["produtos"][pk]; velho=Decimal(p.quantidade or 0); novo=velho+delta
-                Produto.objects.filter(pk=pk).update(quantidade=novo,atualizado_em=timezone.now())
+                from .estoque_fisico import controle, corrigir_compra
+                if controle(pk):
+                    resultado_fisico = corrigir_compra(pk,
+                        [(i.quantidade, i.unidade) for i in ItemCompra.objects.filter(compra=compra, produto_id=pk)],
+                        [(l['quantidade'], l['unidade']) for l in plano['linhas'] if l['produto'].pk == pk],
+                        documento=compra.pk, usuario=request.user)
+                    if resultado_fisico:
+                        velho, novo, _ = resultado_fisico
+                    else:
+                        novo = velho
+                else:
+                    Produto.objects.filter(pk=pk).update(quantidade=novo,atualizado_em=timezone.now())
                 from inventario.rastreabilidade import identificar
                 identificar(pk,velho,novo,"edicao_compra",f"Correção {token['operacao']} - Compra #{compra.pk}")
         etapa_correcao("estoque")

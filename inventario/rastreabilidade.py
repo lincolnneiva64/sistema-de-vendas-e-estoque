@@ -22,12 +22,20 @@ def contexto_venda(func):
     def wrapped(*args, **kwargs):
         dados = kwargs.get("dados", {})
         tipo = "consumo_proprio" if "consumo" in str(dados.get("tipo_pagamento", "")).lower() else "venda"
-        token = _venda.set({"origem": tipo, "referencia": f"Venda #{dados['venda_id']}" if dados.get("venda_id") else "Gravação de venda", "registros": []})
+        usuario = kwargs.get('usuario')
+        token = _venda.set({"origem": tipo, "referencia": f"Venda #{dados['venda_id']}" if dados.get("venda_id") else "Gravação de venda", "registros": [],
+            "usuario": getattr(usuario, 'pk', None),
+            "usuario_nome": usuario.get_username() if getattr(usuario, 'is_authenticated', False) else ''})
         try:
             return func(*args, **kwargs)
         finally:
             _venda.reset(token)
     return wrapped
+
+
+def autoria_venda():
+    contexto = _venda.get() or {}
+    return {campo: contexto[campo] for campo in ('usuario', 'usuario_nome') if contexto.get(campo) is not None}
 
 
 def identificar(produto_id, antes, depois, origem, referencia="", using="default"):

@@ -1,11 +1,31 @@
 {
-  "published_commit": "ee5d1997a9de97e27705054b55c83a8cfb8edaab",
+  "published_commit": "d00d2d4166ae53805dd5bcfcdc91638f6a213608",
   "reviewed_changes": {
-    "estoque/views.py": "0bf6180e4a157339946188df3ddc3bdc8a832045acffe2b7606667e74f167713",
-    "estoque/templates/estoque/receber_cliente_confirmado.html": "b6c21896557e5375e9ab0d14c006908445546a2eccfa7460e1f975b5c5698cd3",
-    "estoque/templates/estoque/compras_sugestao_fornecedor_whatsapp.html": "b3770f7f5e7e1ec627b748ca7f073476ff1055f44ebb9f93d331ffcce55dc6f3",
-    "estoque/tests_recibo_copia_whatsapp.py": "e341e4385981ee6ec36762db8a960abe3c38ae493fcd8ba5bf05d4d944af581a",
-    "estoque/tests_lista_copia_whatsapp.py": "af98d6891f2b9098f4dbb8714513889e1ddd173c7d63a69e4ceae3604590753f",
-    "estoque/tests.py": "dee8cfc20d01e7ec776b645d8ff00714cb192df44fed93a76ef640fe41aab721"
+    "estoque/migrations/0139_estoque_fisico_indivisivel.py": "0837ae7a2de92ae6af9c8256df97d39ec59cea962ee37d5f1b222518ca45fd02",
+    "estoque/models.py": "7f032934fe6462155e6a828fe1a345233e105ec20f1e460e15762d218d7eedf2",
+    "estoque/models_fisico.py": "ffbe3bd417b5c3a3b2fcdecd54837c6e965ef9763335161b6504ab5c0445009c",
+    "estoque/services/correcao_compra.py": "6c852e26cf335d9169b37e68140274359b73b74de5392cbebc81f24bdbc62149",
+    "estoque/services/edicao_compra.py": "1e90f39512b1046a28ab3c423072c2d5d6df0116662b7ec0c031da415524710b",
+    "estoque/services/estoque_fisico.py": "95d40d9e77bf7dae6cc670daa5c1807d4cf780a40277c37654c3da153aa818f9",
+    "estoque/services/estoque_fisico_sql.py": "357a16e56cbab59b4828f575292e7aeddb5a154de3338c3b2e0e0226a0ca0d18",
+    "estoque/services/estoque_manual.py": "30621164206f6fe185693f645f984b47e33692e8ac553ee80b88fcc88faab658",
+    "estoque/services/vendas.py": "dc5fe3cda02e1a186604ff8713f82aaf28fe32fd5b67b125735b345b68959c5e",
+    "estoque/views.py": "11c257b139111725a4595d0f5a4076e33193602e46bc38c2c4cc43e119dd8052",
+    "inventario/ajustes.py": "8fd56c0c4685641c99ee08a2c72711586eeabcee6cf141c666c37a06b5a159f6",
+    "inventario/apresentacao.py": "9971785f86f7ccd5a5812fa23223d92e2762f6eaf48866943d31b66560971374",
+    "inventario/compatibilidade_estoque_fisico_probe.py": "6bdb32fe52c8c6bf4ff12a0155dba6c94af12d2671dab2a2142b2908b54a9eff",
+    "inventario/conversao_fisica.py": "fedd99e2f331cf5d699e5d32cc7a3124551e9398ff3a4bdd68d7b2554417a898",
+    "inventario/extrato_apresentacao.py": "a4e8ee091b770ec8e19afaf683e1b16a78630feba606afee7107f15fb6606b6e",
+    "inventario/management/commands/publicar_cancelamento.py": "e4337c83261ea6ba637cc10beaa7d9a2b6bc21e6c3caa3921891e77f6cb12497",
+    "inventario/marco_fisico.py": "00ae1bfd780f14d89e5de2a5a69050da31eb2e2238fc3034fb4e2869e284e7c8",
+    "inventario/publicacao_estoque_fisico.py": "298ad5f91562e079a71324413817d0e2e5b3ed29c4e56935c9409d59c64670e6",
+    "inventario/rastreabilidade.py": "7fa763f53f3025f7da83b7a2d730d051d569785287a4d4c78cb835cfccd943e5",
+    "inventario/templates/inventario/previa_produtos_ajuste.html": "fc1f9164f0a37bb8c4df1b6abb35e31e53dd3ddd1d554a4ffb5900570c50353f",
+    "inventario/templates/inventario/representacao_detalhes.html": "446539bc6a76d3373da627546e72df8393d0d118644b89f1322aac82d9a5930b",
+    "inventario/test_runner_confiabilidade.py": "fc29aa3645a8e6b90053a6aeafb79b14abc8b563b06dd042516ff8f830b51e10",
+    "inventario/tests_estoque_fisico_indivisivel.py": "bb52c239ccf824b86f6eb4ba2cbc543a57c0bda79bc70ba6d2180d2f0810e5f3",
+    "inventario/tests_legados_preparacao_fisica.py": "05e77ce63aa83b4666611a5e79467e567547bcf0ce210d3fc18dbfceeef0e437",
+    "inventario/tests_publicacao_estoque_fisico.py": "795e8c4cbd0f0082841819892d90d348f041b35a7169a2131a7bbd520d6fa249",
+    "sistema/settings.py": "e8a20f082400175ce4397d1f1de1b3f371c6dfbbe2e510064f68b86e8ed86119"
   }
 }

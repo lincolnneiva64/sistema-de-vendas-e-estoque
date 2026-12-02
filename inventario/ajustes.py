@@ -79,7 +79,10 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
         resultado['documentos'] = documentos
         from .marco_fisico import REGRA, previa as previa_marco
         diferenca_ok = rodada.contado_base - rodada.esperado
-        projecao = previa_marco(rodada.contado_base, documentos, produto.quantidade)
+        from estoque.services.estoque_fisico import projetar_conferencia
+        projecao = projetar_conferencia(rodada, documentos, produto.quantidade)
+        if projecao is None:
+            projecao = previa_marco(rodada.contado_base, documentos, produto.quantidade)
         resultante, diferenca = projecao['resultante'], projecao['diferenca']
         resultado.update(projecao)
         dados = dict(regra=REGRA, diferenca_ok=str(diferenca_ok), inventario=item.inventario_id, item=item.pk, produto=produto.pk,
@@ -90,6 +93,8 @@ def avaliar(rodada, produto=None, travar_documentos=False, *, _lote=None):
             diferenca=str(diferenca), resultante=str(resultante),
             sinais=[])  # Pre-OK signals remain in their original audit journal.
 
+        if projecao.get('saldo_fisico') is not None:
+            dados['saldo_fisico'] = projecao['saldo_fisico']
         fisico = representacao_fisica(rodada)
         if fisico:
             dados['representacao_fisica'] = fisico
@@ -254,9 +259,16 @@ def _gravar_aplicacoes(usuario, inventario_id, avaliacoes):
     """
     # The existing bulk writer still handles every nonzero correction. Zero
     # references use the same proposal journal without a fictional stock write.
+    fisicas = [e for e in avaliacoes if e[3].get('saldo_fisico') is not None]
+    if len(avaliacoes) > 1 and fisicas:
+        return [registro for e in avaliacoes for registro in _gravar_aplicacoes(usuario, inventario_id, [e])]
     zeradas = [e for e in avaliacoes if e[3]['diferenca'] == 0]
     if zeradas:
         from .marco_fisico import registrar_sem_ajuste
+        from estoque.services.estoque_fisico import escrever
+        for pr, r, p, a in zeradas:
+            if a.get('saldo_fisico') is not None:
+                escrever(p.pk, saldo=a['saldo_fisico'], evidencia={'conferencia': inventario_id, 'proposta': str(pr.pk), 'usuario': usuario.pk})
         resultados = [registrar_sem_ajuste(usuario, pr, r, a) for pr, r, p, a in zeradas]
         restantes = [e for e in avaliacoes if e[3]['diferenca'] != 0]
         return resultados + (_gravar_aplicacoes(usuario, inventario_id, restantes) if restantes else [])

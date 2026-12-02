@@ -11663,9 +11663,16 @@ def compras_nova(request):
                     )
 
                     produto = Produto.objects.select_for_update().get(pk=item["produto"].pk)
-                    produto.quantidade = Decimal(str(produto.quantidade or "0")) + item["quantidade"]
+                    antes_fisico = produto.quantidade
+                    from estoque.services.estoque_fisico import controle, escrever
+                    fisico = controle(produto.pk)
+                    if fisico:
+                        _, produto.quantidade, _ = escrever(produto.pk, quantidade=item['quantidade'],
+                            unidade=item['unidade'], evidencia={'fluxo': 'compra', 'documento': compra.pk})
+                    else:
+                        produto.quantidade = Decimal(str(produto.quantidade or "0")) + item["quantidade"]
                     produto.save(update_fields=["quantidade", "atualizado_em"])
-                    identificar(produto.pk, produto.quantidade - item["quantidade"], produto.quantidade, "compra", f"Compra #{compra.pk}")
+                    identificar(produto.pk, antes_fisico if fisico else produto.quantidade - item["quantidade"], produto.quantidade, "compra", f"Compra #{compra.pk}")
 
                     ProdutoFornecedor.objects.update_or_create(
                         produto=produto,
@@ -12320,12 +12327,20 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
                 ).quantize(Decimal("0.01"))
                 item.save(update_fields=["preco_compra_anterior"])
 
-            produto.quantidade = Decimal(str(produto.quantidade or "0")) + item.quantidade
+            from estoque.services.estoque_fisico import controle, escrever
+            fisico = controle(produto.pk)
+            antes_fisico = produto.quantidade
+            if fisico:
+                _, produto.quantidade, _ = escrever(produto.pk, quantidade=item.quantidade,
+                    unidade=item.unidade, evidencia={'fluxo': 'compra', 'documento': compra.pk})
+            else:
+                produto.quantidade = Decimal(str(produto.quantidade or "0")) + item.quantidade
             # A entrada fisica nao aprova os precos legados. A linha ja esta
             # bloqueada; valide os precos somente na conclusao da revisao.
-            Produto.objects.filter(pk=produto.pk).update(
-                quantidade=produto.quantidade, atualizado_em=timezone.now())
-            identificar(produto.pk, produto.quantidade - item.quantidade, produto.quantidade, "compra", f"Compra #{compra.pk}")
+            if not fisico:
+                Produto.objects.filter(pk=produto.pk).update(
+                    quantidade=produto.quantidade, atualizado_em=timezone.now())
+            identificar(produto.pk, antes_fisico if fisico else produto.quantidade - item.quantidade, produto.quantidade, "compra", f"Compra #{compra.pk}")
             if produto.pk in atualizar_custo_produto_ids and produto.preco_compra != item.preco_unitario:
                 custos.append({"produto": produto, "preco_unitario": item.preco_unitario})
             if compra.fornecedor_id:
@@ -13536,9 +13551,21 @@ def compra_corrigir_itens(request, pk):
                     estoque_novo = (produto.quantidade or Decimal("0.000")) + delta
                     if estoque_novo < Decimal("0.000"):
                         raise ValueError(f"A correcao deixaria o estoque de {produto.nome} negativo.")
-                    produto.quantidade = estoque_novo
-                    produto.save(update_fields=["quantidade", "atualizado_em"])
-                    identificar(produto.pk, estoque_novo - delta, estoque_novo, "edicao_compra", f"Compra #{compra.pk}")
+                    from estoque.services.estoque_fisico import controle, corrigir_compra
+                    if controle(produto.pk):
+                        antigos_fisicos = [(i.quantidade, i.unidade) for i, _, _, _, _ in planos_existentes if i.produto_id == produto_id]
+                        novos_fisicos = [(q, i.unidade) for i, remover, q, _, _ in planos_existentes if not remover and i.produto_id == produto_id]
+                        novos_fisicos += [(q, p.unidade_compra) for p, q, _, _ in planos_novos if p.pk == produto_id]
+                        efeito_fisico = corrigir_compra(produto_id, antigos_fisicos, novos_fisicos, documento=compra.pk, usuario=request.user)
+                        if efeito_fisico:
+                            antes_fisico, estoque_novo, _ = efeito_fisico
+                            delta = estoque_novo - antes_fisico
+                        else:
+                            estoque_novo, delta = produto.quantidade, Decimal(0)
+                    else:
+                        produto.quantidade = estoque_novo
+                        produto.save(update_fields=['quantidade', 'atualizado_em'])
+                    identificar(produto.pk, estoque_novo - delta, estoque_novo, 'edicao_compra', f'Compra #{compra.pk}')
 
                 for item, remover, quantidade, preco, subtotal in planos_existentes:
                     if remover:
@@ -14169,9 +14196,14 @@ def _compra_excluir_transacional(request, pk):
                 if novo_estoque < 0:
                     novo_estoque = Decimal("0.000")
 
-                produto.quantidade = novo_estoque
-                produto.save(update_fields=["quantidade", "atualizado_em"])
-                identificar(produto.pk, quantidade_atual, novo_estoque, "estorno_compra", f"Compra #{compra.pk}")
+                from estoque.services.estoque_fisico import controle, escrever
+                if controle(produto.pk):
+                    quantidade_atual, novo_estoque, _ = escrever(produto.pk, quantidade=item.quantidade,
+                        unidade=item.unidade, sinal=-1, evidencia={'fluxo': 'estorno_compra', 'documento': compra.pk, 'usuario': request.user.pk})
+                else:
+                    produto.quantidade = novo_estoque
+                    produto.save(update_fields=['quantidade', 'atualizado_em'])
+                identificar(produto.pk, quantidade_atual, novo_estoque, 'estorno_compra', f'Compra #{compra.pk}')
 
         if compra.status == Compra.STATUS_FINALIZADA:
             for item in itens:
@@ -22403,6 +22435,10 @@ def _quantidade_estoque_para_unidade_base(produto, quantidade, unidade=None, val
 
 
 def _estoque_disponivel_na_unidade(produto, unidade=None):
+    from estoque.services.estoque_fisico import controle
+    fisico = controle(produto.pk)
+    if fisico and fisico.saldo is not None and str(unidade or '').strip().upper() == fisico.unidade:
+        return Decimal(fisico.saldo)
     estoque_base = Decimal(produto.quantidade or 0)
     unidade_recebida = _normalizar_unidade_estoque(unidade)
     unidade_fracionada_norm = _normalizar_unidade_estoque(produto.unidade_venda_2)
@@ -22636,6 +22672,14 @@ def _baixar_estoque_produto(
         f"quantidade_base_comparada={quantidade_base} {unidade_base or ''}".strip(),
         f"estoque_comparacao={estoque_disponivel_unidade} {unidade or unidade_base or ''}".strip(),
     )
+    from estoque.services.estoque_fisico import controle, escrever
+    fisico = controle(produto.pk)
+    if fisico:
+        antes, depois, evento = escrever(produto.pk, quantidade=quantidade,
+            unidade=unidade or unidade_base, sinal=-1, evidencia={'fluxo': 'venda'})
+        identificar(produto.pk, antes, depois, 'venda')
+        return dict(estoque_antes=antes, estoque_movimentado=antes-depois,
+                    estoque_depois=depois, estoque_unidade_snapshot=unidade_base)
     if estoque_atual < quantidade_movimento:
         print(
             "[venda estoque bloqueio]",
@@ -22687,6 +22731,12 @@ def _devolver_estoque_produto(
         else _quantidade_estoque_inteira(quantidade_base, nome, _unidade_base)
     )
     estoque_atual = _quantidade_decimal_estoque(produto.quantidade)
+    from estoque.services.estoque_fisico import controle, escrever
+    if controle(produto.pk):
+        antes, depois, evento = escrever(produto.pk, quantidade=quantidade,
+            unidade=unidade or _unidade_base, sinal=1, evidencia={'fluxo': 'devolucao_venda'})
+        identificar(produto.pk, antes, depois, 'devolucao_venda')
+        return antes, depois
     produto.quantidade = (estoque_atual + quantidade_movimento).quantize(Decimal("0.001"))
     Produto.objects.filter(pk=produto.pk).update(
         quantidade=produto.quantidade,
@@ -22719,6 +22769,10 @@ def _baixar_estoque_movimentos(movimentos):
 
 
 def _snapshot_item_venda_quantidade_atual(produto, quantidade, unidade):
+    from estoque.services.estoque_fisico import snapshot_venda
+    fisico = snapshot_venda(produto, quantidade, unidade)
+    if fisico:
+        return fisico
     quantidade_base, unidade_base = _quantidade_estoque_para_unidade_base(produto, quantidade, unidade)
     quantidade_movimentada = (
         quantidade_base

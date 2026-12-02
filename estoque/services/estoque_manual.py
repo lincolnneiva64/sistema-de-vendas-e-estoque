@@ -64,6 +64,11 @@ def conferir_ou_ajustar_estoque(
         if estoque_depois < QUANTIDADE_ZERO:
             raise ValueError("O novo estoque nao pode ser negativo.")
 
+    from .estoque_fisico import ajustar_base
+    fisico = None
+    if tipo == MovimentacaoEstoqueManual.TIPO_AJUSTE:
+        fisico = ajustar_base(produto.pk, estoque_depois, dict(fluxo='ajuste_manual',
+            usuario=getattr(usuario, 'pk', None), motivo=motivo, observacao=observacao))
     diferenca = (estoque_depois - estoque_antes).quantize(QUANTIDADE_ZERO)
     agora = timezone.now()
     atualizacoes = {
@@ -75,6 +80,8 @@ def conferir_ou_ajustar_estoque(
     if tipo == MovimentacaoEstoqueManual.TIPO_AJUSTE or produto.quantidade is None:
         atualizacoes["quantidade"] = estoque_depois
 
+    if fisico:
+        atualizacoes.pop('quantidade', None)
     Produto.objects.filter(pk=produto.pk).update(**atualizacoes)
     produto.quantidade = estoque_depois
     produto.estoque_conferido = True

@@ -48,6 +48,10 @@ def representacao_fisica(rodada):
     integer's canonical projection. Otherwise its equivalence stays approximate.
     All returned numbers are strings so the existing signed JSON audit can freeze them.
     """
+    from estoque.services.estoque_fisico import representacao
+    especial = representacao(rodada)
+    if especial:
+        return especial
     cadastro = cadastro_contagem(rodada.item)
     if not (cadastro.get('fracionado') or avulsos_fisicos(cadastro)) or cadastro.get('secundaria') != 'UN':
         return {}
