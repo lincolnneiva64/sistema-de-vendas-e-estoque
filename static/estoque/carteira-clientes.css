@@ -35,7 +35,7 @@ body:has(.relatorios-carteira) .atalho-despesa-global { position: static !import
 .carteira-localidades .carteira-tabela thead th:nth-child(6) { text-align: left; }
 .carteira-localidades .carteira-tabela td:is(.localidades-positivo, .localidades-negativo) { font-weight: 700; }
 @media (min-width: 761px) {
-  .carteira-localidades .carteira-tabela { max-height: min(70vh, 640px); overflow: auto; scrollbar-gutter: stable; }
+  .carteira-localidades .carteira-tabela { max-height: min(112vh, 1024px); overflow: auto; scrollbar-gutter: stable; }
   .carteira-localidades .carteira-tabela thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 #91a5bd; }
 }
 .carteira-localidades .localidades-cliente-nome { color: #174c83; }

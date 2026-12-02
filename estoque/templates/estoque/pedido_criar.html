@@ -2001,6 +2001,8 @@
             }
         }
 
+.sugestao-precos { display: block; white-space: normal; margin-top: 4px; line-height: 1.4; }
+#sugestoes-condicao { min-height: 40px; font: inherit; max-width: 100%; }
 </style>
 <link rel="stylesheet" href="/static/estoque/form-fields.css?v=1">
 </head>
@@ -2173,6 +2175,10 @@
                         <button type="button" class="btn-sugestoes-modo" id="btn-sugestoes-sem">Pedido sem sugestao</button>
                     </div>
                     <div class="sugestoes-lista-controles">
+                        <label for="sugestoes-condicao">Preços para</label>
+                        <select id="sugestoes-condicao" aria-label="Condição dos preços sugeridos">
+                            <option value="vista">À vista</option><option value="prazo">A prazo</option>
+                        </select>
                         <button type="button" class="btn-sugestoes-limpar" id="btn-sugestoes-limpar">Limpar sugestoes</button>
                         <button type="button" class="btn-sugestoes-toggle" id="btn-sugestoes-toggle" style="display: none;">Ver mais sugestoes</button>
                     </div>
@@ -2187,7 +2193,7 @@
                             <tr>
                                 <th class="sugestoes-col-produto">Produto</th>
                                 <th class="sugestoes-col-qtd">Ultima qtd</th>
-                                <th class="sugestoes-col-preco">Ultimo preco</th>
+                                <th class="sugestoes-col-preco">Preço atual</th>
                                 <th class="sugestoes-col-data">Ultima compra</th>
                                 <th class="sugestoes-col-vezes">Vezes</th>
                                 <th class="sugestoes-col-estoque">Estoque atual</th>
@@ -2422,6 +2428,9 @@
         const limiteSugestoesCliente = 10;
         let sugestoesClienteRequisicao = 0;
         let sugestoesClienteLista = [];
+        const sugestoesCondicao = document.getElementById("sugestoes-condicao");
+        let sugestoesAbort = null;
+        sugestoesCondicao.addEventListener("change", carregarSugestoesCliente);
         let sugestoesClienteExpandida = false;
         let sugestoesClienteAtivas = true;
         let manterTelaNasSugestoes = false;
@@ -2586,9 +2595,10 @@
 
         function renderizarSugestoesCliente() {
             sugestoesClienteTbody.innerHTML = "";
+            const incluidos = new Set(itens.map(item => String(item.produto_id)));
+            const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id)));
             const sugestoesVisiveis = sugestoesClienteExpandida
-                ? sugestoesClienteLista
-                : sugestoesClienteLista.slice(0, limiteSugestoesCliente);
+                ? pendentes : pendentes.slice(0, limiteSugestoesCliente);
 
             sugestoesVisiveis.forEach((sugestao, index) => {
                 const produtoSugestaoId = escaparHtml(sugestao.produto_id);
@@ -2597,20 +2607,24 @@
                 tr.dataset.sugestaoProdutoId = String(sugestao.produto_id || "");
                 tr.dataset.sugestaoLabel = `Sugestao ${index + 1}`;
                 tr.innerHTML = `
-                    <td class="sugestoes-col-produto" data-label="Produto"><span class="sugestao-produto">${escaparHtml(sugestao.produto)}</span></td>
-                    <td class="sugestoes-col-qtd" data-label="Ultima qtd">${escaparHtml(sugestao.quantidade)}</td>
-                    <td class="sugestoes-col-preco" data-label="Ultimo preco">${escaparHtml(sugestao.preco)}</td>
+                    <td class="sugestoes-col-produto" data-label="Produto"><span class="sugestao-produto">${escaparHtml(sugestao.produto)}</span>
+                        <small class="sugestao-precos">${escaparHtml(sugestao.relacao_embalagem || "")}</small>
+                        ${(sugestao.precos_exibicao || []).map(texto => `<small class="sugestao-precos">${escaparHtml(texto)}</small>`).join("")}</td>
+                    <td class="sugestoes-col-qtd" data-label="Ultima qtd">${escaparHtml(sugestao.quantidade)} ${escaparHtml(sugestao.unidade)}</td>
+                    <td class="sugestoes-col-preco" data-label="Preço atual">${escaparHtml(sugestao.preco)} / ${escaparHtml(sugestao.unidade)}
+                        <small class="sugestao-precos">Histórico: ${escaparHtml(sugestao.preco_historico)} / ${escaparHtml(sugestao.unidade_historica)}</small></td>
                     <td class="sugestoes-col-data" data-label="Ultima compra">${escaparHtml(sugestao.data)}</td>
                     <td class="sugestoes-col-vezes" data-label="Vezes">${escaparHtml(sugestao.frequencia)}</td>
-                    <td class="sugestoes-col-estoque" data-label="Estoque atual">${escaparHtml(formatarEstoqueSugestao(sugestao.estoque))}</td>
+                    <td class="sugestoes-col-estoque" data-label="Estoque atual">${escaparHtml(formatarEstoqueSugestao(sugestao.estoque))} ${escaparHtml(sugestao.estoque_unidade)}
+                        <small class="sugestao-precos">${sugestao.atende_estoque ? "Atende à quantidade sugerida agora" : "Confirmar estoque e entrega futura"}</small></td>
                     <td class="sugestoes-col-qtd-pedido" data-label="Qtd pedido">
                         <span class="sugestao-qtd-controle sugestao-qtd-controle-simples">
-                            <input type="text" class="sugestao-qtd-input" value="${escaparHtml(quantidadeInteiraSugestao(sugestao.quantidade))}" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" data-suggestion-quantity data-sugestao-qtd="${produtoSugestaoId}" aria-label="Quantidade do pedido para ${escaparHtml(sugestao.produto)}">
+                            <input type="text" class="sugestao-qtd-input" value="${escaparHtml(sugestao.quantidade)}" inputmode="decimal" enterkeyhint="done" autocomplete="off" data-suggestion-quantity data-sugestao-qtd="${produtoSugestaoId}" aria-label="Quantidade do pedido para ${escaparHtml(sugestao.produto)}">
                         </span>
                     </td>
                     <td class="sugestoes-col-acao" data-label="Acao">
                         <span class="sugestao-acoes-linha sugestao-acoes-linha-simples">
-                            <button type="button" class="btn-sugestao-adicionar" data-suggestion-add data-sugestao-adicionar="${produtoSugestaoId}">Adicionar</button>
+                            <button type="button" class="btn-sugestao-adicionar" data-suggestion-add data-sugestao-adicionar="${produtoSugestaoId}" ${sugestao.pode_adicionar ? "" : "disabled"}>Adicionar</button>
                             <button type="button" class="btn-sugestao-remover" data-suggestion-remove data-suggestion-dismiss data-sugestao-ignorar="${produtoSugestaoId}" aria-label="Remover sugest?o">Remover</button>
                         </span>
                     </td>
@@ -2618,19 +2632,14 @@
                 sugestoesClienteTbody.appendChild(tr);
             });
 
-            if (sugestoesClienteLista.length > limiteSugestoesCliente) {
+            if (pendentes.length > limiteSugestoesCliente) {
                 btnSugestoesToggle.style.display = "inline-flex";
                 btnSugestoesToggle.textContent = sugestoesClienteExpandida ? "Mostrar menos" : "Ver mais sugestoes";
             } else {
                 btnSugestoesToggle.style.display = "none";
             }
 
-            const primeiroInputQtdSugestao = sugestoesClienteTbody.querySelector("[data-suggestion-quantity]");
-            if (primeiroInputQtdSugestao) {
-                window.setTimeout(() => {
-                    primeiroInputQtdSugestao.select();
-                }, 80);
-            }
+
         }
 
         function atualizarModoSugestoesCliente() {
@@ -2639,6 +2648,7 @@
         }
 
         function limparSugestoesClienteVisualmente(mensagem) {
+            if (sugestoesAbort) sugestoesAbort.abort();
             sugestoesClienteRequisicao += 1;
             sugestoesClienteLista = [];
             sugestoesClienteExpandida = false;
@@ -2669,6 +2679,7 @@
 
         function carregarSugestoesCliente() {
             const clienteId = clientePedido.value;
+            if (sugestoesAbort) sugestoesAbort.abort();
             sugestoesClienteRequisicao += 1;
             const requisicaoAtual = sugestoesClienteRequisicao;
 
@@ -2685,8 +2696,13 @@
             mostrarSugestoesCliente([], "Carregando sugestoes do cliente...");
             const url = new URL(sugestoesClienteUrl, window.location.origin);
             url.searchParams.set("sugestoes_cliente_id", clienteId);
+            url.searchParams.set("condicao", sugestoesCondicao.value);
+            sugestoesAbort = new AbortController();
+            const controle = sugestoesAbort;
+            const prazo = window.setTimeout(() => controle.abort(), 4000);
 
             fetch(url.toString(), {
+                signal: controle.signal,
                 headers: {
                     "Accept": "application/json",
                     "X-Requested-With": "XMLHttpRequest"
@@ -2701,18 +2717,16 @@
                 .then((data) => {
                     if (requisicaoAtual !== sugestoesClienteRequisicao) return;
                     mostrarSugestoesCliente(data.sugestoes || []);
-                    manterSugestoesClienteVisiveis();
                 })
                 .catch(() => {
                     if (requisicaoAtual !== sugestoesClienteRequisicao) return;
-                    mostrarSugestoesCliente([], "Nao foi possivel carregar sugestoes deste cliente agora.");
-                    manterSugestoesClienteVisiveis();
-                });
+                    mostrarSugestoesCliente([], "Sugestões indisponíveis agora. Continue lançando os produtos.");
+                }).finally(() => window.clearTimeout(prazo));
         }
 
         function prepararSugestoesClienteInicial() {
             atualizarModoSugestoesCliente();
-            mostrarSugestoesCliente([], "Selecione um cliente para consultar sugestoes pelas ultimas compras.");
+            carregarSugestoesCliente();
         }
 
         function numeroDaSugestao(valor) {
@@ -2840,7 +2854,8 @@
             const inputQtd = linhaSugestao
                 ? linhaSugestao.querySelector("[data-suggestion-quantity]")
                 : sugestoesClienteTbody.querySelector(`[data-sugestao-qtd="${produtoIdReal}"]`);
-            const quantidade = Math.max(1, Math.trunc(numeroDaSugestao(inputQtd ? inputQtd.value : sugestao.quantidade)) || 1);
+            const quantidade = numeroDaSugestao(inputQtd ? inputQtd.value : sugestao.quantidade);
+            if (!sugestao.pode_adicionar) return;
             const precoUnitario = numeroDaSugestao(sugestao.preco_valor);
             const produto = produtos.find((item) => String(item.id) === produtoIdReal) || {
                 id: produtoIdReal,
@@ -2870,7 +2885,7 @@
                 return;
             }
 
-            const unidade = sugestao.unidade || produto.unidade || "";
+            const unidade = sugestao.unidade;
             const valorTotal = quantidade * precoUnitario;
             itens.push({
                 produto_id: produto.id,
@@ -2886,22 +2901,13 @@
             const indexAdicionado = itens.length - 1;
             atualizarTabela();
             removerSugestaoClientePorProdutoId(produtoIdReal);
-            mostrarMensagem("sucesso", "Sugestao adicionada ao pedido.");
+            const estoque = sugestao.estoque === null ? NaN : numeroDaSugestao(sugestao.estoque);
+            mostrarMensagem("sucesso", Number.isFinite(estoque) && quantidade <= estoque
+                ? "Sugestão adicionada ao pedido."
+                : "Sugestão adicionada. Confirme o estoque para a entrega futura.");
             mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
 
-            window.setTimeout(() => {
-                if (sugestoesClienteCard) {
-                    sugestoesClienteCard.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
 
-                const proximoInputQtdSugestao = sugestoesClienteTbody.querySelector("[data-suggestion-quantity]");
-                if (proximoInputQtdSugestao) {
-                    window.setTimeout(() => {
-                        proximoInputQtdSugestao.focus({ preventScroll: true });
-                        proximoInputQtdSugestao.select();
-                    }, 250);
-                }
-            }, 3000);
         }
 
         function mostrarMensagem(tipo, texto) {
@@ -3689,6 +3695,7 @@
             document.getElementById("resumo-qtd-itens").textContent = itens.length;
             document.getElementById("resumo-total").textContent = formatarMoeda(totalPedido);
             itensJson.value = JSON.stringify(itens);
+            renderizarSugestoesCliente();
         }
 
         produtoBusca.addEventListener("input", () => {

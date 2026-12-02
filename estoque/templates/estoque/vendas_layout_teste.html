@@ -2655,6 +2655,7 @@ td:first-child {
             <button type="button" id="btnGravarVenda" class="acao-venda-btn primaria">Gravar Venda</button>
             <button type="button" id="btnVisualizarVenda" class="acao-venda-btn secundaria">Visualizar Venda</button>
             <button type="button" id="btnConsultarVendas" class="acao-venda-btn secundaria">Consultar Vendas</button>
+            <button type="button" id="btnSugestoesProdutosVenda" class="acao-venda-btn secundaria" aria-haspopup="dialog">Sugestões de produtos</button>
             </div>
             <div id="vendaGravadaBloco" class="venda-gravada-bloco acoes-venda-grupo" aria-label="Acoes de separacao">
                 <label class="venda-gravada-responsavel" for="responsavelSeparacaoVendaGravada">
@@ -3969,6 +3970,7 @@ let vendaToastTimer = null;
 let resolverConfirmacaoVenda = null;
 
 function mostrarToastVenda(mensagem, opcoes = {}) {
+    if (mostrarToastVenda.capturar) { mostrarToastVenda.capturar(mensagem); return; }
     if (!vendaToast) return;
 
     vendaToast.textContent = mensagem;
@@ -5141,6 +5143,7 @@ if (navegacaoMobileVenda()) {
 
 });
 function mostrarAviso(mensagem, campo = null, selecionar = false) {
+    if (mostrarAviso.capturar) { mostrarAviso.capturar(mensagem); return; }
     let aviso = document.getElementById("aviso-validacao");
 
     if (!aviso) {
@@ -6031,6 +6034,7 @@ function validarPrecoAcimaDoCustoVenda(produtoOption, precoNumero, unidadeTexto)
         mostrarAviso(
             'Preço de venda abaixo do custo!', preco, true);
         const aviso = document.getElementById('aviso-validacao');
+        if (!aviso) return false;
         Object.assign(aviso.style, {
             minWidth: '0', width: 'max-content', maxWidth: 'calc(100vw - 24px)',
             boxSizing: 'border-box', padding: '12px 14px', fontSize: '16px', zIndex: '10001',
@@ -6535,6 +6539,7 @@ function preencherProximoProdutoDepoisDeAdicionar(produtoValorAtual, produtoNome
 }
 /* ===== FIM PROXIMO PRODUTO AUTOMATICO AO ADICIONAR - CHATGPT 2026-06-10 ===== */
 function adicionarItemVendaAtual() {
+    const origemSugestao = Boolean(arguments[0] && arguments[0].origemSugestao);
     if (window.salesOffline.active && !window.salesOffline.available && !linhaSelecionada) {
         mostrarToastVenda('Dados de vendas não preparados neste dispositivo. Conecte-se e use Status → Preparar dados de vendas.');
         return false;
@@ -6646,7 +6651,7 @@ function adicionarItemVendaAtual() {
     }
 
     linhaProdutoIniciadaVenda = false;
-    const preencheuProximo = preencherProximoProdutoDepoisDeAdicionar(produtoValor, produtoNome);
+    const preencheuProximo = !origemSugestao && preencherProximoProdutoDepoisDeAdicionar(produtoValor, produtoNome);
 
     if (!preencheuProximo) {
         produto.value = "";
@@ -6661,12 +6666,133 @@ function adicionarItemVendaAtual() {
         historicoProdutoCliente.textContent = "";
 
         garantirTipoVendaEdicaoConsumoProprio();
-        focarProximoCampo(produtoBusca);
+        if (!origemSugestao) focarProximoCampo(produtoBusca);
     }
 
     refreshPendingProductLine();
     garantirTipoVendaEdicaoConsumoProprio();
     return true;
+}
+
+// O recurso e suas consultas só são carregados após o clique do operador.
+const btnSugestoesProdutosVenda = document.getElementById('btnSugestoesProdutosVenda');
+let janelaSugestoesVenda = null, carregandoJanelaSugestoesVenda = false;
+btnSugestoesProdutosVenda.addEventListener('click', () => {
+    if (!clienteId.value) return mostrarToastVenda('Selecione um cliente para consultar sugestões.');
+    if (!tipoVenda.value || tipoPagamentoConsumoProprioVenda(tipoVenda.value)) {
+        return mostrarToastVenda('Selecione a condição de pagamento da venda.');
+    }
+    if (window.salesOffline.active) return mostrarToastVenda('Sugestões disponíveis com conexão ao sistema.');
+    if (janelaSugestoesVenda) return janelaSugestoesVenda.abrir();
+    if (carregandoJanelaSugestoesVenda) return;
+    carregandoJanelaSugestoesVenda = true;
+    const clienteAbertura = clienteId.value, pagamentoAbertura = tipoVenda.value;
+    const script = document.createElement('script');
+    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=20261202-ver-mais";
+    script.onload = () => {
+        carregandoJanelaSugestoesVenda = false;
+        janelaSugestoesVenda = window.criarSugestoesVenda({
+            botao: btnSugestoesProdutosVenda,
+            url: "{% url 'estoque:vendas' %}",
+            contexto: () => ({cliente: clienteId.value, nome: clienteBusca.value,
+                pagamento: tipoVenda.value, incluidos: coletarItensVenda().map(i => i.produto_id)}),
+            adicionar: adicionarSugestaoProdutoNaVenda,
+            retirar: retirarSugestaoProdutoDaVenda,
+            camposContexto: [clienteId, clienteBusca, clienteSugestoesBox, tipoVenda],
+            tabela: tabelaBody,
+        });
+        if (clienteId.value === clienteAbertura && tipoVenda.value === pagamentoAbertura) janelaSugestoesVenda.abrir();
+    };
+    script.onerror = () => {
+        carregandoJanelaSugestoesVenda = false;
+        script.remove();
+        mostrarToastVenda('Sugestões indisponíveis agora. Continue o lançamento normal.');
+    };
+    document.head.appendChild(script);
+});
+
+function adicionarSugestaoProdutoNaVenda(sugestao, qtd) {
+    if (!operadorVenda.value) {
+        mostrarModalOperadorObrigatorio('Operador obrigatório. Selecione o operador para continuar.');
+        return 'Selecione o operador antes de adicionar produtos.';
+    }
+    if (vendaGravacaoEmAndamento || vendaConfirmadaNestaMontagem) {
+        return 'Inicie uma nova venda antes de adicionar produtos.';
+    }
+    const dados = sugestao.catalogo_atual;
+    if (!dados || dados.estoque_base === null) return 'Estoque indisponível para esta venda.';
+    let opt = Array.from(produto.options).find(o => String(o.dataset.produtoId) === String(sugestao.produto_id));
+    if (!opt) {
+        opt = new Option(sugestao.produto, sugestao.produto);
+        produto.add(opt);
+    }
+    opt.value = sugestao.produto;
+    opt.textContent = sugestao.produto;
+    Object.assign(opt.dataset, {
+        produtoId: String(sugestao.produto_id), unidade: dados.unidade1,
+        unidade1: dados.unidade1, unidade2: dados.unidade2,
+        fracionado: String(dados.fracionado), fator: dados.fator,
+        estoque: dados.estoque_base, preco: dados.preco_base, preco2: dados.preco_avulso,
+        custo: dados.custo_base, custo2: dados.custo_avulso,
+        estoqueConferido: String(dados.estoque_conferido), precoConferido: String(dados.preco_conferido),
+    });
+    const rascunho = {
+        indice: produto.selectedIndex, busca: produtoBusca.value, quantidade: quantidade.value,
+        unidades: Array.from(unidade.options, o => o.cloneNode(true)), unidade: unidade.value,
+        preco: preco.value, linha: linhaSelecionada, auto: produtoAutoPreenchidoVenda,
+        iniciada: linhaProdutoIniciadaVenda, preenchendo: preenchendoEdicaoProdutoVenda,
+        custo: custoVenda?.value, margem: precoMargemCusto?.textContent,
+        historico: Array.from(historicoProdutoCliente.childNodes),
+        estoque: Array.from(estoquePreview.childNodes), estoqueClasse: estoquePreview.className,
+        estoqueEstilo: estoquePreview.style.cssText,
+    };
+    let mensagemValidacao = '';
+    mostrarToastVenda.capturar = mostrarAviso.capturar = mensagem => { mensagemValidacao = mensagem; };
+    try {
+        // Prepara os campos para o mesmo lançamento, sem disparar seleção/histórico
+        // ou substituir o rascunho que o operador está compondo.
+        linhaSelecionada = null;
+        preenchendoEdicaoProdutoVenda = false;
+        produto.selectedIndex = Array.from(produto.options).indexOf(opt);
+        produtoBusca.value = opt.value;
+        unidade.replaceChildren(...[dados.unidade1, dados.unidade2].filter(Boolean).map(u => new Option(u, u)));
+        unidade.value = sugestao.unidade;
+        quantidade.value = qtd;
+        preco.value = sugestao.preco_valor;
+        atualizarCustoMargemVenda();
+        if (!adicionarItemVendaAtual({origemSugestao: true})) {
+            return mensagemValidacao || 'Não foi possível incluir este item. Confira a apresentação e a quantidade.';
+        }
+        return tabelaBody.lastElementChild;
+    } finally {
+        delete mostrarToastVenda.capturar;
+        delete mostrarAviso.capturar;
+        produto.selectedIndex = rascunho.indice;
+        produtoBusca.value = rascunho.busca;
+        quantidade.value = rascunho.quantidade;
+        unidade.replaceChildren(...rascunho.unidades);
+        unidade.value = rascunho.unidade;
+        preco.value = rascunho.preco;
+        linhaSelecionada = rascunho.linha?.isConnected ? rascunho.linha : null;
+        produtoAutoPreenchidoVenda = rascunho.auto;
+        linhaProdutoIniciadaVenda = rascunho.iniciada;
+        preenchendoEdicaoProdutoVenda = rascunho.preenchendo;
+        if (custoVenda) custoVenda.value = rascunho.custo;
+        if (precoMargemCusto) precoMargemCusto.textContent = rascunho.margem;
+        atualizarBotaoEdicaoItemVenda();
+        refreshPendingProductLine();
+        historicoProdutoCliente.replaceChildren(...rascunho.historico);
+        estoquePreview.replaceChildren(...rascunho.estoque);
+        estoquePreview.className = rascunho.estoqueClasse;
+        estoquePreview.style.cssText = rascunho.estoqueEstilo;
+    }
+}
+
+function retirarSugestaoProdutoDaVenda(linha) {
+    if (vendaGravacaoEmAndamento || vendaConfirmadaNestaMontagem || vendaEdicaoBloqueada || linha?.dataset.itemId) {
+        return 'Este item deve ser revisado pelo fluxo normal de edição da venda.';
+    }
+    return retirarLinhaItemVenda(linha, false) ? '' : 'O item já foi retirado da nota.';
 }
 
 if (btnAdicionarItemVenda) {
@@ -7615,6 +7741,19 @@ unidade.addEventListener("keydown", (e) => {
         btnConfirmar.focus();
     });
 }
+function retirarLinhaItemVenda(linha, focar = true) {
+    if (!linha || linha.parentElement !== tabelaBody || vendaEdicaoBloqueada) return false;
+    ultimoItemRemovido = {html: linha.outerHTML, index: Array.from(tabelaBody.children).indexOf(linha)};
+    linha.remove();
+    if (linha === linhaSelecionada) {
+        limparEstadoEdicaoItemVenda();
+        limparCamposProdutoVenda();
+        if (focar) produtoBusca.focus();
+    }
+    atualizarTotalGeral();
+    return true;
+}
+
   document.addEventListener("keydown", async function (e) {
 if (vendaEdicaoBloqueada && (e.key === "Delete" || (e.ctrlKey && e.key.toLowerCase() === "z"))) {
     return;
@@ -7627,27 +7766,7 @@ const nomeProduto = obterNomeProdutoLinhaVenda(linhaSelecionada) || "este item";
 const confirmar = await confirmarExclusaoPersonalizada(nomeProduto);
 if (!confirmar) return;
 
-// guarda a linha removida
-ultimoItemRemovido = {
-    html: linhaSelecionada.outerHTML,
-    index: Array.from(tabelaBody.children).indexOf(linhaSelecionada)
-};
-linhaSelecionada.remove();
-        limparEstadoEdicaoItemVenda();
-
-        atualizarTotalGeral();
-
-
-        estoquePreview.innerText = "";
-        estoquePreview.style.display = "none";
-
-        produtoBusca.value = "";
-        produto.value = "";
-        quantidade.value = "";
-        unidade.value = "";
-        preco.value = "";
-
-        produtoBusca.focus();
+retirarLinhaItemVenda(linhaSelecionada);
     }
     return;
 }

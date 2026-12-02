@@ -16578,6 +16578,8 @@ def revisao_precos_posterior_salvar(request):
 
 
 def vendas(request):
+    if request.GET.get('sugestoes_produtos') == '1':
+        return _sugestoes_produtos_venda(request)
     from offline.local_sales import page_context
     produtos = Produto.objects.filter(excluido=False, ativo=True).order_by('nome')
     conferencia_estoque_contador = _contadores_conferencia_estoque()
@@ -16779,6 +16781,23 @@ def vendas(request):
         'resumo_vendas_hoje': resumo_vendas_hoje,
         'locacoes_operacionais': locacoes_operacionais,
     })
+
+
+def _sugestoes_produtos_venda(request):
+    """Leitura sob demanda, com a mesma autorização da tela normal de vendas."""
+    from .services.recomendacoes_clientes import recomendar_produtos_cliente
+    if request.method != 'GET':
+        return JsonResponse({'mensagem': 'Use a consulta de sugestões.'}, status=405)
+    cliente_id = request.GET.get('cliente_id', '')
+    if not cliente_id.isascii() or not cliente_id.isdecimal() or len(cliente_id) > 18:
+        return JsonResponse({'mensagem': 'Selecione um cliente para consultar sugestões.'}, status=400)
+    pagamento = request.GET.get('tipo_pagamento', '')
+    if not pagamento or _tipo_pagamento_consumo_proprio_texto(pagamento):
+        return JsonResponse({'mensagem': 'Selecione a condição de pagamento da venda.'}, status=400)
+    condicao = 'prazo' if _tipo_pagamento_a_prazo_texto(pagamento) else 'vista'
+    sugestoes = recomendar_produtos_cliente(int(cliente_id), condicao=condicao,
+        contexto='venda', produtos_incluidos=request.GET.getlist('produto_incluido'))
+    return JsonResponse({'cliente_id': cliente_id, 'condicao': condicao, 'sugestoes': sugestoes})
 
 
 def vendas_cliente_produto_historico(request):
@@ -27994,63 +28013,18 @@ def _salvar_itens_pedido(pedido, itens, item_ids_editaveis=None):
     pedido.total = total.quantize(Decimal("0.01"))
 
 
-def _sugestoes_ultimas_compras_cliente(cliente_id):
-    vendas_ids = list(
-        Venda.objects.filter(cliente_id=cliente_id, cancelada=False)
-        .order_by("-data_venda", "-id")
-        .values_list("id", flat=True)[:6]
-    )
-    if not vendas_ids:
-        return []
+def _sugestoes_ultimas_compras_cliente(cliente_id, **opcoes):
+    from .services.recomendacoes_clientes import recomendar_produtos_cliente
+    return recomendar_produtos_cliente(cliente_id, **opcoes)
 
-    sugestoes = {}
-    itens = (
-        ItemVenda.objects.filter(venda_id__in=vendas_ids, produto__isnull=False, produto__ativo=True)
-        .select_related("venda", "produto")
-        .order_by("-venda__data_venda", "-venda_id", "id")
-    )
-    for item in itens:
-        produto = item.produto
-        chave = produto.id
-        if chave not in sugestoes:
-            sugestoes[chave] = {
-                "produto_id": produto.id,
-                "produto": produto.nome,
-                "quantidade": _formatar_decimal_pedido(item.quantidade),
-                "preco": _formatar_moeda_pedido(item.preco_unitario),
-                "preco_valor": str(item.preco_unitario),
-                "unidade": produto.unidade_venda_1 or produto.unidade_compra or item.unidade or "",
-                "data": item.venda.data_venda.strftime("%d/%m/%Y"),
-                "ultima_data_ordem": item.venda.data_venda,
-                "ultima_venda_id": item.venda_id,
-                "vendas": set(),
-                "estoque": produto.quantidade if produto.quantidade is not None else "-",
-            }
-        sugestoes[chave]["vendas"].add(item.venda_id)
 
-    resultado = []
-    for sugestao in sugestoes.values():
-        frequencia = len(sugestao["vendas"])
-        resultado.append({
-            "produto_id": sugestao["produto_id"],
-            "produto": sugestao["produto"],
-            "quantidade": sugestao["quantidade"],
-            "preco": sugestao["preco"],
-            "preco_valor": sugestao["preco_valor"],
-            "unidade": sugestao["unidade"],
-            "data": sugestao["data"],
-            "frequencia": frequencia,
-            "estoque": sugestao["estoque"],
-            "_ultima_data_ordem": sugestao["ultima_data_ordem"],
-            "_ultima_venda_id": sugestao["ultima_venda_id"],
-        })
-
-    resultado.sort(key=lambda item: (item["frequencia"], item["_ultima_data_ordem"], item["_ultima_venda_id"]), reverse=True)
-    for item in resultado:
-        item.pop("_ultima_data_ordem", None)
-        item.pop("_ultima_venda_id", None)
-    return resultado
-
+def _resposta_sugestoes_pedido(request, cliente_id):
+    condicao = request.GET.get("condicao", "vista")
+    if condicao not in ("vista", "prazo"):
+        return JsonResponse({"sugestoes": [], "mensagem": "Condição inválida."}, status=400)
+    incluidos = request.GET.getlist("produto_incluido")
+    return JsonResponse({"sugestoes": _sugestoes_ultimas_compras_cliente(
+        cliente_id, condicao=condicao, contexto="pedido", produtos_incluidos=incluidos)})
 
 def pedido_criar(request):
     """Criar novo pedido."""
@@ -28063,7 +28037,7 @@ def pedido_criar(request):
             cliente_id = int(sugestoes_cliente_id)
         except (TypeError, ValueError):
             return JsonResponse({"sugestoes": []})
-        return JsonResponse({"sugestoes": _sugestoes_ultimas_compras_cliente(cliente_id)})
+        return _resposta_sugestoes_pedido(request, cliente_id)
 
     if request.method == "POST":
         try:
@@ -28248,7 +28222,7 @@ def pedido_editar(request, pk):
             cliente_id = int(sugestoes_cliente_id)
         except (TypeError, ValueError):
             return JsonResponse({"sugestoes": []})
-        return JsonResponse({"sugestoes": _sugestoes_ultimas_compras_cliente(cliente_id)})
+        return _resposta_sugestoes_pedido(request, cliente_id)
 
     if request.method == "POST":
         dados, resposta_erro = _validar_dados_pedido_post(request)

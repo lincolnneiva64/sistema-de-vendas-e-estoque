@@ -29394,26 +29394,30 @@ class PedidoTests(TestCase):
         conteudo = resposta.content.decode("utf-8")
 
         self.assertIn('tr.setAttribute("data-suggestion-card", "")', conteudo)
-        self.assertIn('data-suggestion-decrease', conteudo)
-        self.assertIn('data-suggestion-increase', conteudo)
+        self.assertIn('data-suggestion-remove', conteudo)
+        self.assertIn('data-sugestao-qtd=', conteudo)
         self.assertIn('data-suggestion-quantity', conteudo)
         self.assertIn('data-suggestion-dismiss', conteudo)
         self.assertIn('data-suggestion-add', conteudo)
-        self.assertIn('type="button" class="btn-sugestao-qtd"', conteudo)
+        self.assertIn('class="sugestao-qtd-controle sugestao-qtd-controle-simples"', conteudo)
         self.assertIn('type="button" class="btn-sugestao-adicionar"', conteudo)
-        self.assertIn('type="button" class="btn-sugestao-ignorar"', conteudo)
-        self.assertIn('aria-label="Diminuir quantidade"', conteudo)
-        self.assertIn('aria-label="Aumentar quantidade"', conteudo)
-        self.assertIn('aria-label="Descartar sugestao"', conteudo)
+        self.assertIn('type="button" class="btn-sugestao-remover"', conteudo)
+        self.assertIn('inputmode="decimal"', conteudo)
+        self.assertIn('aria-label="Quantidade do pedido para', conteudo)
+        self.assertIn('data-sugestao-ignorar=', conteudo)
         self.assertIn('function ajustarQuantidadeSugestao(cardSugestao, direcao)', conteudo)
         self.assertIn('Math.max(1, quantidadeAtual + Number(direcao))', conteudo)
         self.assertIn('Math.max(1, Math.trunc(numeroDaSugestao(inputQtd.value)) || 1)', conteudo)
-        self.assertIn('event.target.closest("[data-suggestion-decrease]")', conteudo)
-        self.assertIn('event.target.closest("[data-suggestion-increase]")', conteudo)
-        self.assertIn('event.target.closest("[data-suggestion-dismiss]")', conteudo)
+        self.assertIn('if (!cardSugestao || !sugestoesClienteTbody.contains(cardSugestao)) return;', conteudo)
+        self.assertIn('focarAdicionarDaSugestao(inputQtdSugestao);', conteudo)
+        self.assertIn('event.target.closest("[data-suggestion-remove], [data-suggestion-dismiss], .btn-sugestao-remover")', conteudo)
         self.assertIn('event.target.closest("[data-suggestion-add]")', conteudo)
         self.assertIn('removerSugestaoClientePorProdutoId(cardSugestao.dataset.sugestaoProdutoId)', conteudo)
         self.assertIn('adicionarSugestaoAoPedido(cardSugestao.dataset.sugestaoProdutoId, btnAdicionar)', conteudo)
+        self.assertIn('if (!sugestao.pode_adicionar) return;', conteudo)
+        self.assertIn('if (!quantidade || quantidade <= 0)', conteudo)
+        self.assertIn('if (!precoUnitario || precoUnitario <= 0)', conteudo)
+        self.assertIn('if (bloquearProdutoDuplicadoNoProduto(produto))', conteudo)
         self.assertNotIn('id="sugestao-qtd-', conteudo)
         self.assertNotIn('id="btn-sugestao-', conteudo)
 
@@ -30513,7 +30517,7 @@ class PedidoTests(TestCase):
 
         resposta_sugestao = self.client.get(
             reverse("estoque:sugestao_compra_fornecedor"),
-            {"fornecedor": fornecedor.id},
+            {"fornecedor": fornecedor.id, "periodo": "30"},
             secure=True,
         )
         linha = resposta_sugestao.context["linhas"][0]
@@ -30936,6 +30940,8 @@ class PedidoTests(TestCase):
 
     def test_criar_pedido_retorna_sugestoes_por_vendas_ativas_do_cliente(self):
         """Sugestoes de pedido devem usar ultimas vendas ativas do cliente"""
+        self.produto.unidade_venda_1 = "UN"
+        self.produto.save()
         hoje = timezone.now().date()
         venda_antiga = Venda.objects.create(
             cliente=self.cliente,
@@ -31000,10 +31006,10 @@ class PedidoTests(TestCase):
         self.assertEqual(len(sugestoes), 1)
         self.assertEqual(sugestoes[0]["produto"], self.produto.nome)
         self.assertEqual(sugestoes[0]["quantidade"], "2")
-        self.assertEqual(sugestoes[0]["preco"], "R$ 90,00")
-        self.assertEqual(sugestoes[0]["preco_valor"], "90.00")
+        self.assertEqual(sugestoes[0]["preco"], "R$ 100,00")
+        self.assertEqual(sugestoes[0]["preco_valor"], "100.00")
         self.assertEqual(sugestoes[0]["produto_id"], self.produto.id)
-        self.assertEqual(sugestoes[0]["unidade"], "Un")
+        self.assertEqual(sugestoes[0]["unidade"], "UN")
         self.assertEqual(sugestoes[0]["frequencia"], 2)
 
     def test_detalhe_de_pedido_carrega(self):
