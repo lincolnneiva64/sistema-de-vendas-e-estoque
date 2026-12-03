@@ -52,7 +52,7 @@ class ColetaBrowserTests(ColetaFixture,StaticLiveServerTestCase):
 
     def resumo(self,t,pendentes,confirmados,previsto,confirmado):
         esperado=dict(p=str(pendentes),c=str(confirmados),tp='R$ '+previsto,tc='R$ '+confirmado)
-        expr="({p:document.querySelector('[data-produtos-pendentes]').textContent,c:document.querySelector('[data-produtos-confirmados]').textContent,tp:document.querySelector('[data-total-pre-lista]').textContent,tc:document.querySelector('[data-total-lista-pedido]').textContent})"
+        expr="({p:document.querySelector('[data-produtos-pendentes]')?.textContent,c:document.querySelector('[data-produtos-confirmados]')?.textContent,tp:document.querySelector('[data-total-pre-lista]')?.textContent,tc:document.querySelector('[data-total-lista-pedido]')?.textContent})"
         t.wait('JSON.stringify('+expr+')===JSON.stringify('+json.dumps(esperado)+')')
         self.assertEqual(t.evaluate('errosColeta'),[])
         self.assertLessEqual(t.evaluate('document.documentElement.scrollWidth'),390)
@@ -112,7 +112,7 @@ class ColetaBrowserTests(ColetaFixture,StaticLiveServerTestCase):
         self.resumo(t,0,1,'0,00','45,00');self.abrir(t);self.resumo(t,0,1,'0,00','45,00')
         self.capturar(t,'confirmada-edicao-remocao','#listaConfirmadaMobileTitulo')
         self.tocar(t,'#btnSalvarGerarCompraConfirmados')
-        t.wait("location.pathname.includes('/compras/') && location.search.includes('continuar_itens=1')")
+        t.wait("location.pathname==='/compras/' && location.search.includes('gerada=1')")
         compra=Compra.objects.get();self.assertEqual(compra.total,45);self.assertEqual(compra.itens.count(),1)
         self.produtos[0].refresh_from_db();self.assertEqual(self.produtos[0].quantidade,10)
 
@@ -142,7 +142,7 @@ class ColetaBrowserTests(ColetaFixture,StaticLiveServerTestCase):
         self.tocar(t,item_selector+' .sugestao-editar-lista-mobile')
         self.resumo(t,0,1,'0,00','56,25')
         self.tocar(t,'#btnSalvarGerarCompraConfirmados')
-        t.wait("location.search.includes('continuar_itens=1')")
+        t.wait("location.pathname==='/compras/' && location.search.includes('gerada=1')")
         compra=Compra.objects.get()
         self.assertEqual((compra.total,compra.itens.count()),(Decimal('56.25'),1))
         self.lista.refresh_from_db()

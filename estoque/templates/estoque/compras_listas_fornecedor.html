@@ -1669,14 +1669,9 @@ td.listas-fornecedor-total {
       <p class="listas-fornecedor-subtitle">Consulte listas gravadas sem lancar compra, estoque ou financeiro.</p>
     </div>
 
-    <div class="listas-fornecedor-header-actions">
-      <a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista' %}">Consultar Compras</a>
-      {% if mostrando_canceladas %}
-        <a class="listas-fornecedor-btn listas-fornecedor-top-canceladas" href="{% url 'estoque:compras_listas_fornecedor' %}">Listas ativas</a>
-      {% else %}
-        <a class="listas-fornecedor-btn listas-fornecedor-top-canceladas" href="{% url 'estoque:compras_listas_fornecedor' %}?aba=todas&amp;status=cancelada">Canceladas</a>
-      {% endif %}
-      <a class="listas-fornecedor-btn primary" href="{% url 'estoque:sugestao_compra_fornecedor' %}">Nova Lista</a>
+    <div class="listas-fornecedor-header-actions compras-cabecalho-acoes">
+      <a class="listas-fornecedor-btn compras-cabecalho-botao" href="{% url 'estoque:compras_lista' %}">Consultar Compras</a>
+      <a class="listas-fornecedor-btn primary compras-cabecalho-botao compras-cabecalho-botao-principal" href="{% url 'estoque:sugestao_compra_fornecedor' %}">Nova Lista</a>
     </div>
   </header>
 
@@ -3148,4 +3143,5 @@ td.listas-fornecedor-total {
 })();
 </script>
 
+{% include 'estoque/includes/compras_cabecalho_estilos.html' %}
 {% endblock %}

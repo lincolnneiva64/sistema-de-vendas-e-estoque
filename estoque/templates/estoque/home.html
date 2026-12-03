@@ -1787,6 +1787,13 @@ align-items: center;
         >
           Vendas
         </a>
+        <a href="{% url 'estoque:consultar_vendas' %}" id="btnConsultarVendasPainel" class="btn-acao-principal-painel">Consultar Vendas</a>
+        <a
+          href="{% url 'estoque:pedido_criar' %}"
+          class="btn-acao-principal-painel"
+        >
+          + Novo Pedido
+        </a>
         <a
           href="{% url 'estoque:pedidos' %}"
           id="btnPedidosPainel"
@@ -1795,10 +1802,10 @@ align-items: center;
           Consultar Pedidos
         </a>
         <a
-          href="{% url 'estoque:pedido_criar' %}"
+          href="{% url 'estoque:compras_nova' %}"
           class="btn-acao-principal-painel"
         >
-          + Novo Pedido
+          Nova Compra
         </a>
         <a
           href="{% url 'estoque:compras_lista' %}"
@@ -1808,17 +1815,11 @@ align-items: center;
           Consultar Compras
         </a>
         <a
-          href="{% url 'estoque:compras_nova' %}"
+          href="{% url 'locacoes:nova' %}"
+          id="btnNovaLocacaoPainel"
           class="btn-acao-principal-painel"
         >
-          Nova Compra
-        </a>
-        <a
-          href="{% url 'estoque:entregas_dia' %}"
-          id="btnEntregasPainel"
-          class="btn-acao-principal-painel"
-        >
-          Entregas
+          Nova Loca&ccedil;&atilde;o
         </a>
         <a
           href="{% url 'locacoes:lista' %}"
@@ -1828,11 +1829,11 @@ align-items: center;
           Consultar Loca&ccedil;&otilde;es
         </a>
         <a
-          href="{% url 'locacoes:nova' %}"
-          id="btnNovaLocacaoPainel"
+          href="{% url 'estoque:entregas_dia' %}"
+          id="btnEntregasPainel"
           class="btn-acao-principal-painel"
         >
-          Nova Loca&ccedil;&atilde;o
+          Entregas
         </a>
         <a
           href="{% url 'estoque:receber_cliente_escolher' %}"
@@ -1840,13 +1841,6 @@ align-items: center;
           class="btn-acao-principal-painel"
         >
           Receber Cliente
-        </a>
-        <a
-          href="{% url 'estoque:recebimentos_recibos_pendentes' %}"
-          id="btnRecibosPendentesPainel"
-          class="btn-acao-principal-painel"
-        >
-          Recibos pendentes{% if recibos_pendentes_qtd %} ({{ recibos_pendentes_qtd }}){% endif %}
         </a>
         <a
           href="{% url 'estoque:contas_receber' %}"
@@ -1879,9 +1873,6 @@ align-items: center;
         >
           Resultado Gerencial
         </a>
-        {% if request.user.is_active and request.user.is_staff and request.user.is_superuser %}
-        <a href="{% url 'estoque:relatorios_inicio' %}" class="btn-acao-principal-painel">Relatórios Gerenciais</a>
-        {% endif %}
         <a
           href="{% url 'estoque:contas_pagar' %}"
           class="btn-acao-principal-painel"
@@ -1924,6 +1915,16 @@ align-items: center;
         {% if perms.inventario.gerenciar_inventario or perms.inventario.revisar_inventario or perms.inventario.aprovar_ajuste %}
         <a href="{% url 'inventario:lista' %}" class="btn-acao-principal-painel" id="btnConferenciaEstoqueProdutos">Conferência de Estoque</a>
         {% endif %}
+        {% if request.user.is_active and request.user.is_staff and request.user.is_superuser %}
+        <a href="{% url 'estoque:relatorios_inicio' %}" class="btn-acao-principal-painel">Relatórios Gerenciais</a>
+        {% endif %}
+        <a
+          href="{% url 'estoque:recebimentos_recibos_pendentes' %}"
+          id="btnRecibosPendentesPainel"
+          class="btn-acao-principal-painel"
+        >
+          Recibos pendentes{% if recibos_pendentes_qtd %} ({{ recibos_pendentes_qtd }}){% endif %}
+        </a>
         <a href="{% url 'estoque:lixeira' %}" class="btn-tarja btn-tarja-perigo">
           Ver Lixeira
         </a>

@@ -24,6 +24,9 @@
 </aside>
 
 <style>
+  .compra-recem-gerada { outline: 2px solid #86b7db; outline-offset: -2px; }
+  .compras-lista-actions { max-width:100%; }
+  .compras-lista-actions .compras-lista-btn { max-width:100%; white-space:normal; text-align:center; }
   .compras-lista-page { max-width: 1120px; margin: 22px auto 90px; padding: 0 16px; color: #172033; }
   .compras-lista-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px; }
   .compras-lista-title { margin:0; font-size:1.55rem; font-weight:850; }
@@ -485,8 +488,9 @@
       <p class="compras-lista-subtitle">Listagem das compras registradas.</p>
       <p class="compras-lista-financeiro-nota">Compra à vista sai do Caixa/Banco. Compra a prazo gera Conta a Pagar.</p>
     </div>
-    <div class="compras-lista-actions">
-      <a href="{% url 'estoque:compras_nova' %}" class="compras-lista-btn compras-lista-btn-primary">Nova compra</a>
+    <div class="compras-lista-actions compras-cabecalho-acoes">
+      <a href="{% url 'estoque:compras_listas_fornecedor' %}" class="compras-lista-btn compras-lista-btn-secondary compras-cabecalho-botao">Listas por Fornecedor</a>
+      <a href="{% url 'estoque:compras_nova' %}" class="compras-lista-btn compras-lista-btn-primary compras-cabecalho-botao compras-cabecalho-botao-principal">Nova compra</a>
     </div>
   </header>
 
@@ -587,7 +591,7 @@
       </thead>
       <tbody>
         {% for compra in compras %}
-          <tr>
+          <tr{% if compra.id|stringformat:"s" == compra_destaque %} class="compra-recem-gerada"{% endif %}>
             <td class="compras-lista-numero">Compra #{{ compra.id }}<span class="compras-lista-status-compra">Status: {{ compra.get_status_display }}</span>
               {% if compra.origem_lista_id %}
                 <a class="compras-lista-origem" href="{% url 'estoque:compras_lista_fornecedor_ver' compra.origem_lista_id %}">Gerada da Lista #{{ compra.origem_lista_id }}</a>
@@ -630,7 +634,7 @@
 
   <section class="compras-lista-mobile">
     {% for compra in compras %}
-      <article class="compras-lista-mobile-card">
+      <article class="compras-lista-mobile-card{% if compra.id|stringformat:"s" == compra_destaque %} compra-recem-gerada{% endif %}">
         <div class="compras-lista-mobile-top">
           <span class="compras-lista-mobile-numero">Compra #{{ compra.id }}</span>
           <span class="compras-lista-financeiro {{ compra.situacao_financeira_classe }}">{{ compra.situacao_financeira_texto }}</span>
@@ -917,4 +921,5 @@ document.addEventListener("DOMContentLoaded", function () {
 <!-- AJUSTE MOBILE FILTRO COMPRAS SIMPLES - FIM -->
 
 
+{% include 'estoque/includes/compras_cabecalho_estilos.html' %}
 {% endblock %}

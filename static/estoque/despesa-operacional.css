@@ -1,0 +1,90 @@
+/* Local to Despesa Diária. No shared module styles are changed. */
+.despesa-page { max-width:1120px; width:100%; box-sizing:border-box; margin:8px auto 16px; padding:0 16px; }
+.despesa-page [hidden] { display:none !important; }
+.despesa-page .despesa-header { align-items:center; margin:0; }
+.despesa-page .despesa-actions { gap:8px; align-items:center; }
+.despesa-page .despesa-actions a { box-sizing:border-box; height:40px; min-height:40px; padding:9px 12px; border:1px solid #93c5fd; border-radius:8px; font-size:14px; line-height:20px; }
+.despesa-page .despesa-subtitle { margin:2px 0 0; }
+.despesa-page .despesa-form, .despesa-page .despesa-filtros { padding:8px 12px; }
+.despesa-page .despesa-form, .despesa-page .despesa-resumo, .despesa-page .despesa-filtros, .despesa-page .despesa-lista { margin:0; }
+.despesa-page #formDespesaDiaria { display:flex; flex-direction:column; gap:6px; }
+.despesa-page .despesa-rapido-titulo { margin:0; font-size:16px; line-height:20px; }
+.despesa-page .despesa-form-titulo { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+.despesa-page #quadroClassificacaoDespesa { min-width:0; overflow-anchor:none; }
+.despesa-page .despesa-confirmacao-classificacao { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 10px; min-height:40px; box-sizing:border-box; border:1px solid #86efac; border-radius:9px; background:#ecfdf5; color:#166534; font-size:14px; line-height:20px; font-weight:800; }
+.despesa-page .despesa-confirmacao-classificacao:focus { outline:none; }
+.despesa-page #despesaTipoSelecionado { min-width:0; overflow-wrap:anywhere; }
+.despesa-page #trocarSelecaoDespesa { flex-shrink:0; padding:2px 9px; border:1px solid #86efac; border-radius:7px; background:#fff; color:#166534; font-size:14px; line-height:20px; font-weight:800; }
+.despesa-page .despesa-nivel button { box-sizing:border-box; min-height:38px; padding:7px 12px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; color:#164173; font:inherit; font-size:14px; line-height:20px; font-weight:800; cursor:pointer; }
+.despesa-page .despesa-nivel button.ativo { background:#2563eb; border-color:#2563eb; color:#fff; }
+.despesa-page .despesa-nivel button:focus-visible, .despesa-page #trocarSelecaoDespesa:focus-visible { outline:3px solid #93c5fd; outline-offset:2px; }
+.despesa-page .despesa-rapido-ajuda { display:none; }
+.despesa-page .despesa-primeira-linha,
+.despesa-page .despesa-grid-principal { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:start; margin:0; }
+.despesa-page .despesa-primeira-linha > *, .despesa-page .despesa-grid-principal > * { min-width:0; }
+.despesa-page .despesa-field label, .despesa-page .despesa-tipo-campo > label,
+.despesa-page .despesa-valor-principal > label { display:block; margin:0 0 4px; font-size:14px; line-height:18px; font-weight:800; color:#334155; }
+.despesa-page .despesa-field input:not([type=checkbox]), .despesa-page .despesa-field select { box-sizing:border-box; min-width:0; height:40px; min-height:40px; padding:7px 10px; font-size:16px; }
+.despesa-page .despesa-valor-principal { margin:0; }
+.despesa-page .despesa-money-wrap { box-sizing:border-box; display:flex; align-items:center; height:40px; min-height:40px; margin:0; padding:0 10px; border:1.5px solid #cbd5e1; border-radius:9px; background:#fff; }
+.despesa-page .despesa-money-prefix { font-size:16px; }
+.despesa-page #valorDespesaDiaria { min-width:0; width:100%; height:36px; min-height:0; border:0; outline:0; box-shadow:none; background:transparent; padding:0 0 0 8px; font-size:18px; }
+.despesa-page .despesa-money-wrap:focus-within { border-color:#2563eb; box-shadow:0 0 0 2px #dbeafe; }
+.despesa-page .despesa-escolha-raiz { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; }
+.despesa-page .despesa-raiz { min-height:40px; height:40px; padding:7px 12px; border-radius:9px; }
+.despesa-page .despesa-raiz strong { font-size:16px; }
+.despesa-page .despesa-raiz small { display:none; }
+.despesa-page .despesa-pagamento-tipo { display:flex; gap:8px; margin:0; }
+.despesa-page .despesa-pagamento-opcao { flex:1; min-height:40px; height:40px; padding:7px 12px; }
+.despesa-page .despesa-terceira-linha { display:flex; align-items:flex-start; gap:12px; justify-content:space-between; }
+.despesa-page .despesa-detalhes { flex:1; min-width:0; margin:0; padding:8px 10px; }
+.despesa-page .despesa-form-acoes { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.despesa-page .despesa-submit, .despesa-page .despesa-limpar { width:auto; min-height:40px; margin:0; padding:8px 18px; font-size:15px; }
+.despesa-page .despesa-nivel { margin:0; padding:8px 10px; }
+.despesa-page .despesa-nivel-cabecalho { margin-bottom:6px; }
+.despesa-page .despesa-pessoas, .despesa-page .despesa-atalhos { display:flex; flex-wrap:wrap; gap:6px; }
+.despesa-page .despesa-pessoas button, .despesa-page .despesa-atalhos button { flex:0 1 auto; min-height:38px; padding:6px 12px; }
+.despesa-page .despesa-selecao-atual { margin:0; padding:6px 10px; font-size:14px; }
+.despesa-page .despesa-resumo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:0; }
+.despesa-page .despesa-resumo-card { padding:7px 12px; min-height:0; }
+.despesa-page .despesa-resumo-label { font-size:13px; line-height:18px; margin:0; }
+.despesa-page .despesa-resumo-valor { font-size:20px; line-height:24px; margin:0; }
+.despesa-page .despesa-resumo-card:last-child { display:grid; grid-template-columns:1fr auto; align-items:center; }
+.despesa-page .despesa-resumo-card:last-child .despesa-resumo-label { grid-column:1 / -1; }
+.despesa-page .despesa-resumo-card:last-child .despesa-item-meta { margin:0; font-size:13px; line-height:16px; }
+.despesa-page #formFiltroDespesaDiaria > .despesa-grid { grid-template-columns:minmax(120px,1fr) minmax(120px,1fr) minmax(190px,1.35fr) minmax(115px,1fr) minmax(115px,1fr) auto auto; gap:8px; align-items:end; }
+.despesa-page #formFiltroDespesaDiaria .despesa-field { min-width:0; }
+.despesa-page #formFiltroDespesaDiaria .despesa-btn { min-height:40px; height:40px; padding:7px 10px; font-size:14px; white-space:nowrap; }
+.despesa-page .despesa-lista { padding:0 12px 10px; }
+.despesa-page .despesa-lista > h2 { position:sticky; top:0; z-index:1; background:#fff; margin:0; padding:10px 0; font-size:16px; }
+.despesa-page .despesa-item { padding:9px 0; margin:0; gap:12px; }
+.despesa-page .despesa-item-meta { font-size:13px; }
+.despesa-page .despesa-alert { margin:0; padding:6px 10px; }
+.despesa-page .despesa-sucesso-gravado { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; padding:8px 10px; border:1px solid #86efac; border-radius:9px; background:#ecfdf5; color:#166534; font-size:14px; line-height:20px; overflow-wrap:anywhere; }
+.despesa-page .despesa-sucesso-gravado strong { font-weight:900; }
+.despesa-page [data-sucesso-retroativo] { font-weight:800; }
+@media (min-width:1100px) {
+  .despesa-page { display:flex; flex-direction:column; gap:8px; margin-bottom:0; height:var(--despesa-altura,calc(100dvh - var(--despesa-topo,44px) - var(--despesa-rodape,64px) - 16px)); min-height:0; }
+  .despesa-page > :not(.despesa-lista) { flex-shrink:0; }
+  .despesa-page .despesa-lista { flex:1 1 auto; min-height:56px; overflow-y:auto; overscroll-behavior:contain; }
+}
+@media (max-width:1099px) {
+  .despesa-page { display:flex; flex-direction:column; gap:10px; }
+  .despesa-page .despesa-header { flex-wrap:wrap; }
+  .despesa-page #formFiltroDespesaDiaria > .despesa-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:700px) {
+  .despesa-page { padding:0 10px; }
+  .despesa-page .despesa-actions { width:100%; display:flex; flex-wrap:wrap; }
+  .despesa-page .despesa-actions a { flex:1 1 auto; }
+  .despesa-page .despesa-primeira-linha { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .despesa-page .despesa-tipo-campo { grid-column:1 / -1; }
+  .despesa-page .despesa-grid-principal { grid-template-columns:1fr; gap:8px; }
+  .despesa-page .despesa-terceira-linha { flex-direction:column; align-items:stretch; }
+  .despesa-page .despesa-form-acoes { justify-content:flex-end; }
+  .despesa-page .despesa-resumo { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .despesa-page .despesa-resumo-card:last-child { display:block; }
+  .despesa-page #formFiltroDespesaDiaria > .despesa-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .despesa-page .despesa-filtro-tipo { grid-column:1 / -1; }
+  .despesa-page .despesa-item { flex-wrap:wrap; }
+}

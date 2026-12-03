@@ -462,6 +462,7 @@
 </div>
 <button type="button" class="cobrancas-vendas-backdrop" id="cobrancasVendasBackdrop" aria-label="Fechar Central de Cobranca" hidden></button>
 
+{% if not paineis_vendas_adiados %}
 <script>
 (function () {
   const lateral = document.getElementById("cobrancasVendasLateral");
@@ -658,3 +659,4 @@
   });
 })();
 </script>
+{% endif %}

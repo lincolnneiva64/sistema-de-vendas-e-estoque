@@ -22,13 +22,14 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core import signing
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, transaction, connection
 from django.db.models import Q, Sum, Max, Min, Prefetch
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse, urlsplit, urlunsplit
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
+from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
 from django.db.models import Case, When, Value, IntegerField, F, Count, DecimalField, ExpressionWrapper
 from .forms import CategoriaForm, ClienteForm, FornecedorContatoFormSet, FornecedorForm, FuncionarioForm, MeioPagamentoForm, PixRecebidoCorrecaoForm, PixRecebidoForm, ProdutoForm, UnidadeForm
@@ -5676,7 +5677,7 @@ def _fatura_automatica_cartao(cartao, data_lancamento):
     return fatura
 
 
-def _sincronizar_lancamento_cartao_despesa(despesa):
+def _sincronizar_lancamento_cartao_despesa(despesa, *, impedir_fatura_encerrada=False):
     lancamento = LancamentoCartao.objects.filter(despesa=despesa).first()
 
     if not despesa.cartao_id or despesa.forma_pagamento != DespesaDiaria.FORMA_CARTAO:
@@ -5689,6 +5690,12 @@ def _sincronizar_lancamento_cartao_despesa(despesa):
         despesa.cartao,
         data_lancamento,
     )
+
+    if impedir_fatura_encerrada and fatura is not None:
+        fatura = FaturaCartao.objects.select_for_update().get(pk=fatura.pk)
+        if (fatura.status != FaturaCartao.STATUS_ABERTA or fatura.valor_pago > 0
+                or fatura.pagamentos.exists()):
+            raise ValidationError('A data informada pertence a uma fatura fechada ou com pagamento. O lançamento não foi realizado; não altere a fatura por este formulário.')
 
     descricao = despesa.get_categoria_display()
     if despesa.catalogo_id:
@@ -6118,6 +6125,39 @@ def cartoes_credito(request):
         },
     )
 
+def _confirmacao_despesa_gravada(request):
+    """Read the committed record only when this session received its success marker."""
+    from django.contrib.messages import get_messages
+    ids = [m.message for m in get_messages(request) if 'despesa_lancada' in m.tags.split()]
+    if not ids or not str(ids[-1]).isdecimal():
+        return None
+    despesa = DespesaDiaria.objects.select_related('catalogo', 'funcionario', 'cartao').filter(pk=ids[-1]).first()
+    if despesa is None:
+        return None
+    if despesa.catalogo:
+        c = despesa.catalogo
+        partes = [c.get_tipo_display(), c.pessoa if c.tipo == CatalogoDespesa.TIPO_PESSOAL else '',
+                  c.grupo, c.categoria, c.nome, despesa.funcionario.nome if despesa.funcionario else '']
+        caminho = []
+        for valor in filter(None, partes):
+            if not caminho or _chave_texto_despesa(valor) != _chave_texto_despesa(caminho[-1]):
+                caminho.append(valor)
+        classificacao = ' › '.join(caminho)
+    else:
+        classificacao = despesa.get_categoria_display()
+    if despesa.cartao:
+        origem = f'Cartão: {despesa.cartao.nome} — {despesa.cartao.titular}'
+    elif despesa.paga_com_dinheiro_rota:
+        origem = f'Dinheiro da rota: {despesa.rota_recebimento}'
+    else:
+        movimento = _movimento_despesa_diaria_correspondente(despesa)
+        origem = movimento.conta.nome if movimento else 'Origem não identificada no registro'
+    data = timezone.localdate(despesa.data_hora)
+    return dict(id=despesa.pk, valor=_formatar_moeda(despesa.valor), classificacao=classificacao,
+                data=data.strftime('%d/%m/%Y'), origem=origem,
+                retroativo=data < timezone.localdate(despesa.criado_em))
+
+
 def despesas_diarias(request):
 
     hoje = timezone.localdate()
@@ -6295,7 +6335,15 @@ def despesas_diarias(request):
 
         observacao = (request.POST.get("observacao") or "").strip()
         operador = (request.POST.get("operador") or "").strip()
-        data_lancamento = parse_date(request.POST.get("data_lancamento") or "") or hoje
+        data_texto = (request.POST.get('data_lancamento') or '').strip()
+        try:
+            data_lancamento = parse_date(data_texto) if data_texto else (
+                timezone.localdate(despesa_edicao.data_hora) if despesa_edicao else hoje)
+        except ValueError:
+            data_lancamento = None
+        if data_lancamento is None or data_lancamento > hoje:
+            messages.error(request, 'Informe uma data válida para a despesa, até hoje (horário de Belém).')
+            return redirect('estoque:despesas_diarias')
         paga_com_dinheiro_rota = request.POST.get("paga_com_dinheiro_rota") == "1"
         rota_recebimento = (request.POST.get("rota_recebimento") or "").strip()
         data_rota_recebimento = parse_date(request.POST.get("data_rota_recebimento") or "")
@@ -6425,104 +6473,111 @@ def despesas_diarias(request):
             timezone.get_current_timezone(),
         )
 
-        with transaction.atomic():
-            if despesa_edicao:
-                lancamento_faturado = LancamentoCartao.objects.filter(
-                    despesa=despesa_edicao,
-                    fatura__isnull=False,
-                ).first()
-                if lancamento_faturado:
-                    mudou_para_avista = modalidade_pagamento != "cartao"
-                    mudou_cartao = bool(
-                        cartao and lancamento_faturado.cartao_id != cartao.id
-                    )
-                    mudou_valor = despesa_edicao.valor != valor
-                    mudou_data = (
-                        timezone.localdate(despesa_edicao.data_hora)
-                        != data_lancamento
-                    )
+        try:
+            with transaction.atomic():
+                if despesa_edicao:
+                    lancamento_faturado = LancamentoCartao.objects.filter(
+                        despesa=despesa_edicao,
+                        fatura__isnull=False,
+                    ).first()
+                    if lancamento_faturado:
+                        mudou_para_avista = modalidade_pagamento != "cartao"
+                        mudou_cartao = bool(
+                            cartao and lancamento_faturado.cartao_id != cartao.id
+                        )
+                        mudou_valor = despesa_edicao.valor != valor
+                        mudou_data = (
+                            timezone.localdate(despesa_edicao.data_hora)
+                            != data_lancamento
+                        )
 
-                    if (
-                        mudou_para_avista
-                        or mudou_cartao
-                        or mudou_valor
-                        or mudou_data
-                    ):
-                        messages.error(
-                            request,
-                            "Esta despesa ja esta vinculada a uma fatura. Ajuste a fatura antes de alterar valor, data, forma de pagamento ou cartao.",
-                        )
-                        return redirect("estoque:despesas_diarias")
-            if despesa_edicao:
-                despesa_edicao.data_hora = data_hora
-                despesa_edicao.valor = valor
-                despesa_edicao.catalogo = catalogo
-                despesa_edicao.funcionario = funcionario
-                despesa_edicao.categoria = categoria
-                despesa_edicao.forma_pagamento = forma_pagamento
-                despesa_edicao.cartao = cartao
-                despesa_edicao.operador = operador
-                despesa_edicao.observacao = observacao
-                despesa_edicao.paga_com_dinheiro_rota = paga_com_dinheiro_rota
-                despesa_edicao.rota_recebimento = rota_recebimento
-                despesa_edicao.data_rota_recebimento = data_rota_recebimento
-                despesa_edicao.save()
-                _sincronizar_lancamento_cartao_despesa(despesa_edicao)
+                        if (
+                            mudou_para_avista
+                            or mudou_cartao
+                            or mudou_valor
+                            or mudou_data
+                        ):
+                            messages.error(
+                                request,
+                                "Esta despesa ja esta vinculada a uma fatura. Ajuste a fatura antes de alterar valor, data, forma de pagamento ou cartao.",
+                            )
+                            return redirect("estoque:despesas_diarias")
+                if despesa_edicao:
+                    despesa_edicao.data_hora = data_hora
+                    despesa_edicao.valor = valor
+                    despesa_edicao.catalogo = catalogo
+                    despesa_edicao.funcionario = funcionario
+                    despesa_edicao.categoria = categoria
+                    despesa_edicao.forma_pagamento = forma_pagamento
+                    despesa_edicao.cartao = cartao
+                    despesa_edicao.operador = operador
+                    despesa_edicao.observacao = observacao
+                    despesa_edicao.paga_com_dinheiro_rota = paga_com_dinheiro_rota
+                    despesa_edicao.rota_recebimento = rota_recebimento
+                    despesa_edicao.data_rota_recebimento = data_rota_recebimento
+                    despesa_edicao.save()
+                    _sincronizar_lancamento_cartao_despesa(despesa_edicao)
 
 
-                if modalidade_pagamento == "cartao" or paga_com_dinheiro_rota:
-                    # Cartão cria dívida futura, não saída imediata de caixa/banco.
-                    if movimento_edicao:
-                        movimento_edicao.delete()
-                else:
-                    if movimento_edicao:
-                        movimento_edicao.conta = conta_saida
-                        movimento_edicao.valor = _financeiro_dinheiro(valor).quantize(
-                            Decimal("0.01")
-                        )
-                        movimento_edicao.data = data_lancamento
-                        movimento_edicao.descricao = _descricao_movimento_despesa_diaria(
-                            despesa_edicao
-                        )
-                        movimento_edicao.operador = operador
-                        movimento_edicao.save(
-                            update_fields=[
-                                "conta",
-                                "valor",
-                                "data",
-                                "descricao",
-                                "operador",
-                            ]
-                        )
+                    if modalidade_pagamento == "cartao" or paga_com_dinheiro_rota:
+                        # Cartão cria dívida futura, não saída imediata de caixa/banco.
+                        if movimento_edicao:
+                            movimento_edicao.delete()
                     else:
-                        _registrar_movimento_despesa_diaria(
-                            despesa_edicao,
-                            conta_saida,
-                        )
+                        if movimento_edicao:
+                            movimento_edicao.conta = conta_saida
+                            movimento_edicao.valor = _financeiro_dinheiro(valor).quantize(
+                                Decimal("0.01")
+                            )
+                            movimento_edicao.data = data_lancamento
+                            movimento_edicao.descricao = _descricao_movimento_despesa_diaria(
+                                despesa_edicao
+                            )
+                            movimento_edicao.operador = operador
+                            movimento_edicao.save(
+                                update_fields=[
+                                    "conta",
+                                    "valor",
+                                    "data",
+                                    "descricao",
+                                    "operador",
+                                ]
+                            )
+                        else:
+                            _registrar_movimento_despesa_diaria(
+                                despesa_edicao,
+                                conta_saida,
+                            )
 
-                messages.success(request, "Despesa alterada com sucesso.")
-            else:
-                despesa = DespesaDiaria.objects.create(
-                    data_hora=data_hora,
-                    valor=valor,
-                    catalogo=catalogo,
-                    funcionario=funcionario,
-                    categoria=categoria,
-                    forma_pagamento=forma_pagamento,
-                    cartao=cartao,
-                    operador=operador,
-                    observacao=observacao,
-                    paga_com_dinheiro_rota=paga_com_dinheiro_rota,
-                    rota_recebimento=rota_recebimento,
-                    data_rota_recebimento=data_rota_recebimento,
-                )
-                if modalidade_pagamento == "cartao":
-                    _sincronizar_lancamento_cartao_despesa(despesa)
-                elif not paga_com_dinheiro_rota:
-                    _registrar_movimento_despesa_diaria(despesa, conta_saida)
+                    messages.success(request, "Despesa alterada com sucesso.")
+                else:
+                    despesa = DespesaDiaria.objects.create(
+                        data_hora=data_hora,
+                        valor=valor,
+                        catalogo=catalogo,
+                        funcionario=funcionario,
+                        categoria=categoria,
+                        forma_pagamento=forma_pagamento,
+                        cartao=cartao,
+                        operador=operador,
+                        observacao=observacao,
+                        paga_com_dinheiro_rota=paga_com_dinheiro_rota,
+                        rota_recebimento=rota_recebimento,
+                        data_rota_recebimento=data_rota_recebimento,
+                    )
+                    if modalidade_pagamento == "cartao":
+                        _sincronizar_lancamento_cartao_despesa(despesa, impedir_fatura_encerrada=data_lancamento < hoje)
+                    elif not paga_com_dinheiro_rota:
+                        _registrar_movimento_despesa_diaria(despesa, conta_saida)
 
-                messages.success(request, "Despesa salva com sucesso.")
 
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("estoque:despesas_diarias")
+
+        if despesa_edicao is None:
+            transaction.on_commit(lambda despesa_id=despesa.pk: messages.success(
+                request, str(despesa_id), extra_tags='despesa_lancada'))
         return redirect("estoque:despesas_diarias")
 
     data_inicio = parse_date(request.GET.get("data_inicio") or "") or hoje
@@ -6700,6 +6755,7 @@ def despesas_diarias(request):
         "estoque/despesas_diarias.html",
         {
             "hoje": hoje,
+            "confirmacao_despesa": _confirmacao_despesa_gravada(request),
             "data_inicio": data_inicio,
             "data_fim": data_fim,
             "conta_filtro_id": conta_filtro_id,
@@ -7441,8 +7497,9 @@ def _datetime_frontend(valor):
 
 def _contadores_conferencia_estoque():
     base = Produto.objects.filter(excluido=False, ativo=True)
-    total_produtos = base.count()
-    total_conferidos = base.filter(estoque_conferido=True).count()
+    totais = base.aggregate(total=Count('pk'), conferidos=Count('pk', filter=Q(estoque_conferido=True)))
+    total_produtos = totais['total']
+    total_conferidos = totais['conferidos']
     return {
         "total_produtos": total_produtos,
         "total_conferidos": total_conferidos,
@@ -10397,7 +10454,7 @@ def compras_lista_fornecedor_gravar(request):
     messages.success(request, mensagem)
     if gerar_compra:
         messages.success(request, f"Compra #{compra.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-        return redirect(f"{reverse('estoque:compra_editar', kwargs={'pk': compra.pk})}?continuar_itens=1")
+        return redirect(_url_consulta_compra_gerada(compra))
     return _resposta_lista_fornecedor_salva(request, lista)
 
 
@@ -10876,6 +10933,11 @@ def _criar_compra_rascunho_da_lista_fornecedor(lista, request, somente_coleta=Fa
     return compra
 
 
+def _url_consulta_compra_gerada(compra):
+    # The existing ID filter shows drafts too, without changing their status.
+    return reverse('estoque:compras_lista') + '?' + urlencode({'compra': compra.pk, 'gerada': '1'})
+
+
 @require_POST
 def compras_lista_fornecedor_gerar_compra(request, pk):
     lista = get_object_or_404(
@@ -10905,7 +10967,7 @@ def compras_lista_fornecedor_gerar_compra(request, pk):
         return redirect("estoque:compras_lista_fornecedor_detalhe", pk=lista.pk)
 
     messages.success(request, f"Compra #{compra.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-    return redirect(f"{reverse('estoque:compra_editar', kwargs={'pk': compra.pk})}?continuar_itens=1")
+    return redirect(_url_consulta_compra_gerada(compra))
 
 
 @require_POST
@@ -11251,7 +11313,7 @@ def compras_lista_fornecedor_editar(request, pk):
             if compra_para_abrir.status in {Compra.STATUS_FINALIZADA, Compra.STATUS_CANCELADA} or compra_para_abrir.cancelada:
                 return redirect("estoque:compras_detalhe", pk=compra_para_abrir.pk)
             messages.success(request, f"Compra #{compra_para_abrir.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-            return redirect(f"{reverse('estoque:compra_editar', kwargs={'pk': compra_para_abrir.pk})}?continuar_itens=1")
+            return redirect(_url_consulta_compra_gerada(compra_para_abrir))
         return _resposta_lista_fornecedor_salva(request, lista)
 
     fornecedor = lista.fornecedor
@@ -11538,6 +11600,7 @@ def compras_lista(request):
             "compras": compras_lista_filtrada,
             "termo": fornecedor_filtro,
             "compra_filtro": compra_filtro,
+            "compra_destaque": compra_filtro if request.GET.get("gerada") == "1" else "",
             "fornecedor_filtro": fornecedor_filtro,
             "data_inicio": data_inicio,
             "data_fim": data_fim,
@@ -16621,11 +16684,117 @@ def revisao_precos_posterior_salvar(request):
     })
 
 
+def _resumo_vendas_hoje():
+    # One scalar row instead of transferring every sale of the day.
+    totais = Venda.objects.filter(cancelada=False, data_venda=timezone.localdate()).aggregate(
+        geral=Sum('total'), prazo=Sum('total', filter=Q(tipo_pagamento__icontains='prazo')),
+        quantidade=Count('pk'))
+    geral = totais['geral'] or Decimal('0.00')
+    prazo = totais['prazo'] or Decimal('0.00')
+    return dict(vista=geral-prazo, prazo=prazo, geral=geral, quantidade=totais['quantidade'])
+
+
+def _paineis_vendas(request):
+    # Keep return links/signatures on the actual sale, not its JSON transport.
+    request = copy.copy(request)
+    request.GET = request.GET.copy()
+    request.GET.pop('paineis_vendas', None)
+    request.META = request.META.copy()
+    request.META['QUERY_STRING'] = request.GET.urlencode()
+    hoje = timezone.localdate()
+    locacoes_operacionais = painel_operacional_rapido_locacoes(
+        request,
+        data_referencia=hoje,
+    )
+    cobrancas_acionaveis_vendas = _clientes_cobranca_acionaveis_vendas(hoje)
+
+    produtos_incompletos_vendas_qs = (
+        Produto.objects
+        .filter(excluido=False, cadastro_incompleto=True)
+        .only('id', 'nome')
+        .order_by("nome", "id")
+    )
+    produtos_incompletos_vendas_qtd = produtos_incompletos_vendas_qs.count()
+    produtos_incompletos_vendas = list(produtos_incompletos_vendas_qs[:5])
+    mostrar_produtos_incompletos_vendas = request.GET.get("incompletos") == "1"
+    avisos_visitas_fornecedores = obter_avisos_visitas_fornecedores()
+    avisos_visitas_fornecedores_painel = _avisos_visitas_painel_vendas(avisos_visitas_fornecedores)
+    avisos_visitas_fornecedores_futuros = sorted(
+        (
+            aviso
+            for aviso in obter_avisos_visitas_fornecedores(incluir_futuros=True)
+            if aviso.get("dias_para_visita", 0) > 1
+            and aviso.get("estado") not in {
+                ESTADO_LISTA_PREPARADA_FALTA_ENVIAR,
+                ESTADO_LISTA_ALTERADA_FALTA_REENVIAR,
+            }
+        ),
+        key=lambda aviso: (aviso["dias_para_visita"], aviso["fornecedor_nome"]),
+    )
+    contexto_rascunho = _contexto_compras_rascunho_alerta()
+
+    itens_revisao_precos_pendentes = _itens_revisao_precos_posterior()
+    revisao_precos_pendentes_qtd = itens_revisao_precos_pendentes.count()
+    revisao_precos_compras_qtd = (
+        itens_revisao_precos_pendentes
+        .values("compra_id")
+        .distinct()
+        .count()
+    )
+
+    pendencias_vendas_qtd = (
+        len(avisos_visitas_fornecedores_painel)
+        + (1 if produtos_incompletos_vendas_qtd else 0)
+        + (1 if contexto_rascunho["compras_rascunho_qtd"] else 0)
+        + (1 if revisao_precos_pendentes_qtd else 0)
+    )
+    pendencias_vendas_prioridade = _prioridade_pendencias_vendas(avisos_visitas_fornecedores_painel)
+
+
+    contexto = {
+        **contexto_rascunho,
+        'locacoes_operacionais': locacoes_operacionais,
+        'avisos_visitas_fornecedores': avisos_visitas_fornecedores,
+        'avisos_visitas_fornecedores_painel': avisos_visitas_fornecedores_painel,
+        'avisos_visitas_fornecedores_futuros': avisos_visitas_fornecedores_futuros,
+        'pendencias_vendas_qtd': pendencias_vendas_qtd,
+        'pendencias_vendas_prioridade': pendencias_vendas_prioridade,
+        'revisao_precos_pendentes_qtd': revisao_precos_pendentes_qtd,
+        'revisao_precos_compras_qtd': revisao_precos_compras_qtd,
+        'produtos_incompletos_vendas': produtos_incompletos_vendas,
+        'produtos_incompletos_vendas_qtd': produtos_incompletos_vendas_qtd,
+        'mostrar_produtos_incompletos_vendas': mostrar_produtos_incompletos_vendas,
+        'cobrancas_acionaveis_hoje_qtd': len(cobrancas_acionaveis_vendas),
+        'cobrancas_acionaveis_vendas': cobrancas_acionaveis_vendas,
+        'cobrancas_registrar_url': reverse('estoque:central_cobrancas'),
+        'cobrancas_confirmar_proximo_contato': hoje + timedelta(days=1),
+        'cobrancas_tipo_whatsapp': RegistroCobrancaCliente.TIPO_WHATSAPP,
+        'cobrancas_status_confirmado': RegistroCobrancaCliente.STATUS_CONTATADO,
+    }
+    # Preserve the origin URL in forms and return links, not the fragment parameter.
+    resposta = JsonResponse({
+        'actor': str(request.user.pk or ''),
+        'avisos': render_to_string('estoque/includes/vendas_paineis_avisos.html', contexto, request=request),
+        'locacoes': render_to_string('estoque/includes/vendas_painel_locacoes.html', contexto, request=request),
+        'alerta': locacoes_operacionais['alerta'],
+        'advertencia': locacoes_operacionais['advertencia_lateral'],
+        'pendencias': locacoes_operacionais['total_pendencias'],
+    })
+    resposta['Cache-Control'] = 'no-store'
+    return resposta
+
+
 def vendas(request):
     if request.GET.get('sugestoes_produtos') == '1':
         return _sugestoes_produtos_venda(request)
+    if request.GET.get('paineis_vendas') == '1':
+        return _paineis_vendas(request)
     from offline.local_sales import page_context
-    produtos = Produto.objects.filter(excluido=False, ativo=True).order_by('nome')
+    produtos = Produto.objects.filter(excluido=False, ativo=True).only(
+        'id', 'nome', 'unidade_venda_1', 'unidade_venda_2', 'preco_venda',
+        'quantidade', 'estoque_conferido', 'preco_conferido', 'vende_fracionado',
+        'fator_conversao', 'preco_vista_fracionado', 'preco_compra', 'preco_compra_fracionado',
+    ).order_by('nome')
     conferencia_estoque_contador = _contadores_conferencia_estoque()
     cliente_inicial = None
     cliente_id = request.GET.get("cliente_id")
@@ -16741,72 +16910,8 @@ def vendas(request):
                 "Confira os itens antes de gravar."
             )
     operadores_venda = Funcionario.objects.filter(ativo=True, pode_operar_sistema=True).order_by('nome')
-    hoje = timezone.localdate()
-    vendas_hoje = Venda.objects.filter(
-        cancelada=False,
-        data_venda=hoje,
-    ).only("total", "tipo_pagamento")
-    resumo_vendas_hoje = _calcular_resumo_vendas(vendas_hoje)
-    locacoes_operacionais = painel_operacional_rapido_locacoes(
-        request,
-        data_referencia=hoje,
-    )
-    cobrancas_acionaveis_vendas = _clientes_cobranca_acionaveis_vendas(hoje)
-
-    produtos_incompletos_vendas_qs = (
-        Produto.objects
-        .filter(excluido=False, cadastro_incompleto=True)
-        .order_by("nome", "id")
-    )
-    produtos_incompletos_vendas_qtd = produtos_incompletos_vendas_qs.count()
-    produtos_incompletos_vendas = list(produtos_incompletos_vendas_qs[:5])
-    mostrar_produtos_incompletos_vendas = request.GET.get("incompletos") == "1"
-    avisos_visitas_fornecedores = obter_avisos_visitas_fornecedores()
-    avisos_visitas_fornecedores_painel = _avisos_visitas_painel_vendas(avisos_visitas_fornecedores)
-    avisos_visitas_fornecedores_futuros = sorted(
-        (
-            aviso
-            for aviso in obter_avisos_visitas_fornecedores(incluir_futuros=True)
-            if aviso.get("dias_para_visita", 0) > 1
-            and aviso.get("estado") not in {
-                ESTADO_LISTA_PREPARADA_FALTA_ENVIAR,
-                ESTADO_LISTA_ALTERADA_FALTA_REENVIAR,
-            }
-        ),
-        key=lambda aviso: (aviso["dias_para_visita"], aviso["fornecedor_nome"]),
-    )
-    contexto_rascunho = _contexto_compras_rascunho_alerta()
-
-    itens_revisao_precos_pendentes = _itens_revisao_precos_posterior()
-    revisao_precos_pendentes_qtd = itens_revisao_precos_pendentes.count()
-    revisao_precos_compras_qtd = (
-        itens_revisao_precos_pendentes
-        .values("compra_id")
-        .distinct()
-        .count()
-    )
-
-    pendencias_vendas_qtd = (
-        len(avisos_visitas_fornecedores_painel)
-        + (1 if produtos_incompletos_vendas_qtd else 0)
-        + (1 if contexto_rascunho["compras_rascunho_qtd"] else 0)
-        + (1 if revisao_precos_pendentes_qtd else 0)
-    )
-    pendencias_vendas_prioridade = _prioridade_pendencias_vendas(avisos_visitas_fornecedores_painel)
-
     return render(request, 'estoque/vendas_layout_teste.html', {
-        **contexto_rascunho,
         'local_sales_context': page_context(request),
-        'avisos_visitas_fornecedores': avisos_visitas_fornecedores,
-        'avisos_visitas_fornecedores_painel': avisos_visitas_fornecedores_painel,
-        'avisos_visitas_fornecedores_futuros': avisos_visitas_fornecedores_futuros,
-        'pendencias_vendas_qtd': pendencias_vendas_qtd,
-        'pendencias_vendas_prioridade': pendencias_vendas_prioridade,
-        'revisao_precos_pendentes_qtd': revisao_precos_pendentes_qtd,
-        'revisao_precos_compras_qtd': revisao_precos_compras_qtd,
-        'produtos_incompletos_vendas': produtos_incompletos_vendas,
-        'produtos_incompletos_vendas_qtd': produtos_incompletos_vendas_qtd,
-        'mostrar_produtos_incompletos_vendas': mostrar_produtos_incompletos_vendas,
         'produtos': produtos,
         'conferencia_estoque_contador': conferencia_estoque_contador,
         'operadores_venda': operadores_venda,
@@ -16816,14 +16921,8 @@ def vendas(request):
         'pedido_importado_aviso': pedido_importado_aviso,
         'venda_edicao': venda_edicao,
         'tem_pix_em_atencao': _tem_pix_em_atencao(),
-        'cobrancas_acionaveis_hoje_qtd': len(cobrancas_acionaveis_vendas),
-        'cobrancas_acionaveis_vendas': cobrancas_acionaveis_vendas,
-        'cobrancas_registrar_url': reverse("estoque:central_cobrancas"),
-        'cobrancas_confirmar_proximo_contato': hoje + timedelta(days=1),
-        'cobrancas_tipo_whatsapp': RegistroCobrancaCliente.TIPO_WHATSAPP,
-        'cobrancas_status_confirmado': RegistroCobrancaCliente.STATUS_CONTATADO,
-        'resumo_vendas_hoje': resumo_vendas_hoje,
-        'locacoes_operacionais': locacoes_operacionais,
+        'resumo_vendas_hoje': _resumo_vendas_hoje(),
+        'paineis_vendas_adiados': True,
     })
 
 
@@ -16901,8 +17000,11 @@ def consultar_vendas(request, mostrar_canceladas=False):
         data_final = parse_date(data_final_texto) if data_final_texto else None
 
     vendas_qs = (
-        Venda.objects.select_related("cliente")
-        .prefetch_related("eventos")
+        Venda.objects.select_related("cliente").only(
+            'id', 'cliente_id', 'cliente__nome', 'cliente__apelido_nome_conhecido',
+            'data_venda', 'data_vencimento', 'tipo_pagamento', 'total',
+            'cancelada', 'whatsapp_status',
+        )
         .filter(cancelada=mostrar_canceladas)
         .order_by("-data_venda", "-id")
     )
@@ -16941,6 +17043,22 @@ def consultar_vendas(request, mostrar_canceladas=False):
             vendas_qs = vendas_qs.none()
             messages.warning(request, "Numero da venda invalido. Informe apenas numeros.")
 
+    # These badges need only event type, channel and order, never descriptions,
+    # customer contact details or note items. PostgreSQL returns the small event
+    # history in the same round trip as the sale list.
+    filtro_eventos = Q(tipo_evento__in=TIPOS_EVENTO_EDICAO_NOTA_WHATSAPP) | Q(
+        tipo_evento='whatsapp_confirmado', canal='whatsapp')
+    if connection.vendor == 'postgresql':
+        from django.contrib.postgres.aggregates import JSONBAgg
+        from django.db.models import OuterRef, Subquery, JSONField
+        from django.db.models.functions import JSONObject
+        eventos = EventoVenda.objects.filter(venda_id=OuterRef('pk')).filter(filtro_eventos).order_by().values('venda_id').annotate(
+            dados=JSONBAgg(JSONObject(id='id', criado_em='criado_em', canal='canal', tipo_evento='tipo_evento')),
+        ).values('dados')
+        vendas_qs = vendas_qs.annotate(_eventos_selo=Subquery(eventos, output_field=JSONField()))
+    else:
+        vendas_qs = vendas_qs.prefetch_related(Prefetch('eventos', queryset=EventoVenda.objects.filter(
+            filtro_eventos).only('id', 'venda_id', 'criado_em', 'canal', 'tipo_evento'), to_attr='_eventos_selo'))
     vendas_lista = list(vendas_qs)
 
     resumo_vendas_filtradas = _calcular_resumo_vendas(vendas_lista)
@@ -16949,10 +17067,14 @@ def consultar_vendas(request, mostrar_canceladas=False):
     total_vendas_geral = resumo_vendas_filtradas["geral"]
 
     for venda in vendas_lista:
+        eventos_selo = venda._eventos_selo or []
+        if connection.vendor == 'postgresql':
+            eventos_selo = [SimpleNamespace(**dict(evento, criado_em=datetime.fromisoformat(evento['criado_em'])))
+                            for evento in eventos_selo]
         venda.whatsapp_status_selos = (
             [{"texto": "Cancelada / venda nao realizada", "classe": "cancelada"}]
             if venda.cancelada
-            else _status_whatsapp_consulta_venda(venda)
+            else _status_whatsapp_consulta_venda(venda, eventos=eventos_selo)
         )
 
     return render(

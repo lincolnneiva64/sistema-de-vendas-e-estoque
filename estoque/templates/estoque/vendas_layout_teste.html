@@ -1849,8 +1849,9 @@ td:first-child {
 <body>
 {% include "estoque/includes/offline_global.html" %}
 
-{% include "estoque/includes/avisos_visitas_fornecedores.html" %}
-{% include "estoque/includes/avisos_cobrancas.html" %}
+<div id="vendasAvisosSecundarios" data-adiados="{{ paineis_vendas_adiados|yesno:'true,false' }}" data-url="{% url 'estoque:vendas' %}?paineis_vendas=1{% if request.GET.incompletos == '1' %}&amp;incompletos=1{% endif %}" aria-busy="{{ paineis_vendas_adiados|yesno:'true,false' }}">
+{% include "estoque/includes/vendas_paineis_avisos.html" %}
+</div>
 
 <div id="layout-vendas">
 
@@ -2690,152 +2691,13 @@ td:first-child {
         <aside class="atalhos-venda locacoes-operacionais-venda {% if locacoes_operacionais.alerta %}alerta{% elif locacoes_operacionais.advertencia_lateral %}advertencia{% endif %}" id="locacoesOperacionaisVenda" data-sales-navigation aria-label="Entregas e Recolhimentos">
             <button type="button" class="atalhos-venda-toggle" id="btnLocacoesOperacionaisVenda" data-sales-navigation-toggle aria-expanded="false" aria-controls="locacoesOperacionaisVendaPainel">
                 Entregas e Recolhimentos
-                <span class="locacoes-operacionais-badge">{{ locacoes_operacionais.total_pendencias }}</span>
+                <span class="locacoes-operacionais-badge">{% if paineis_vendas_adiados %}…{% else %}{{ locacoes_operacionais.total_pendencias }}{% endif %}</span>
             </button>
-            <div class="atalhos-venda-painel" id="locacoesOperacionaisVendaPainel">
-                <h2 class="atalhos-venda-titulo">Entregas e Recolhimentos</h2>
-                <p class="locacoes-operacionais-ajuda" data-locacoes-feedback role="status" hidden></p>
-                <div class="locacoes-rapidas-tabs" role="tablist" aria-label="Filtro de entregas e recolhimentos">
-                    <button type="button" class="locacoes-rapidas-tab" data-locacoes-filtro="entrega">Entregas {{ locacoes_operacionais.total_entregas }}</button>
-                    <button type="button" class="locacoes-rapidas-tab" data-locacoes-filtro="recolhimento">Recolhimentos {{ locacoes_operacionais.total_recolhimentos }}</button>
-                    <button type="button" class="locacoes-rapidas-tab ativo" data-locacoes-filtro="tudo">Tudo {{ locacoes_operacionais.total }}</button>
-                    <button type="button" class="locacoes-rapidas-tab" data-locacoes-filtro="antigas" {% if not locacoes_operacionais.total_entregas_antigas %}hidden{% endif %}>Entregas antigas {{ locacoes_operacionais.total_entregas_antigas }}</button>
-                </div>
-                <div class="locacoes-rapidas-lista" data-locacoes-lista>
-                    {% for item in locacoes_operacionais.itens %}
-                        <article
-                            class="locacoes-rapidas-card {% if item.entrega_hoje %}entrega-hoje{% endif %} {% if item.vencida %}atrasada{% elif item.advertencia_lateral %}proxima{% endif %}"
-                            data-locacoes-card
-                            data-tipo="{{ item.tipo }}"
-                            data-tarefa-id="{{ item.tarefa.id }}"
-                            data-entrega-antiga="{{ item.entrega_antiga|yesno:'1,0' }}"
-                            data-vencida="{{ item.vencida|yesno:'1,0' }}"
-                            data-data-lateral="{{ item.tarefa.data_agendada|date:'Y-m-d' }}"
-                            data-horario-lateral="{{ item.horario_lateral|floatformat:'0u' }}"
-                            {% if item.entrega_antiga %}hidden{% endif %}
-                        >
-                            <div class="locacoes-rapidas-topo">
-                                <div>
-                                    <div class="locacoes-rapidas-tipo">
-                                        {{ item.tipo_label }} #{{ item.ordem_operacional }}
-                                    </div>
-                                    <div class="locacoes-rapidas-cliente">{{ item.cliente }}</div>
-                                    <div class="locacoes-rapidas-meta">{{ item.materiais_resumo }}</div>
-                                    <div class="locacoes-rapidas-meta">Prevista: {{ item.tarefa.data_agendada|date:"d/m/Y" }}{% if item.horario %} às {{ item.horario|time:"H:i" }}{% else %} — sem horário definido{% endif %}</div>
-                                    <div class="locacoes-rapidas-meta" data-atraso-label {% if not item.vencida %}hidden{% endif %}>Em atraso</div>
-                                </div>
-                                <div class="locacoes-rapidas-marcador">
-                                  <div class="locacoes-rapidas-hora">
-                                    {% if item.vencida %}
-                                        Atrasada
-                                    {% elif item.data_label %}
-                                        {{ item.data_label }}
-                                    {% elif item.horario %}
-                                        {{ item.horario|time:"H:i" }}
-                                    {% else %}
-                                        Pendente
-                                    {% endif %}
-                                  </div>
-                                  <div class="locacoes-rapidas-prazo" data-prazo-operacional>{{ item.prazo_label }}</div>
-                                </div>
-                            </div>
-                            <div class="locacoes-rapidas-funcionario" data-envio-operacional>
-                                <label for="locacoes-funcionario-{{ item.tarefa.id }}">Destinatário do checklist (WhatsApp)</label>
-                                <select
-                                    id="locacoes-funcionario-{{ item.tarefa.id }}"
-                                    class="locacoes-rapidas-select funcionario-select"
-                                    {% if item.envio_operacional.enviar_recolhimento_url %}data-funcionario-recolhimento{% endif %}
-                                    {% if not item.envio_operacional.funcionarios %}disabled{% endif %}
-                                >
-                                    {% for funcionario in item.envio_operacional.funcionarios %}
-                                        <option
-                                            value="{{ funcionario.id }}"
-                                            data-nome="{{ funcionario.nome }}"
-                                            data-whatsapp-url="{{ funcionario.whatsapp_url }}"
-                                            {% if item.envio_operacional.funcionario_padrao.id == funcionario.id %}selected{% endif %}
-                                        >
-                                            {{ funcionario.nome }}{% if not funcionario.telefone %} - sem WhatsApp{% endif %}
-                                        </option>
-                                    {% empty %}
-                                        <option value="">Nenhum funcionario habilitado</option>
-                                    {% endfor %}
-                                </select>
-                                <p class="locacoes-rapidas-alerta" hidden>
-                                    Funcionario sem WhatsApp valido cadastrado.
-                                </p>
-                            </div>
-                            <div class="locacoes-rapidas-acoes">
-                                <a
-                                    class="locacoes-rapidas-whatsapp {% if not item.envio_operacional.funcionario_padrao %}disabled{% endif %}"
-                                    {% if item.envio_operacional.enviar_recolhimento_url %}data-enviar-recolhimento="{{ item.envio_operacional.enviar_recolhimento_url }}"{% endif %}
-                                    href="{% if item.envio_operacional.funcionario_padrao %}{{ item.envio_operacional.funcionario_padrao.whatsapp_url }}{% else %}#{% endif %}"
-                                    target="_blank"
-                                    rel="noopener"
-                                    {% if not item.envio_operacional.funcionario_padrao %}aria-disabled="true"{% endif %}
-                                >
-                                    Enviar checklist pelo WhatsApp
-                                </a>
-                                {% if item.tipo == 'entrega' %}
-                                <button type="button" class="locacoes-rapidas-confirmar" data-confirmar-entrega-url="{% url 'locacoes:confirmar_entrega_operacional' item.tarefa.pk %}">
-                                    Confirmar entrega
-                                </button>
-                                {% endif %}
-                            </div>
-                            <button type="button" class="locacoes-rapidas-resolver"
-                                data-resolver-url="{% url 'locacoes:resolver_tarefa_operacional' item.tarefa.pk %}">
-                                Dar como resolvida
-                            </button>
-                            <form class="locacoes-operacionais-form" data-resolver-form hidden>
-                              <p class="locacoes-operacionais-ajuda">Regularização administrativa excepcional. Para uma entrega realizada, use Confirmar entrega.</p>
-                              <div class="locacoes-operacionais-campo">
-                                <label for="locacoes-resultado-{{ item.tarefa.pk }}">Resultado</label>
-                                <select id="locacoes-resultado-{{ item.tarefa.pk }}" name="resultado" required>
-                                  <option value="">Selecione o resultado</option>
-                                  {% if item.tarefa.tipo == 'entrega' %}
-                                  <option value="entrega_equipe">Entrega realizada pela equipe</option>
-                                  <option value="retirada_cliente">Material retirado pelo cliente</option>
-                                  {% elif item.tarefa.tipo == 'recolhimento' %}
-                                  <option value="recolhimento_realizado">Recolhimento já realizado</option>
-                                  {% endif %}
-                                  <option value="tarefa_engano">Tarefa criada por engano</option>
-                                </select>
-                              </div>
-                              <div class="locacoes-operacionais-campo" data-regularizacao-entrega hidden>
-                                <label for="locacoes-data-{{ item.tarefa.pk }}">Data efetiva da entrega ou retirada</label>
-                                <input id="locacoes-data-{{ item.tarefa.pk }}" type="date" name="data_efetiva" value="{{ item.data_efetiva_padrao|date:'Y-m-d' }}" max="{{ locacoes_operacionais.data|date:'Y-m-d' }}">
-                              </div>
-                              <div class="locacoes-operacionais-campo" data-regularizacao-entrega hidden>
-                                <label for="locacoes-responsavel-{{ item.tarefa.pk }}">Responsável pela entrega ou retirada</label>
-                                <select id="locacoes-responsavel-{{ item.tarefa.pk }}" name="responsavel">
-                                  <option value="">Selecione o responsável</option>
-                                  {% for nome in item.responsaveis_regularizacao %}
-                                  <option value="{{ nome }}" {% if nome == item.responsavel_regularizacao %}selected{% endif %}>{{ nome }}</option>
-                                  {% endfor %}
-                                </select>
-                              </div>
-                              <div class="locacoes-operacionais-campo" data-regularizacao-motivo hidden>
-                                <label for="locacoes-motivo-{{ item.tarefa.pk }}">Motivo da tarefa criada por engano</label>
-                                <textarea id="locacoes-motivo-{{ item.tarefa.pk }}" name="motivo" maxlength="500" rows="3"></textarea>
-                              </div>
-                              <p class="locacoes-operacionais-ajuda">Quem fez o registro e o horário serão salvos automaticamente. {% if item.tarefa.tipo == 'recolhimento' %}Esta regularização encerra somente a tarefa, sem alterar materiais ou a locação.{% else %}O recolhimento continua dependendo da conferência física.{% endif %}</p>
-                              <button type="submit" class="btn btn-primary">Salvar regularização</button>
-                            </form>
-                            <p class="locacoes-rapidas-alerta" data-resolver-erro role="alert" hidden></p>
-                        </article>
-                    {% empty %}
-                        <div class="locacoes-rapidas-empty" data-locacoes-empty>
-                            Nenhuma acao operacional pendente agora.
-                        </div>
-                    {% endfor %}
-                    <div class="locacoes-rapidas-empty" data-locacoes-sem-filtro hidden>
-                        Nenhuma acao neste filtro.
-                    </div>
-                </div>
-                <div class="locacoes-rapidas-rodape">
-                    <a href="{% url 'locacoes:checklist_operacional' %}" class="locacoes-rapidas-dia">Abrir dia completo</a>
-                    <a href="{% url 'locacoes:lista' %}" class="locacoes-rapidas-dia">Locacoes</a>
-                </div>
-            </div>
+            {% if paineis_vendas_adiados %}
+            <div class="atalhos-venda-painel" id="locacoesOperacionaisVendaPainel"><p role="status">Carregando entregas e recolhimentos…</p></div>
+            {% else %}
+            {% include 'estoque/includes/vendas_painel_locacoes.html' %}
+            {% endif %}
         </aside>
     </div>
 
@@ -7286,11 +7148,12 @@ function configurarLocacoesRapidas() {
                 feedback.hidden = false; feedback.textContent = 'Entrega confirmada.';
                 try {
                     // Refresh only this panel; retain the sale, drafts and open tab.
-                    const resposta = await fetch('/vendas/', {cache:'no-store', credentials:'same-origin'});
+                    const resposta = await fetch(document.getElementById('vendasAvisosSecundarios').dataset.url, {cache:'no-store', credentials:'same-origin'});
                     if (!resposta.ok || resposta.redirected) throw new Error('panel-unavailable');
-                    const pagina = new DOMParser().parseFromString(await resposta.text(), 'text/html');
+                    const dadosPainel = await resposta.json();
+                    const pagina = new DOMParser().parseFromString(dadosPainel.locacoes, 'text/html');
                     const novoPainel = pagina.getElementById('locacoesOperacionaisVendaPainel');
-                    if (!novoPainel || !pagina.getElementById('offline-global')?.dataset.actor) throw new Error('panel-unavailable');
+                    if (!novoPainel) throw new Error('panel-unavailable');
                     painel.innerHTML = novoPainel.innerHTML;
                     configurarLocacoesRapidas();
                     const status = painel.querySelector('[data-locacoes-feedback]');
@@ -7378,6 +7241,7 @@ function configurarLocacoesRapidas() {
     atualizarContadores();
 }
 configurarLocacoesRapidas();
+document.addEventListener('vendas-paineis-carregados', configurarLocacoesRapidas);
 document.getElementById("locacoesOperacionaisVendaPainel")?.addEventListener("locacoes-reset", event => event.currentTarget.onLocacoesReset?.());
 
 btnContasReceberVenda?.addEventListener("click", (event) => {
@@ -9530,6 +9394,7 @@ const operador = buscarCampoOperadorVenda();
 </style>
 {% if not offline_suspended %}<script type="module" src="/offline/assets/2-8f-fix/commercial-ui.js"></script>{% endif %}
 {% endif %}
+<script src="{% static 'estoque/vendas-paineis.js' %}" defer></script>
 <script src="{% static 'locacoes/recolhimento-envio.js' %}" defer></script>
 <style>
 @media (min-width: 981px) { #sales-draft-mobile-toggle { display: none; } }

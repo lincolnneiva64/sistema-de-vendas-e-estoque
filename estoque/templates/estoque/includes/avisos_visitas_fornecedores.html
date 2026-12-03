@@ -613,7 +613,7 @@
     aria-controls="vendasPendenciasPainel"
   >
     <span class="vendas-pendencias-toggle-texto">Pendencias</span>
-    <span class="vendas-pendencias-badge" aria-label="{{ pendencias_vendas_qtd }} pendencia{{ pendencias_vendas_qtd|pluralize }}">{{ pendencias_vendas_qtd }}</span>
+    <span class="vendas-pendencias-badge" aria-label="{{ pendencias_vendas_qtd }} pendencia{{ pendencias_vendas_qtd|pluralize }}">{% if paineis_vendas_adiados %}…{% else %}{{ pendencias_vendas_qtd }}{% endif %}</span>
   </button>
   <aside class="vendas-pendencias-painel" id="vendasPendenciasPainel" hidden>
     <div class="vendas-pendencias-topo">
@@ -921,6 +921,7 @@
 </div>
 <button type="button" class="vendas-pendencias-backdrop" id="vendasPendenciasBackdrop" aria-label="Fechar pendencias" hidden></button>
 
+{% if not paineis_vendas_adiados %}
 <script>
 (function () {
   const lateral = document.getElementById("vendasPendenciasLateral");
@@ -1123,3 +1124,4 @@
 
 })();
 </script>
+{% endif %}

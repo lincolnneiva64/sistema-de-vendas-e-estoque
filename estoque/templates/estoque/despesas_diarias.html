@@ -1,4 +1,5 @@
 {% extends 'estoque/base.html' %}
+{% load static %}
 
 {% block title %}Despesa Diaria{% endblock %}
 
@@ -538,6 +539,7 @@
 
 </style>
 
+<link rel="stylesheet" href="{% static 'estoque/despesa-operacional.css' %}">
 <main class="despesa-page">
   <header class="despesa-header">
     <div>
@@ -547,7 +549,7 @@
     <nav class="despesa-actions">
       <a class="despesa-btn despesa-btn-secondary" href="{% url 'estoque:home' %}">Voltar / Painel</a>
       <a class="despesa-btn despesa-btn-secondary" href="{% url 'estoque:painel_financeiro' %}">Central Financeira</a>
-        <a href="{% url 'estoque:cartoes_credito' %}" class="btn btn-outline-primary">
+        <a href="{% url 'estoque:cartoes_credito' %}" class="despesa-btn despesa-btn-secondary">
             Cartões e faturas
         </a>
     </nav>
@@ -555,7 +557,9 @@
 
   {% if messages %}
     {% for message in messages %}
+      {% if 'despesa_lancada' not in message.tags %}
       <div class="despesa-alert {% if message.tags == 'error' %}error{% endif %}">{{ message }}</div>
+      {% endif %}
     {% endfor %}
   {% endif %}
 
@@ -568,9 +572,16 @@
       <input type="hidden" name="funcionario_id" id="funcionarioDespesaId" value="">
       <input type="hidden" name="categoria" id="categoriaDespesaDiaria" value="outros">
 
-      <div class="despesa-rapido-titulo" id="tituloFormularioDespesa">Nova despesa</div>
+      <div class="despesa-form-titulo"><div class="despesa-rapido-titulo" id="tituloFormularioDespesa">Nova despesa</div>
+      </div>
       <div class="despesa-rapido-ajuda">Informe o valor, toque no tipo de despesa e escolha de onde saiu o dinheiro.</div>
 
+      <div class="despesa-primeira-linha">
+        <div class="despesa-field">
+          <label for="dataDespesaDiaria">Data da despesa</label>
+          <input id="dataDespesaDiaria" name="data_lancamento" type="date"
+                 value="{{ hoje|date:'Y-m-d' }}" max="{{ hoje|date:'Y-m-d' }}" required>
+        </div>
       <div class="despesa-valor-principal">
         <label for="valorDespesaDiaria">Valor</label>
         <div class="despesa-money-wrap despesa-money-grande">
@@ -581,8 +592,8 @@
         </div>
       </div>
 
-      <div class="despesa-tipo-titulo">De quem é essa despesa?</div>
-
+        <div class="despesa-tipo-campo">
+          <label>Empresa / Pessoal</label>
       <div class="despesa-escolha-raiz">
         <button type="button"
                 class="despesa-raiz"
@@ -599,6 +610,68 @@
         </button>
       </div>
 
+        </div>
+      </div>
+      <div class="despesa-grid despesa-grid-principal">
+        <div class="despesa-field">
+          <label>Como foi pago?</label>
+
+          <div class="despesa-pagamento-tipo">
+            <button type="button"
+                    class="despesa-btn despesa-btn-secondary despesa-pagamento-opcao ativo"
+                    data-modalidade="avista">
+              À vista
+            </button>
+
+            <button type="button"
+                    class="despesa-btn despesa-btn-secondary despesa-pagamento-opcao"
+                    data-modalidade="cartao">
+              Cartão
+            </button>
+          </div>
+
+          <input type="hidden"
+                 id="modalidadePagamentoDespesa"
+                 name="modalidade_pagamento"
+                 value="avista">
+
+        </div>
+        <div class="despesa-field">
+          <div id="campoContaSaidaDespesa">
+            <label for="contaSaidaDespesaDiaria">De onde saiu o dinheiro?</label>
+            <select id="contaSaidaDespesaDiaria" name="conta_saida" required>
+              <option value="">Selecione</option>
+              {% for conta in contas_saida %}
+                <option value="{{ conta.id }}">{{ conta.nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div id="campoCartaoDespesa" hidden>
+            <label for="cartaoDespesaDiaria">Qual cartão?</label>
+            <select id="cartaoDespesaDiaria" name="cartao_id">
+              <option value="">Selecione</option>
+              {% for cartao in cartoes_credito %}
+                <option value="{{ cartao.id }}">
+                  {{ cartao.nome }} - {{ cartao.titular }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="despesa-field">
+          <label for="operadorDespesaDiaria">Quem está lançando?</label>
+          <select id="operadorDespesaDiaria" name="operador" required>
+            <option value="">Selecione</option>
+            {% for operador in operadores_despesa_diaria %}
+              <option value="{{ operador.nome }}">{{ operador.nome }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div id="quadroClassificacaoDespesa" hidden>
       <div id="areaEmpresa" class="despesa-nivel" hidden>
         <div class="despesa-nivel-cabecalho">
           <strong>Empresa</strong>
@@ -721,7 +794,7 @@
                         class="despesa-atalho despesa-atalho-pessoal"
                         data-catalogo-id="{{ item.id }}"
                         data-catalogo-nome="{{ item.nome }}"
-                        data-pessoa="{{ item.pessoa }}"
+                        data-pessoa="{{ item.pessoa }}" data-categoria="{{ item.categoria }}"
                         data-grupo-chave="{{ item.grupo|slugify }}" data-grupo="{{ item.grupo }}"
                         hidden>
                   <span>{{ item.nome }}</span>
@@ -732,75 +805,17 @@
         </div>
       </div>
 
-      <div id="despesaTipoSelecionado" class="despesa-selecao-atual" hidden></div>
 
-      <div class="despesa-grid despesa-grid-principal">
-        <div class="despesa-field">
-          <label>Como foi pago?</label>
-
-          <div class="despesa-pagamento-tipo">
-            <button type="button"
-                    class="despesa-btn despesa-btn-secondary despesa-pagamento-opcao ativo"
-                    data-modalidade="avista">
-              À vista
-            </button>
-
-            <button type="button"
-                    class="despesa-btn despesa-btn-secondary despesa-pagamento-opcao"
-                    data-modalidade="cartao">
-              Cartão
-            </button>
-          </div>
-
-          <input type="hidden"
-                 id="modalidadePagamentoDespesa"
-                 name="modalidade_pagamento"
-                 value="avista">
-
-          <div id="campoContaSaidaDespesa">
-            <label for="contaSaidaDespesaDiaria">De onde saiu o dinheiro?</label>
-            <select id="contaSaidaDespesaDiaria" name="conta_saida" required>
-              <option value="">Selecione</option>
-              {% for conta in contas_saida %}
-                <option value="{{ conta.id }}">{{ conta.nome }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <div id="campoCartaoDespesa" hidden>
-            <label for="cartaoDespesaDiaria">Qual cartão?</label>
-            <select id="cartaoDespesaDiaria" name="cartao_id">
-              <option value="">Selecione</option>
-              {% for cartao in cartoes_credito %}
-                <option value="{{ cartao.id }}">
-                  {{ cartao.nome }} - {{ cartao.titular }}
-                </option>
-              {% endfor %}
-            </select>
-          </div>
-        </div>
-
-        <div class="despesa-field">
-          <label for="operadorDespesaDiaria">Quem está lançando?</label>
-          <select id="operadorDespesaDiaria" name="operador" required>
-            <option value="">Selecione</option>
-            {% for operador in operadores_despesa_diaria %}
-              <option value="{{ operador.nome }}">{{ operador.nome }}</option>
-            {% endfor %}
-          </select>
+        <div id="confirmacaoClassificacaoDespesa" class="despesa-confirmacao-classificacao" tabindex="-1" hidden>
+          <span id="despesaTipoSelecionado" role="status" aria-live="polite" hidden></span>
+          <button type="button" id="trocarSelecaoDespesa" hidden>Alterar</button>
         </div>
       </div>
-
+      <div class="despesa-terceira-linha">
       <details class="despesa-detalhes" id="detalhesDespesa">
         <summary>Dinheiro gasto durante a rota</summary>
 
         <div class="despesa-grid despesa-detalhes-grid">
-          <div class="despesa-field">
-            <label for="dataDespesaDiaria">Data</label>
-            <input id="dataDespesaDiaria" name="data_lancamento"
-                   type="date" value="{{ hoje|date:'Y-m-d' }}" required>
-          </div>
-
           <div class="despesa-field despesa-field-full">
             <label>
               <input id="pagaComDinheiroRota"
@@ -843,18 +858,30 @@
         </div>
       </details>
 
+        <div class="despesa-form-acoes">
+      <button class="despesa-limpar"
+              type="button"
+              id="btnLimparDespesaDiaria">
+        Limpar
+      </button>
       <button class="despesa-btn despesa-submit"
               type="submit"
               id="btnSalvarDespesaDiaria">
         Lançar despesa
       </button>
 
-      <button class="despesa-limpar"
-              type="button"
-              id="btnLimparDespesaDiaria">
-        Limpar
-      </button>
+        </div>
+      </div>
+      <div id="confirmacaoLancamentoDespesa" class="despesa-sucesso-gravado" role="status" aria-live="polite" data-actor="{{ request.user.pk|default:'' }}" {% if not confirmacao_despesa %}hidden{% endif %}>
+        <strong>Despesa lançada com sucesso!</strong>
+        <span data-sucesso-valor>{% if confirmacao_despesa %}Valor: {{ confirmacao_despesa.valor }}{% endif %}</span>
+        <span data-sucesso-classificacao>{{ confirmacao_despesa.classificacao }}</span>
+        <span data-sucesso-data>{% if confirmacao_despesa %}Data: {{ confirmacao_despesa.data }}{% endif %}</span>
+        <span data-sucesso-origem>{% if confirmacao_despesa %}Origem: {{ confirmacao_despesa.origem }}{% endif %}</span>
+        <span data-sucesso-retroativo {% if not confirmacao_despesa.retroativo %}hidden{% endif %}>Lançamento retroativo</span>
+      </div>
     </form>
+    {{ confirmacao_despesa|json_script:"dadosConfirmacaoDespesa" }}
   </section>
 
   <section class="despesa-resumo" aria-label="Resumo das despesas">
@@ -896,7 +923,7 @@
           <input id="filtroDataFim" name="data_fim" type="date" value="{{ data_fim|date:'Y-m-d' }}">
         </div>
 
-        <div class="despesa-field">
+        <div class="despesa-field despesa-filtro-tipo">
           <label for="filtroTipo">Tipo</label>
           <select id="filtroTipo" name="tipo">
             <option value="">Empresa e pessoal</option>
@@ -927,13 +954,13 @@
 
         <div class="despesa-field">
           <label>&nbsp;</label>
+          <a class="despesa-btn despesa-btn-secondary" href="{% url 'estoque:despesas_diarias' %}#filtrosDespesaDiaria">Hoje</a>
+        </div>
+        <div class="despesa-field">
+          <label>&nbsp;</label>
           <button class="despesa-btn" type="submit">Filtrar historico</button>
         </div>
 
-        <div class="despesa-field">
-          <label>&nbsp;</label>
-          <a class="despesa-btn despesa-btn-secondary" href="{% url 'estoque:despesas_diarias' %}#filtrosDespesaDiaria">Hoje</a>
-        </div>
       </div>
     </form>
   </section>
@@ -991,7 +1018,7 @@
                     data-catalogo-nome="{{ despesa.nome_estruturado|escape }}"
                     data-tipo="{{ despesa.tipo_estruturado }}"
                     data-pessoa="{{ despesa.pessoa_estruturada|escape }}"
-                    data-grupo="{{ despesa.grupo_estruturado|escape }}" data-grupo-chave="{{ despesa.grupo_estruturado|slugify }}"
+                    data-categoria="{{ despesa.categoria_estruturada|escape }}" data-grupo="{{ despesa.grupo_estruturado|escape }}" data-grupo-chave="{{ despesa.grupo_estruturado|slugify }}"
                     data-funcionario-id="{{ despesa.funcionario_id|default:'' }}"
                     data-funcionario-nome="{% if despesa.funcionario %}{{ despesa.funcionario.nome|escape }}{% endif %}"
                     data-conta-id="{{ despesa.conta_saida_id|default:'' }}"
@@ -1024,6 +1051,44 @@
     {% endfor %}
   </section>
 </main>
+<script>
+(function () {
+  const pagina = document.querySelector('.despesa-page');
+  const ajustar = () => {
+    const topo = Math.max(0, pagina.getBoundingClientRect().top + window.scrollY);
+    pagina.style.setProperty('--despesa-topo', topo + 'px');
+    const rodape = document.querySelector('.ambiente-sistema');
+    let alturaRodape = 64;
+    if (rodape) {
+      const estilo = getComputedStyle(rodape);
+      alturaRodape = rodape.getBoundingClientRect().height + parseFloat(estilo.marginTop) + parseFloat(estilo.marginBottom);
+      pagina.style.setProperty('--despesa-rodape', alturaRodape + 'px');
+    }
+    if (window.matchMedia('(min-width:1100px)').matches) {
+      const fixos = Array.from(pagina.children).filter(e => !e.classList.contains('despesa-lista') && e.getBoundingClientRect().height > 0);
+      const minimo = fixos.reduce((total,e) => total + e.getBoundingClientRect().height, 0) + fixos.length * 8 + 56;
+      const disponivel = window.innerHeight - topo - alturaRodape - 16;
+      pagina.style.setProperty('--despesa-altura', Math.ceil(Math.max(disponivel,minimo)) + 'px');
+    } else pagina.style.removeProperty('--despesa-altura');
+  };
+  const observar = () => {
+    ajustar();
+    const observer = new ResizeObserver(ajustar);
+    for (const e of pagina.children) if (!e.classList.contains('despesa-lista')) observer.observe(e);
+    const rodape = document.querySelector('.ambiente-sistema');
+    if (rodape) observer.observe(rodape);
+  };
+  ajustar();
+  document.addEventListener('DOMContentLoaded', observar, {once:true});
+  document.addEventListener('despesa-layout-change', ajustar);
+  pagina.addEventListener('change', ajustar);
+  pagina.addEventListener('toggle', ajustar, true);
+  pagina.addEventListener('click', event => {
+    if (event.target.closest('#formDespesaDiaria button, #formDespesaDiaria summary')) ajustar();
+  });
+  window.addEventListener('resize', ajustar);
+})();
+</script>
 
 <script>
 (function() {
@@ -1098,6 +1163,9 @@
   const valorCampo = document.getElementById("valorDespesaDiaria");
   const catalogoIdCampo = document.getElementById("catalogoDespesaId");
   const selecaoAtual = document.getElementById("despesaTipoSelecionado");
+  const trocarSelecao = document.getElementById("trocarSelecaoDespesa");
+  const quadroClassificacao = document.getElementById('quadroClassificacaoDespesa');
+  const confirmacaoClassificacao = document.getElementById('confirmacaoClassificacaoDespesa');
 
   const botoesRaiz = Array.from(document.querySelectorAll(".despesa-raiz"));
   const areaEmpresa = document.getElementById("areaEmpresa");
@@ -1169,11 +1237,9 @@
   let grupoAtual = "";
 
   function hojeISO() {
-    const hoje = new Date();
-    const ano = hoje.getFullYear();
-    const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-    const dia = String(hoje.getDate()).padStart(2, "0");
-    return `${ano}-${mes}-${dia}`;
+    const partes = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Belem', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
+    const campo = tipo => partes.find(p => p.type === tipo).value;
+    return `${campo('year')}-${campo('month')}-${campo('day')}`;
   }
 
   function limparSelecaoCatalogo() {
@@ -1183,34 +1249,61 @@
       botao.classList.remove("ativo");
     });
 
+    if (trocarSelecao) trocarSelecao.hidden = true;
+    if (confirmacaoClassificacao) confirmacaoClassificacao.hidden = true;
     if (selecaoAtual) {
       selecaoAtual.hidden = true;
       selecaoAtual.textContent = "";
     }
   }
 
-  function selecionarCatalogo(id, nome) {
-    limparSelecaoCatalogo();
-
-    if (!id) return;
-
-    if (catalogoIdCampo) catalogoIdCampo.value = String(id);
-
-    botoesCatalogo.forEach(function (botao) {
-      if (botao.dataset.catalogoId === String(id)) {
-        botao.classList.add("ativo");
-      }
-    });
-
-    if (selecaoAtual) {
-      selecaoAtual.textContent = "Selecionado: " + nome;
-      selecaoAtual.hidden = false;
+  function confirmarClassificacao(id, nome, funcionarioNome = '', historico = {}) {
+    const posicao = {left:window.scrollX, top:window.scrollY};
+    const focoLocal = quadroClassificacao?.contains(document.activeElement);
+    const botao = botoesCatalogo.find(item => item.dataset.catalogoId === String(id));
+    const dados = botao ? botao.dataset : historico;
+    const tipo = botoesRaiz.find(item => item.classList.contains('ativo'))?.dataset.tipoDespesa;
+    const partes = [tipo === 'pessoal' ? 'Pessoal' : 'Empresa'];
+    if (tipo === 'pessoal') {
+      const pessoa = dados.pessoa || pessoaAtual;
+      partes.push(botoesPessoa.find(item => item.dataset.pessoa === pessoa)?.textContent.trim() || pessoa);
     }
-
-    if (contaCampo && !contaCampo.value) {
-      contaCampo.focus();
-    }
+    const grupos = tipo === 'pessoal' ? botoesCategoriaPessoal : botoesCategoriaEmpresa;
+    const grupo = grupos.find(item => item.dataset.grupoChave === chaveEmpresa(dados.grupo || ''));
+    partes.push(grupo?.textContent.trim() || dados.grupo, dados.categoria, dados.catalogoNome || nome, funcionarioNome);
+    const caminho = partes.map(item => String(item || '').trim()).filter(Boolean).filter((item, index, todos) =>
+      index === 0 || item.localeCompare(todos[index-1], 'pt-BR', {sensitivity:'base'}) !== 0);
+    selecaoAtual.textContent = caminho.join(' \u203a ');
+    selecaoAtual.hidden = false;
+    areaEmpresa.hidden = true;
+    areaPessoal.hidden = true;
+    quadroClassificacao.hidden = false;
+    confirmacaoClassificacao.hidden = false;
+    trocarSelecao.hidden = false;
+    document.dispatchEvent(new Event('despesa-layout-change'));
+    if (focoLocal) confirmacaoClassificacao.focus({preventScroll:true});
+    window.scrollTo({...posicao, behavior:'instant'});
   }
+
+  function selecionarCatalogo(id, nome, historico = {}) {
+    limparSelecaoCatalogo();
+    if (!id) return;
+    if (catalogoIdCampo) catalogoIdCampo.value = String(id);
+    botoesCatalogo.forEach(botao => botao.classList.toggle('ativo', botao.dataset.catalogoId === String(id)));
+    confirmarClassificacao(id, nome, '', historico);
+  }
+
+  trocarSelecao?.addEventListener('click', function () {
+    const posicao = {left:window.scrollX, top:window.scrollY};
+    const tipo = botoesRaiz.find(botao => botao.classList.contains('ativo'))?.dataset.tipoDespesa || '';
+    const pessoa = pessoaAtual;
+    escolherTipo(tipo);
+    if (tipo === 'pessoal' && pessoa) escolherPessoa(pessoa);
+    document.dispatchEvent(new Event('despesa-layout-change'));
+    const primeiro = primeiroVisivel(tipo === 'empresa' ? botoesCategoriaEmpresa : botoesCategoriaPessoal);
+    primeiro?.focus({preventScroll:true});
+    window.scrollTo({...posicao, behavior:'instant'});
+  });
 
   function chaveEmpresa(valor) {
     return String(valor || "")
@@ -1355,23 +1448,13 @@
       item.classList.toggle("ativo", item === botao);
     });
 
-    if (selecaoAtual) {
-      selecaoAtual.textContent =
-        "Selecionado: " +
-        catalogoFuncionarioPendente.categoria +
-        " - " +
-        (botao.dataset.funcionarioNome || "");
-
-      selecaoAtual.hidden = false;
-    }
-
-    if (contaCampo && !contaCampo.value) {
-      contaCampo.focus();
-    }
+    confirmarClassificacao(catalogoFuncionarioPendente.id, catalogoFuncionarioPendente.nome,
+      botao.dataset.funcionarioNome || '');
   }
 
   function escolherTipo(tipo) {
     limparSelecaoCatalogo();
+    if (quadroClassificacao) quadroClassificacao.hidden = !tipo;
 
     botoesRaiz.forEach(function (botao) {
       botao.classList.toggle(
@@ -1599,8 +1682,9 @@
     if (dataRotaCampo) dataRotaCampo.required = ativo;
 
     if (contaCampo) {
-      contaCampo.required = !ativo;
-      contaCampo.disabled = ativo;
+      const noCartao = modalidadeCampo && modalidadeCampo.value === 'cartao';
+      contaCampo.required = !ativo && !noCartao;
+      contaCampo.disabled = ativo || noCartao;
       if (ativo) contaCampo.value = "";
     }
 
@@ -1629,7 +1713,7 @@
     if (cartaoCampo) cartaoCampo.value = "";
     escolherModalidadePagamento("avista");
     if (operadorCampo) operadorCampo.value = "";
-    if (dataCampo) dataCampo.value = hojeISO();
+    if (dataCampo) { dataCampo.value = hojeISO(); dataCampo.max = hojeISO(); }
     if (observacaoCampo) observacaoCampo.value = "";
 
     if (funcionarioCampo) funcionarioCampo.value = "";
@@ -1687,7 +1771,7 @@
         escolherCategoriaPessoal(grupo);
       }
 
-      selecionarCatalogo(catalogoId, catalogoNome);
+      selecionarCatalogo(catalogoId, catalogoNome, botao.dataset);
     }
 
     if (tipo === "empresa") {
@@ -1724,15 +1808,8 @@
               funcionarioCampo.value = funcionarioId;
             }
 
-            if (selecaoAtual) {
-              selecaoAtual.textContent =
-                "Selecionado: " +
-                (botaoCatalogoEmpresa.dataset.categoria || catalogoNome) +
-                " - " +
-                (botao.dataset.funcionarioNome || "Funcionario");
-
-              selecaoAtual.hidden = false;
-            }
+            confirmarClassificacao(catalogoId, catalogoNome,
+              botao.dataset.funcionarioNome || 'Funcionario');
           }
         }
       } else {
@@ -1741,7 +1818,7 @@
          * se essa edi??o pode ou n?o ser aceita. N?o fazemos remapeamento
          * silencioso para uma categoria nova.
          */
-        selecionarCatalogo(catalogoId, catalogoNome);
+        selecionarCatalogo(catalogoId, catalogoNome, botao.dataset);
 
         if (funcionarioCampo) {
           funcionarioCampo.value = botao.dataset.funcionarioId || "";
@@ -1974,12 +2051,7 @@
 
       event.preventDefault();
 
-      selecionarCatalogo(
-        botao.dataset.catalogoId,
-        botao.dataset.catalogoNome
-      );
-
-      focarConta();
+      botao.click();
     });
   });
 
@@ -2135,4 +2207,5 @@
 </script>
 
 
+<script src="{% static 'estoque/despesa-confirmacao.js' %}" defer></script>
 {% endblock %}
