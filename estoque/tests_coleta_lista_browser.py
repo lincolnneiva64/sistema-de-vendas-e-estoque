@@ -112,7 +112,7 @@ class ColetaBrowserTests(ColetaFixture,StaticLiveServerTestCase):
         self.resumo(t,0,1,'0,00','45,00');self.abrir(t);self.resumo(t,0,1,'0,00','45,00')
         self.capturar(t,'confirmada-edicao-remocao','#listaConfirmadaMobileTitulo')
         self.tocar(t,'#btnSalvarGerarCompraConfirmados')
-        t.wait("location.pathname==='/compras/' && location.search.includes('gerada=1')")
+        t.wait("location.pathname.includes('/editar/') && location.search.includes('continuar_itens=1') && !!document.querySelector('#formCompra')")
         compra=Compra.objects.get();self.assertEqual(compra.total,45);self.assertEqual(compra.itens.count(),1)
         self.produtos[0].refresh_from_db();self.assertEqual(self.produtos[0].quantidade,10)
 
@@ -142,7 +142,7 @@ class ColetaBrowserTests(ColetaFixture,StaticLiveServerTestCase):
         self.tocar(t,item_selector+' .sugestao-editar-lista-mobile')
         self.resumo(t,0,1,'0,00','56,25')
         self.tocar(t,'#btnSalvarGerarCompraConfirmados')
-        t.wait("location.pathname==='/compras/' && location.search.includes('gerada=1')")
+        t.wait("location.pathname.includes('/editar/') && location.search.includes('continuar_itens=1') && !!document.querySelector('#formCompra')")
         compra=Compra.objects.get()
         self.assertEqual((compra.total,compra.itens.count()),(Decimal('56.25'),1))
         self.lista.refresh_from_db()

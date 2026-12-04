@@ -8,9 +8,34 @@ from .tests_coleta_lista_mobile import ColetaFixture
 
 
 class NavegacaoComprasTests(ColetaFixture, TestCase):
+    def test_itens_gerados_ordenados_apenas_na_tela_preservam_identidade_e_valores(self):
+        from .models import ItemCompra
+        from .views import _linhas_item_compra
+        # A ordem inserida é deliberadamente diferente da ordem alfabética.
+        self.produtos[0].nome = 'Zebra'
+        self.produtos[0].save(update_fields=['nome'])
+        self.produtos[1].nome = 'Água'
+        self.produtos[1].save(update_fields=['nome'])
+        resposta = self.client.post(reverse('estoque:compras_lista_fornecedor_gerar_compra', args=[self.lista.pk]))
+        compra = Compra.objects.get()
+        antes = list(ItemCompra.objects.filter(compra=compra).order_by('pk').values())
+        self.conferir_destino(resposta)
+        tela = self.client.get(resposta.url)
+        linhas = tela.context['item_linhas']
+        self.assertEqual([l['produto_nome'] for l in linhas], ['Água', 'Zebra'])
+        self.assertEqual({l['item_id']: l for l in linhas}, {l['item_id']: l for l in _linhas_item_compra(compra)})
+        self.assertEqual(list(ItemCompra.objects.filter(compra=compra).order_by('pk').values()), antes)
+        self.assertEqual(tela.context['lista_origem_compra'].pk, self.lista.pk)
+        # Sem lista, mantém a ordem atual do lançamento manual.
+        compra.lista_fornecedor = None
+        compra.observacao = ''
+        compra.save(update_fields=['lista_fornecedor', 'observacao'])
+        tela_manual = self.client.get(resposta.url)
+        self.assertEqual(tela_manual.context['item_linhas'], _linhas_item_compra(compra))
+
     def conferir_destino(self, response):
         compra = Compra.objects.get()
-        self.assertRedirects(response, reverse('estoque:compras_lista') + f'?compra={compra.pk}&gerada=1', fetch_redirect_response=False)
+        self.assertRedirects(response, reverse('estoque:compra_editar', args=[compra.pk]) + '?continuar_itens=1', fetch_redirect_response=False)
         self.assertEqual(compra.status, Compra.STATUS_RASCUNHO)
         self.assertFalse(compra.estoque_entrada_realizada)
         self.assertEqual(ContaPagar.objects.count(), 0)
@@ -19,10 +44,15 @@ class NavegacaoComprasTests(ColetaFixture, TestCase):
             produto.refresh_from_db()
             self.assertEqual(produto.quantidade, 10)
         destino = self.client.get(response.url)
-        self.assertEqual([c.pk for c in destino.context['compras']], [compra.pk])
+        self.assertTemplateUsed(destino, 'estoque/compras_nova.html')
+        self.assertEqual(destino.context['compra'].pk, compra.pk)
+        self.assertEqual(destino.context['lista_origem_compra'].pk, compra.lista_fornecedor_id)
+        self.assertFalse(destino.context['finalizando'])
+        self.assertEqual(len(destino.context['item_linhas']), compra.itens.count())
         self.assertContains(destino, f'Compra #{compra.pk} criada em rascunho a partir da Lista #{compra.lista_fornecedor_id}')
-        self.assertContains(destino, 'compra-recem-gerada')
-        self.assertContains(destino, f'Continuar Compra #{compra.pk}')
+        compra.refresh_from_db()
+        self.assertEqual(compra.status, Compra.STATUS_RASCUNHO)
+        self.assertFalse(compra.estoque_entrada_realizada)
 
     def test_gerar_pelo_detalhe(self):
         response = self.client.post(reverse('estoque:compras_lista_fornecedor_gerar_compra', args=[self.lista.pk]))

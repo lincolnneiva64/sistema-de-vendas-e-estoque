@@ -46,6 +46,17 @@ def identificar(produto_id, antes, depois, origem, referencia="", using="default
     if origem not in ORIGENS or origem == "nao_identificada":
         raise ValueError("Origem digital inválida.")
     from .models import MovimentoObservado, SequenciaEstoque
+    if _venda.get() is None:
+        from django.db.models import Subquery
+        sequencia = SequenciaEstoque.objects.using(using).filter(
+            produto_id=produto_id).values('sequencia')[:1]
+        # The caller still holds the product lock. Purchases do not consume the
+        # IDs collected by the sale context; match the same exact identity in SQL.
+        MovimentoObservado.objects.using(using).filter(
+            produto_id=produto_id, sequencia=Subquery(sequencia), antes=antes,
+            depois=depois, origem='nao_identificada',
+        ).update(origem=origem, referencia=str(referencia)[:160])
+        return
     atual = SequenciaEstoque.objects.using(using).filter(produto_id=produto_id).values_list("sequencia", flat=True).first()
     # Caller holds the existing product row lock until transaction completion.
     # NULL baselines are deliberately not attributed from a normalized zero.
@@ -64,3 +75,27 @@ def referenciar_venda(venda):
     from .models import MovimentoObservado
     contexto["referencia"] = f"Venda #{venda.pk}"
     MovimentoObservado.objects.filter(pk__in=contexto["registros"]).update(referencia=contexto["referencia"])
+
+
+def identificar_entradas_compra(movimentos, documento, using='default'):
+    """Identify the latest exact trigger record for each already-locked product."""
+    movimentos = [(pk, antes, depois) for pk, antes, depois in movimentos if antes != depois]
+    if not movimentos:
+        return
+    if not connections[using].in_atomic_block:
+        raise ValueError('Identificação da compra exige transação e produtos bloqueados.')
+    referencia = f'Compra #{documento}'
+    if _venda.get() is not None:
+        for pk, antes, depois in movimentos:
+            identificar(pk, antes, depois, 'compra', referencia, using)
+        return
+    from django.db.models import OuterRef, Q, Subquery
+    from .models import MovimentoObservado, SequenciaEstoque
+    identidades = Q()
+    for pk, antes, depois in movimentos:
+        identidades |= Q(produto_id=pk, antes=antes, depois=depois)
+    sequencia = SequenciaEstoque.objects.using(using).filter(
+        produto_id=OuterRef('produto_id')).values('sequencia')[:1]
+    MovimentoObservado.objects.using(using).filter(
+        identidades, sequencia=Subquery(sequencia), origem='nao_identificada',
+    ).update(origem='compra', referencia=referencia[:160])

@@ -6,18 +6,20 @@ import copy
 import hashlib
 import json
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 from uuid import UUID, uuid4
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.http import JsonResponse
-from django.db import transaction, models
+from django.db import transaction, models, connections
 from django.utils import timezone
 
 PRECOS_VINCULADOS = ('preco_vista', 'preco_prazo',
                      'preco_vista_fracionado', 'preco_prazo_fracionado')
 PRECOS_LEGADOS = ('preco_venda_1', 'preco_venda_2')
+_catalogos_bloqueados = ContextVar('catalogos_precos_bloqueados', default=())
 
 
 def exigir_operador_precos(operador):
@@ -65,8 +67,19 @@ def bloquear_catalogo(using='default'):
     # empty/new groups; it avoids phantom membership races and lock inversion.
     from estoque.models import ControlePrecosVinculados
     with transaction.atomic(using=using):
+        conexao = connections[using]
+        bloqueados = _catalogos_bloqueados.get()
+        if conexao in bloqueados:
+            # Keep the nested savepoint/rollback boundary. The outer context owns
+            # this row lock until its transaction ends; no second SELECT is needed.
+            yield
+            return
         ControlePrecosVinculados.objects.using(using).select_for_update().get_or_create(pk=1)
-        yield
+        token = _catalogos_bloqueados.set((*bloqueados, conexao))
+        try:
+            yield
+        finally:
+            _catalogos_bloqueados.reset(token)
 
 
 def serializar_grupos(func):

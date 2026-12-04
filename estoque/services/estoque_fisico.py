@@ -135,6 +135,65 @@ def atualizar_queryset(qs, valores):
     raise ValueError('Produto com saldo físico: utilize o fluxo auditado de movimentação.')
 
 
+def entradas_compra(itens, documento):
+    """Apply purchase entries with one authoritative physical-profile lookup.
+
+    Product locks also serialize physical activation. This restricted entry point
+    replaces the per-update ORM lookup with that batch proof, never with a cache
+    or an unguarded writer. The physical database triggers remain in force.
+    """
+    from django.db import models
+    from django.utils import timezone
+    from estoque.models import Produto, EstoqueFisicoIndivisivel
+    from inventario.rastreabilidade import identificar_entradas_compra
+    if not connection.in_atomic_block:
+        raise ValueError('Entradas da compra exigem a transação de finalização.')
+    itens = [i for i in itens if i.produto_id]
+    ids = [i.produto_id for i in itens]
+    if len(ids) != len(set(ids)):
+        raise ValueError('Produto repetido na compra.')
+    produtos = {p.pk: p for p in Produto.objects.select_for_update().filter(
+        pk__in=ids).order_by('pk')}
+    if set(produtos) != set(ids):
+        raise ValueError('Produto da compra não encontrado.')
+    perfis = (EstoqueFisicoIndivisivel.objects.filter(
+        produto_id__in=ids).in_bulk() if habilitado() else {})
+    saldos, convencionais, movimentos = {}, {}, []
+    for item in itens:
+        p = produtos[item.produto_id]
+        quantidade = Decimal(str(item.quantidade))
+        if not quantidade.is_finite() or quantidade <= 0:
+            raise ValueError('Quantidade da compra inválida.')
+        unidade_base = str(p.unidade_venda_1 or p.unidade_compra or '').strip().upper()
+        if not unidade_base or str(item.unidade or '').strip().upper() != unidade_base:
+            raise ValueError('Unidade da entrada da compra incompatível com o estoque.')
+        antes = p.quantidade
+        if p.pk in perfis:
+            _, depois, _ = escrever(p.pk, quantidade=quantidade, unidade=item.unidade,
+                                    evidencia={'fluxo': 'compra', 'documento': documento})
+        else:
+            # Absence was checked under the same row lock required by autorizar.
+            # Only stock/timestamp fields are written here; price guards are not bypassed.
+            depois = Decimal(str(antes or '0')) + quantidade
+            convencionais[p.pk] = depois
+        movimentos.append((p.pk, antes if p.pk in perfis else depois - quantidade, depois))
+        saldos[p.pk] = depois
+    if convencionais:
+        # PostgreSQL still runs the existing row trigger once for each product.
+        # All affected rows were locked before the batch profile check.
+        valores = models.Case(*[
+            models.When(pk=pk, then=models.Value(saldo))
+            for pk, saldo in convencionais.items()
+        ], output_field=Produto._meta.get_field('quantidade'))
+        atualizados = models.QuerySet.update(
+            Produto.objects.filter(pk__in=convencionais), quantidade=valores,
+            atualizado_em=timezone.now())
+        if atualizados != len(convencionais):
+            raise ValueError('Nem todas as entradas da compra foram aplicadas.')
+    identificar_entradas_compra(movimentos, documento)
+    return saldos
+
+
 def salvar_produto(p, anterior, args, kwargs):
     if not p.pk or not habilitado() or _escrevendo.get():
         return False

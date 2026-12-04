@@ -287,8 +287,27 @@ LOGGING = {
     "disable_existing_loggers": False,
     "formatters": {
         "safe_request_error": {"()": "sistema.request_logging.SafeRequestErrorFormatter"},
+        "compra_desempenho": {
+            "()": "sistema.desempenho_compras_logging.FormatoDesempenhoCompra",
+            "format": "%(asctime)sZ %(levelname)s %(message)s",
+        },
     },
     "handlers": {
+        "compra_desempenho_arquivo": {
+            "class": "sistema.desempenho_compras_logging.ArquivoDesempenhoCompra",
+            "filename": str(BASE_DIR / "logs" / "compras-finalizacao.log"),
+            "maxBytes": 5 * 1024 * 1024,
+            "backupCount": 3,
+            "encoding": "utf-8",
+            "delay": True,
+            "level": "INFO",
+            "formatter": "compra_desempenho",
+        },
+        "compra_desempenho_console": {
+            "class": "logging.StreamHandler",
+            "level": "INFO",
+            "formatter": "compra_desempenho",
+        },
         "request_error_stderr": {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stderr",
@@ -297,6 +316,11 @@ LOGGING = {
         },
     },
     "loggers": {
+        "estoque.services.diagnostico_finalizacao_compra": {
+            "handlers": ["compra_desempenho_arquivo", "compra_desempenho_console"],
+            "level": "INFO",
+            "propagate": False,
+        },
         "django.request": {
             "handlers": ["request_error_stderr"],
             "level": "ERROR",

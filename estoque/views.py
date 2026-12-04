@@ -3255,11 +3255,8 @@ def _registrar_movimentos_compra_a_vista(compra, valores_origem=None):
     if movimentos_existentes:
         return movimentos_existentes
 
-    contas = {
-        "caixa": _conta_financeira_padrao("caixa"),
-        "reserva": _conta_financeira_padrao("reserva"),
-        "banco": _conta_financeira_padrao("banco"),
-    }
+    mapa_contas = _contas_financeiras_padrao_mapa(["caixa", "reserva", "banco"])
+    contas = {chave: mapa_contas.get(chave) for chave in ("caixa", "reserva", "banco")}
     contas_ausentes = (
         [
             chave
@@ -10454,7 +10451,7 @@ def compras_lista_fornecedor_gravar(request):
     messages.success(request, mensagem)
     if gerar_compra:
         messages.success(request, f"Compra #{compra.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-        return redirect(_url_consulta_compra_gerada(compra))
+        return redirect(_url_lancamento_compra_gerada(compra))
     return _resposta_lista_fornecedor_salva(request, lista)
 
 
@@ -10933,9 +10930,8 @@ def _criar_compra_rascunho_da_lista_fornecedor(lista, request, somente_coleta=Fa
     return compra
 
 
-def _url_consulta_compra_gerada(compra):
-    # The existing ID filter shows drafts too, without changing their status.
-    return reverse('estoque:compras_lista') + '?' + urlencode({'compra': compra.pk, 'gerada': '1'})
+def _url_lancamento_compra_gerada(compra):
+    return reverse('estoque:compra_editar', kwargs={'pk': compra.pk}) + '?' + urlencode({'continuar_itens': '1'})
 
 
 @require_POST
@@ -10967,7 +10963,7 @@ def compras_lista_fornecedor_gerar_compra(request, pk):
         return redirect("estoque:compras_lista_fornecedor_detalhe", pk=lista.pk)
 
     messages.success(request, f"Compra #{compra.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-    return redirect(_url_consulta_compra_gerada(compra))
+    return redirect(_url_lancamento_compra_gerada(compra))
 
 
 @require_POST
@@ -11313,7 +11309,7 @@ def compras_lista_fornecedor_editar(request, pk):
             if compra_para_abrir.status in {Compra.STATUS_FINALIZADA, Compra.STATUS_CANCELADA} or compra_para_abrir.cancelada:
                 return redirect("estoque:compras_detalhe", pk=compra_para_abrir.pk)
             messages.success(request, f"Compra #{compra_para_abrir.id} criada em rascunho a partir da Lista #{lista.id}. Confira antes de finalizar.")
-            return redirect(_url_consulta_compra_gerada(compra_para_abrir))
+            return redirect(_url_lancamento_compra_gerada(compra_para_abrir))
         return _resposta_lista_fornecedor_salva(request, lista)
 
     fornecedor = lista.fornecedor
@@ -11866,6 +11862,10 @@ ERRO_TIPO_PAGAMENTO_COMPRA = "Selecione o tipo de pagamento antes de finalizar a
 
 def _contexto_form_compra(compra=None, finalizando=False, fechamento_token=None, rascunho_salvo=False, erro_tipo_pagamento=False):
     lista_origem_compra = _lista_origem_compra(compra)
+    item_linhas = _linhas_item_compra(compra)
+    if lista_origem_compra:
+        # Apenas apresentação: conserva os IDs e todos os dados dos itens.
+        item_linhas.sort(key=lambda linha: _texto_sem_acentos(linha["produto_nome"]).casefold())
     pagamento_nota_compra = (
         _parcelas_pagamento_nota_para_tela(lista_origem_compra or compra)
         if lista_origem_compra or compra
@@ -11894,7 +11894,7 @@ def _contexto_form_compra(compra=None, finalizando=False, fechamento_token=None,
         "finalizando": finalizando,
         "rascunho_salvo": rascunho_salvo,
         "total_itens_compra": _total_itens_compra(compra),
-        "item_linhas": _linhas_item_compra(compra),
+        "item_linhas": item_linhas,
         "fechamento_token": fechamento_token or (compra.fechamento_token if compra and compra.fechamento_token else uuid4().hex),
         "saldo_caixa_modal": _financeiro_moeda_br(saldo_caixa),
         "saldo_reserva_modal": _financeiro_moeda_br(saldo_reserva),
@@ -12040,12 +12040,12 @@ def _salvar_compra_e_itens(compra, dados, status):
     atual=Compra.objects.select_for_update().get(pk=compra.pk) if compra.pk else compra
     if not _compra_editavel_ou_redireciona(atual) or atual.estoque_entrada_realizada:
         raise ValueError("Compra ja finalizada. Recarregue a pagina para consultar o resultado.")
+    itens_anteriores = list(atual.itens.all())
     ids=[item['produto'].pk for item in dados['itens']]
-    if compra.pk:ids.extend(compra.itens.values_list('produto_id',flat=True))
+    if compra.pk:ids.extend(item.produto_id for item in itens_anteriores)
     bloquear_produtos_precos([pk for pk in ids if pk])
     if compra.pk:
-        compra.alteracoes_precos_vinculados=Compra.objects.values_list('alteracoes_precos_vinculados',flat=True).get(pk=compra.pk)
-    itens_anteriores = list(compra.itens.all())
+        compra.alteracoes_precos_vinculados=atual.alteracoes_precos_vinculados
     revisoes_anteriores = {i.produto_id: (i.preco_compra_anterior, i.revisao_preco_concluida) for i in itens_anteriores}
     snapshots = {item.produto_id: item.alteracoes_precos for item in itens_anteriores}
     snapshots_vinculados = {item.produto_id:item.alteracoes_precos_vinculados for item in itens_anteriores}
@@ -12176,7 +12176,7 @@ def _produtos_preco_venda_atualizar_post(request):
 
 
 @serializar_grupos
-def _atualizar_custos_produtos_compra(itens, produto_ids, compra=None):
+def _atualizar_custos_produtos_compra(itens, produto_ids, compra=None, *, itens_bloqueados=None, produtos_bloqueados=None):
     from .services.precos_compra import aplicar_precos_compra_em_lote
     produto_ids = set(produto_ids or [])
     if not produto_ids:
@@ -12185,7 +12185,10 @@ def _atualizar_custos_produtos_compra(itens, produto_ids, compra=None):
     itens = list(itens)
     itens_compra = {}
     if compra:
-        for registro in compra.itens.filter(produto_id__in=produto_ids).order_by('pk'):
+        registros = (compra.itens.filter(produto_id__in=produto_ids).order_by('pk')
+                     if itens_bloqueados is None else
+                     sorted((i for i in itens_bloqueados if i.produto_id in produto_ids), key=lambda i: i.pk))
+        for registro in registros:
             itens_compra.setdefault(registro.produto_id, registro)
     comandos = []
     for item in itens:
@@ -12205,11 +12208,12 @@ def _atualizar_custos_produtos_compra(itens, produto_ids, compra=None):
         else:
             Produto.objects.filter(pk=produto.pk).update(**atualizacoes, atualizado_em=timezone.now())
     if comandos:
-        aplicar_precos_compra_em_lote(compra, comandos)
+        aplicar_precos_compra_em_lote(compra, comandos, itens_bloqueados=itens_bloqueados,
+                                     produtos_bloqueados=produtos_bloqueados)
 
 
 @serializar_grupos
-def _atualizar_precos_venda_produtos_compra(precos_por_produto, compra=None):
+def _atualizar_precos_venda_produtos_compra(precos_por_produto, compra=None, *, itens_bloqueados=None, produtos_bloqueados=None):
     from .services.precos_compra import aplicar_precos_compra_em_lote
     if not precos_por_produto:
         return
@@ -12218,8 +12222,16 @@ def _atualizar_precos_venda_produtos_compra(precos_por_produto, compra=None):
     por_produto = {}
     for (produto_id, campo), valor in precos_por_produto.items():
         por_produto.setdefault(produto_id, {})[campo] = valor
-    produtos = Produto.objects.filter(pk__in=por_produto).in_bulk()
-    vinculos = dict(MembroGrupoProduto.objects.filter(produto_id__in=por_produto).values_list('produto_id','grupo_id'))
+    if produtos_bloqueados is None:
+        produtos = Produto.objects.filter(pk__in=por_produto).in_bulk()
+        vinculos = dict(MembroGrupoProduto.objects.filter(produto_id__in=por_produto).values_list('produto_id','grupo_id'))
+    else:
+        from django.db.models import prefetch_related_objects
+        produtos = {pk: p for pk, p in produtos_bloqueados.items() if pk in por_produto}
+        if set(produtos) != set(por_produto):
+            raise ValueError('Produto não pertence ao conjunto bloqueado da compra.')
+        prefetch_related_objects(list(produtos.values()), 'vinculo_grupo')
+        vinculos = {pk: p.vinculo_grupo.grupo_id for pk, p in produtos.items() if getattr(p, 'vinculo_grupo', None)}
     versoes = getattr(precos_por_produto, 'versoes_grupos', {})
     por_grupo = {}
     independentes = {}
@@ -12246,7 +12258,10 @@ def _atualizar_precos_venda_produtos_compra(precos_por_produto, compra=None):
     trabalhos += [(r['produto_id'],r['valores'],r['versao']) for r in por_grupo.values() if r['valores']]
     itens_compra = {}
     if compra:
-        for registro in compra.itens.filter(produto_id__in=por_produto).order_by('pk'):
+        registros = (compra.itens.filter(produto_id__in=por_produto).order_by('pk')
+                     if itens_bloqueados is None else
+                     sorted((i for i in itens_bloqueados if i.produto_id in por_produto), key=lambda i: i.pk))
+        for registro in registros:
             itens_compra.setdefault(registro.produto_id, registro)
     comandos = []
     for produto_id, atualizacoes, versao in trabalhos:
@@ -12265,7 +12280,8 @@ def _atualizar_precos_venda_produtos_compra(precos_por_produto, compra=None):
             except ValidationError as exc:
                 raise ValueError(' '.join(exc.messages)) from exc
     if comandos:
-        aplicar_precos_compra_em_lote(compra, comandos)
+        aplicar_precos_compra_em_lote(compra, comandos, itens_bloqueados=itens_bloqueados,
+                                     produtos_bloqueados=produtos_bloqueados)
 
 
 def _parcelas_financeiras_compra(compra):
@@ -12357,7 +12373,7 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
         compra = Compra.objects.select_for_update().get(pk=compra.pk)
         if compra.status == Compra.STATUS_FINALIZADA or compra.estoque_entrada_realizada:
             return
-        itens = list(compra.itens.all())
+        itens = list(compra.itens.select_for_update().order_by('pk'))
         produtos = bloquear_produtos_precos(item.produto_id for item in itens if item.produto_id)
         # Purchase quantities and costs are expressed in stock base packages.
         # Never reinterpret a divergent label by multiplying/dividing silently.
@@ -12371,7 +12387,9 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
             atualizar_preco_venda_produtos, atualizar_custo_produto_ids, produtos_bloqueados=produtos)
         fornecedores = []
         custos = []
-        etapa_finalizacao_compra('estoque')
+        etapa_finalizacao_compra('estoque', itens=len(itens))
+        from estoque.services.estoque_fisico import entradas_compra
+        saldos_entrada = entradas_compra(itens, compra.pk)
         for item in itens:
             if not item.produto_id:
                 continue
@@ -12390,20 +12408,7 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
                 ).quantize(Decimal("0.01"))
                 item.save(update_fields=["preco_compra_anterior"])
 
-            from estoque.services.estoque_fisico import controle, escrever
-            fisico = controle(produto.pk)
-            antes_fisico = produto.quantidade
-            if fisico:
-                _, produto.quantidade, _ = escrever(produto.pk, quantidade=item.quantidade,
-                    unidade=item.unidade, evidencia={'fluxo': 'compra', 'documento': compra.pk})
-            else:
-                produto.quantidade = Decimal(str(produto.quantidade or "0")) + item.quantidade
-            # A entrada fisica nao aprova os precos legados. A linha ja esta
-            # bloqueada; valide os precos somente na conclusao da revisao.
-            if not fisico:
-                Produto.objects.filter(pk=produto.pk).update(
-                    quantidade=produto.quantidade, atualizado_em=timezone.now())
-            identificar(produto.pk, antes_fisico if fisico else produto.quantidade - item.quantidade, produto.quantidade, "compra", f"Compra #{compra.pk}")
+            produto.quantidade = saldos_entrada[produto.pk]
             if produto.pk in atualizar_custo_produto_ids and produto.preco_compra != item.preco_unitario:
                 custos.append({"produto": produto, "preco_unitario": item.preco_unitario})
             if compra.fornecedor_id:
@@ -12414,7 +12419,8 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
 
         if custos:
             etapa_finalizacao_compra('custos')
-            _atualizar_custos_produtos_compra(custos, atualizar_custo_produto_ids, compra=compra)
+            _atualizar_custos_produtos_compra(custos, atualizar_custo_produto_ids, compra=compra,
+                                            itens_bloqueados=itens, produtos_bloqueados=produtos)
 
         if fornecedores:
             # Preserve supplier metadata, active flag and creation timestamp on
@@ -12427,7 +12433,8 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
 
         etapa_finalizacao_compra('precos_venda')
         try:
-            _atualizar_precos_venda_produtos_compra(atualizar_preco_venda_produtos, compra=compra)
+            _atualizar_precos_venda_produtos_compra(atualizar_preco_venda_produtos, compra=compra,
+                                                  itens_bloqueados=itens, produtos_bloqueados=produtos)
             if not revisao_precos_pendente and (custos or atualizar_preco_venda_produtos):
                 from .services.precos_vinculados import validar_precos_individuais
                 for produto in Produto.objects.filter(pk__in={i.produto_id for i in itens}).order_by('pk'):

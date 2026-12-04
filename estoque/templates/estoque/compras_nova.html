@@ -3110,7 +3110,10 @@
           <span class="compras-label-desktop">Itens da compra</span><span class="compras-label-mobile">Itens lan&ccedil;ados</span>
           <span class="compras-itens-contador-nota">Itens na nota: <span id="itensNaNotaCompra">0</span></span>
         </span>
-        <button type="button" class="compras-btn compras-btn-secondary" id="btnConferirNotaCompra">Conferir Nota</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="compras-btn compras-btn-secondary" id="btnConferirNotaCompra">Conferir Nota</button>
+          <button type="button" class="compras-btn compras-btn-secondary" data-abrir-calculadora-compra>Calculadora</button>
+        </div>
       </div>
       <div class="compras-conferencia-nota" id="resumoConferenciaNotaCompra" aria-live="polite">
         <div class="compras-conferencia-nota-status">
@@ -3245,6 +3248,7 @@
           <input type="text" name="valor_cobrado" id="valorCobradoCompra" {% if edicao_finalizada %}aria-label="Valor cobrado da compra"{% endif %} inputmode="decimal" autocomplete="off" value="{% if compra %}{{ compra.total|floatformat:2 }}{% endif %}">
         </label>
         <span class="compras-total-diferenca" id="diferencaCompra">Diferen&ccedil;a: R$ 0,00</span>
+        <button type="button" class="compras-btn compras-btn-secondary" data-abrir-calculadora-compra>Calculadora</button>
       </div>
       <div class="compras-card-body compras-mobile-voltar-lancamento">
         <button type="button" id="btnVoltarLancamentoProdutoMobile" class="compras-btn compras-btn-primary">Adicionar outro produto</button>
@@ -6080,6 +6084,20 @@
     formCompra.requestSubmit ? formCompra.requestSubmit() : formCompra.submit();
   }
 
+  function mostrarErroCompra(mensagem) {
+    const erro = document.getElementById('erroSalvarPreRevisaoCompra');
+    if (!erro) return;
+    const revisando = modalConferenciaPrecosCompra?.classList.contains('visivel');
+    if (revisando) {
+      modalConferenciaPrecosCompra.querySelector('.compras-precos-topo').after(erro);
+    } else {
+      formCompra.insertBefore(erro, modalConferenciaPrecosCompra);
+    }
+    erro.textContent = mensagem;
+    erro.hidden = false;
+    erro.scrollIntoView({block: 'nearest'});
+  }
+
   function registrarDecisaoPrecoAtual(manter) {
     const item = revisaoPrecosItens[revisaoPrecosIndice];
     if (!item) return;
@@ -6091,11 +6109,6 @@
       preco_vista_fracionado:'precoVistaFracionado',preco_prazo_fracionado:'precoPrazoFracionado'};
     const mudou = Object.entries(decisao.precos).some(([c,p]) =>
       p.atualizar && numero(p.novoPreco) !== numero(opt?.dataset[mapa[c]]));
-    if (!mudou && !manter) {
-      const erro=document.getElementById('erroSalvarPreRevisaoCompra');
-      erro.textContent='Para continuar sem reajuste, escolha Manter preços atuais.';erro.hidden=false;
-      erro.scrollIntoView({block:'center'});return false;
-    }
     const escolhas = JSON.parse(document.getElementById('decisoesPrecosItensCompra').value || '{}');
     escolhas[item.grupoId ? 'g:'+item.grupoId : 'p:'+item.produtoId] = mudou ? 'alterar' : 'manter';
     if (!mudou) Object.values(decisao.precos).forEach(p => { p.atualizar = false; });
@@ -6267,9 +6280,7 @@
       });
     } catch (falha) {
       const mensagem = falha.name === "AbortError" ? "O servidor demorou para responder." : (falha.message || "Falha de conexao.");
-      erro.textContent = "A revisao nao foi aberta. " + mensagem + " Seus dados continuam nesta tela; tente novamente.";
-      erro.hidden = false;
-      erro.scrollIntoView({ behavior: "smooth", block: "center" });
+      mostrarErroCompra("A revisao nao foi aberta. " + mensagem + " Seus dados continuam nesta tela; tente novamente.");
       definirEnvioModalEmAndamento(false);
     } finally {
       window.clearTimeout(limiteEspera);
@@ -6367,9 +6378,7 @@
     const linha = Array.from(document.querySelectorAll(".linha-item")).find(item =>
       itemProvisorio(item) && item.dataset.pendenteManual === "1");
     if (!linha) return true;
-    const erro = document.getElementById("erroSalvarPreRevisaoCompra");
-    erro.textContent = `${nomeProdutoLinha(linha)}: confirme em Concluir item${compraMobile() ? "" : " (+ Adicionar item no computador)"} antes de salvar a compra.`;
-    erro.hidden = false;
+    mostrarErroCompra(`${nomeProdutoLinha(linha)}: confirme em Concluir item${compraMobile() ? "" : " (+ Adicionar item no computador)"} antes de salvar a compra.`);
     linha.scrollIntoView({behavior: "smooth", block: "center"});
     focarCampo(linha.querySelector('[name="produto_busca[]"]'));
     return false;
@@ -6403,9 +6412,7 @@
       }
       location.assign(dados.redirect_url);
     } catch (falha) {
-      erro.textContent = falha.message;
-      erro.hidden = false;
-      erro.scrollIntoView({behavior: "smooth", block: "center"});
+      mostrarErroCompra(falha.message);
       delete formCompra.dataset.enviando;
       delete formCompra.dataset.etapaCorrecao;
       controles.forEach(({campo, disabled}) => { campo.disabled = disabled; });
@@ -6440,11 +6447,15 @@
         document.getElementById('decisaoPrecosCompra').value = '';
         document.getElementById('decisoesPrecosItensCompra').value = '{}';
       }
-      erro.textContent = falha.name === 'AbortError' ? 'O servidor demorou para confirmar. Confira o estado da compra antes de reenviar; a operação pode ter sido concluída.' : falha instanceof TypeError
+      const mensagem = falha.name === 'AbortError' ? 'O servidor demorou para confirmar. Confira o estado da compra antes de reenviar; a operação pode ter sido concluída.' : falha instanceof TypeError
         ? 'Sem confirmação do servidor. Confira o estado da compra antes de reenviar. Seus dados continuam nesta tela.'
         : falha.message;
-      erro.hidden = false;
-      erro.scrollIntoView({block:'center'});
+      if (revisaoPrecosItens.length && modalConferenciaPrecosCompra) {
+        modalConferenciaPrecosCompra.classList.add('visivel');
+        modalConferenciaPrecosCompra.setAttribute('aria-hidden', 'false');
+        travarScrollBodyConferenciaPrecos(true);
+      }
+      mostrarErroCompra(mensagem);
     } finally {
       window.clearTimeout(limiteEspera);
       delete formCompra.dataset.enviando;
@@ -7658,7 +7669,6 @@
     tipoPagamento.addEventListener("change", function() {
       atualizarVencimentoCompra();
       atualizarBoletosCompra();
-      atualizarBotoesPagamento();
     });
 
     tipoPagamento.addEventListener("keydown", function(event) {
@@ -10392,6 +10402,7 @@ addEventListener('DOMContentLoaded', () => {
 </script>
 {% endif %}
 
+{% include 'estoque/includes/calculadora_compra.html' %}
 {% endblock %}
 
 

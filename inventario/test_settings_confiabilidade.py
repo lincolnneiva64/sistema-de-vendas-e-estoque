@@ -1,6 +1,8 @@
 """SQLite-only test settings. No operational credentials and no migrations."""
 import os
 import tempfile
+import atexit
+import logging
 
 # Set before importing production settings; this worktree must have no .env.
 os.environ["SECRET_KEY"] = "inventario-confiabilidade-ficticio-sem-acesso-producao"
@@ -14,6 +16,9 @@ SECURE_HSTS_SECONDS = 0
 SECURE_PROXY_SSL_HEADER = None
 LOCAL_SALES_LOOPBACK = False
 _directory = tempfile.TemporaryDirectory(prefix="inventario-confiabilidade-")
+LOGGING['handlers']['compra_desempenho_arquivo']['filename'] = os.path.join(
+    _directory.name, 'compras-finalizacao-testes.log')
+atexit.register(logging.shutdown)  # Close before TemporaryDirectory cleanup on Windows.
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3",
                          "NAME": os.path.join(_directory.name, "ficticio.sqlite3")}}
 STORAGES = {"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},

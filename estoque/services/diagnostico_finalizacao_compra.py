@@ -10,14 +10,15 @@ logger = logging.getLogger(__name__)
 _atual = ContextVar('diagnostico_finalizacao_compra', default=None)
 
 
-def etapa_finalizacao_compra(nome):
+def etapa_finalizacao_compra(nome, *, itens=None):
     estado = _atual.get()
     if estado is not None:
         agora = perf_counter()
         estado['etapas'].append((estado['etapa'], agora - estado['inicio_etapa']))
         estado['etapa'] = nome
         estado['inicio_etapa'] = agora
-        logger.info('compra_finalizacao compra=%s etapa=%s inicio', estado['compra'], nome)
+        if itens is not None:
+            estado['itens'] = itens
 
 
 def diagnosticar_finalizacao_http(func):
@@ -27,9 +28,10 @@ def diagnosticar_finalizacao_http(func):
             return func(request, *args, **kwargs)
         inicio = perf_counter()
         estado = dict(compra=kwargs.get('pk', args[0] if args else None), etapa='validacao',
-                      inicio_etapa=inicio, etapas=[], consultas=0, sql_segundos=0.0)
+                      inicio_etapa=inicio, etapas=[], consultas=0, sql_segundos=0.0, itens=None)
         token = _atual.set(estado)
         erro = None
+        status_http = None
         def medir(execute, sql, params, many, context):
             inicio_sql = perf_counter()
             try:
@@ -43,7 +45,9 @@ def diagnosticar_finalizacao_http(func):
                                    estado['compra'], estado['etapa'], sql.split(None, 1)[0] if sql.strip() else '', segundos)
         try:
             with connection.execute_wrapper(medir):
-                return func(request, *args, **kwargs)
+                resposta = func(request, *args, **kwargs)
+                status_http = resposta.status_code
+                return resposta
         except BaseException as exc:
             erro = type(exc).__name__
             raise
@@ -51,8 +55,8 @@ def diagnosticar_finalizacao_http(func):
             total = perf_counter() - inicio
             estado['etapas'].append((estado['etapa'], perf_counter() - estado['inicio_etapa']))
             log = logger.warning if total >= 1 or erro else logger.info
-            log('compra_finalizacao fim compra=%s total_s=%.3f consultas=%s driver_s=%.3f fora_driver_s=%.3f etapas=%s excecao=%s',
+            log('compra_finalizacao fim compra=%s total_s=%.3f consultas=%s driver_s=%.3f fora_driver_s=%.3f etapas=%s excecao=%s itens=%s http=%s',
                 estado['compra'], total, estado['consultas'], estado['sql_segundos'],
-                max(0, total - estado['sql_segundos']), estado['etapas'], erro)
+                max(0, total - estado['sql_segundos']), estado['etapas'], erro, estado['itens'], status_http)
             _atual.reset(token)
     return wrapped

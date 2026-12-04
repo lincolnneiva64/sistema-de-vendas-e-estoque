@@ -32,7 +32,7 @@ def aplicar_precos_compra(item, atualizacoes, operador=None, versao_esperada=Non
 
 
 @serializar_grupos
-def aplicar_precos_compra_em_lote(compra, comandos):
+def aplicar_precos_compra_em_lote(compra, comandos, *, itens_bloqueados=None, produtos_bloqueados=None):
     """Same price rules, with one ordered lock/load pass per purchase batch.
 
     No cross-request cache: membership and rows live only inside this locked
@@ -46,11 +46,26 @@ def aplicar_precos_compra_em_lote(compra, comandos):
     with transaction.atomic(using=using):
         compra = Compra.objects.using(using).select_for_update().get(pk=compra.pk)
         ids = {c['item'].pk for c in comandos}
-        itens = {i.pk: i for i in ItemCompra.objects.using(using).select_for_update()
-                 .filter(compra=compra, pk__in=ids).order_by('pk')}
+        if itens_bloqueados is None:
+            itens = {i.pk: i for i in ItemCompra.objects.using(using).select_for_update()
+                     .filter(compra=compra, pk__in=ids).order_by('pk')}
+        else:
+            # Internal finalization caller acquired these row locks in this same
+            # outer transaction. Reuse the objects so cost/price snapshots agree.
+            itens = {i.pk: i for i in itens_bloqueados if i.pk in ids}
+            if any(i.compra_id != compra.pk or i._state.db != using for i in itens.values()):
+                raise ValueError('Itens bloqueados incompatíveis com a compra.')
         if set(itens) != ids:
             raise ValueError('Item nao pertence a compra ou foi alterado. Reabra a compra.')
-        produtos = bloquear_produtos_precos([i.produto_id for i in itens.values()], using)
+        if produtos_bloqueados is None:
+            produtos = bloquear_produtos_precos([i.produto_id for i in itens.values()], using)
+        else:
+            # Internal finalization path: the caller holds purchase, item, group
+            # and ordered product locks through this same outer transaction.
+            produtos = produtos_bloqueados
+            if (itens_bloqueados is None or any(p._state.db != using or pk != p.pk for pk, p in produtos.items())
+                    or not {i.produto_id for i in itens.values()}.issubset(produtos)):
+                raise ValueError('Produtos bloqueados incompatíveis com a compra.')
         prefetch_related_objects(list(produtos.values()), 'vinculo_grupo')
         grupos = {pk: getattr(p, 'vinculo_grupo', None) for pk, p in produtos.items()}
         integrantes = {}
@@ -58,30 +73,63 @@ def aplicar_precos_compra_em_lote(compra, comandos):
             if vinculo:
                 integrantes.setdefault(vinculo.grupo_id, set()).add(pk)
         atualizar = set()
+        pendentes = []
         for comando in comandos:
             item = itens[comando['item'].pk]
             produto = produtos[item.produto_id]
             if produto.pk in atualizar:
+                _gravar_precos_individuais_em_lote(pendentes, using)
                 # A preceding group command may have changed this peer's prices
                 # and provenance. Membership is stable under the catalog mutex.
-                produto.refresh_from_db()
-                Produto._meta.get_field('vinculo_grupo').set_cached_value(produto, grupos[produto.pk])
+                # Independent instances already carry their exact latest values.
+                if grupos[produto.pk]:
+                    produto.refresh_from_db()
+                    Produto._meta.get_field('vinculo_grupo').set_cached_value(produto, grupos[produto.pk])
             valores = comando['atualizacoes']
             _aplicar_precos_compra_bloqueada(
                 compra, item, produto, valores,
                 comando.get('operador'), comando.get('versao_esperada'),
                 comando.get('selecionados'), comando.get('confirmar', False),
                 comando.get('assinatura_esperada'), using,
+                pendentes=pendentes if not grupos[produto.pk] else None,
             )
             atualizar.add(produto.pk)
             vinculo = grupos[produto.pk]
             if vinculo and set(valores).intersection(PRECOS_VINCULADOS):
                 atualizar.update(integrantes[vinculo.grupo_id])
+        _gravar_precos_individuais_em_lote(pendentes, using)
+
+
+def _gravar_precos_individuais_em_lote(pendentes, using):
+    """Write the already validated prices and their exact provenance together.
+
+    Only independent products enter here. Linked products retain their existing
+    versioned command and individual events. No stock fields are touched.
+    """
+    if not pendentes:
+        return
+    campos = set().union(*(valores.keys() for _, _, valores, _ in pendentes))
+    campos.add('autoria_precos')
+    atualizacoes = {}
+    for campo in campos:
+        field = Produto._meta.get_field(campo)
+        opcoes = []
+        for produto, _, valores, autoria in pendentes:
+            if campo == 'autoria_precos' or campo in valores:
+                valor = autoria if campo == 'autoria_precos' else valores[campo]
+                opcoes.append(models.When(pk=produto.pk, then=models.Value(valor, output_field=field)))
+        atualizacoes[campo] = models.Case(*opcoes, default=models.F(campo), output_field=field)
+    # Same restricted bypass as the individual service: controlled values and
+    # authorship are inseparable, with the catalog/product row locks still held.
+    models.QuerySet.update(Produto.objects.using(using).filter(pk__in=[p.pk for p, _, _, _ in pendentes]),
+                          **atualizacoes, atualizado_em=timezone.now())
+    ItemCompra.objects.using(using).bulk_update([i for _, i, _, _ in pendentes], ['alteracoes_precos'])
+    pendentes.clear()
 
 
 def _aplicar_precos_compra_bloqueada(compra, item, produto, atualizacoes, operador,
                                     versao_esperada, selecionados, confirmar,
-                                    assinatura_esperada, using):
+                                    assinatura_esperada, using, *, pendentes=None):
     vinculo=getattr(produto,'vinculo_grupo',None)
     compartilhados={campo:value for campo,value in atualizacoes.items() if campo in PRECOS_VINCULADOS}
     if vinculo:
@@ -146,12 +194,19 @@ def _aplicar_precos_compra_bloqueada(compra, item, produto, atualizacoes, operad
         alterados[campo] = novo
     if alterados:
         # Bypass restrito: valores e autoria sao gravados juntos, sob bloqueio.
-        models.QuerySet.update(
-            Produto.objects.using(using).filter(pk=produto.pk),
-            **alterados, autoria_precos=autoria, atualizado_em=timezone.now(),
-        )
         item.alteracoes_precos = snapshot
-        item.save(update_fields=["alteracoes_precos"])
+        if pendentes is None:
+            models.QuerySet.update(
+                Produto.objects.using(using).filter(pk=produto.pk),
+                **alterados, autoria_precos=autoria, atualizado_em=timezone.now(),
+            )
+            item.save(update_fields=["alteracoes_precos"])
+        else:
+            pendentes.append((produto, item, alterados, autoria))
+        # Keep the locked instances current for the independent cost/sale passes.
+        produto.autoria_precos = autoria
+        for campo, valor in alterados.items():
+            setattr(produto, campo, valor)
 
 
 @serializar_grupos
