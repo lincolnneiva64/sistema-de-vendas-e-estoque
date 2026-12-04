@@ -4,6 +4,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.db import models, transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from .utils import normalize_category_name
@@ -294,6 +295,32 @@ class Categoria(models.Model):
         return self.nome
 
 
+class SegmentoComercial(models.Model):
+    nome = models.CharField(max_length=80)
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['nome', 'id']
+        verbose_name = 'segmento comercial'
+        verbose_name_plural = 'segmentos comerciais'
+        constraints = [models.UniqueConstraint(Lower('nome'), name='segmento_comercial_nome_unico')]
+
+    def clean(self):
+        super().clean()
+        self.nome = ' '.join((self.nome or '').split())
+        if not self.nome:
+            raise ValidationError({'nome': 'Informe o nome do segmento.'})
+
+    def save(self, *args, **kwargs):
+        self.nome = ' '.join((self.nome or '').split())
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nome
+
+
 class Cliente(models.Model):
     codigo_legado = models.CharField(
         max_length=20,
@@ -328,6 +355,11 @@ class Cliente(models.Model):
         (STATUS_CREDITO_ATENCAO, "Atencao"),
         (STATUS_CREDITO_BLOQUEADO, "Bloqueado"),
     ]
+
+    if getattr(settings, 'CLIENTES_SEGMENTOS_COMERCIAIS_DISPONIVEIS', True):
+        segmentos_comerciais = models.ManyToManyField(
+            SegmentoComercial, blank=True, related_name='clientes',
+        )
 
     nome = models.CharField(max_length=140)
     apelido_nome_conhecido = models.CharField(max_length=120, blank=True, null=True)

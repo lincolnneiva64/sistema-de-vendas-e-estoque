@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 
 from django.utils import timezone
 
-from .models import Categoria, Cliente, Fornecedor, FornecedorContato, Funcionario, MeioPagamento, PixRecebido, Produto, ProdutoFornecedor, Unidade
+from .models import Categoria, Cliente, SegmentoComercial, Fornecedor, FornecedorContato, Funcionario, MeioPagamento, PixRecebido, Produto, ProdutoFornecedor, Unidade
 from .utils import normalize_category_name, normalize_product_name
 from .services.precos_vinculados import serializar_grupos
 
@@ -528,6 +528,10 @@ class CategoriaForm(forms.ModelForm):
 
 
 class ClienteForm(forms.ModelForm):
+    segmentos = forms.ModelMultipleChoiceField(
+        queryset=SegmentoComercial.objects.none(), required=False,
+        widget=forms.CheckboxSelectMultiple, label='Segmentos comerciais',
+    )
     limite_credito = forms.CharField(
         required=False,
         widget=forms.TextInput(attrs={
@@ -547,6 +551,7 @@ class ClienteForm(forms.ModelForm):
             "whatsapp",
             "telefone_alternativo",
             "email",
+            "segmentos",
             "cep",
             "logradouro",
             "numero",
@@ -676,11 +681,30 @@ class ClienteForm(forms.ModelForm):
         self.fields["prazo_padrao_dias"].required = False
         self.fields["limite_credito"].required = False
 
+        from .compatibilidade_segmentos_clientes import segmentos_disponiveis
+        if segmentos_disponiveis() and hasattr(Cliente, 'segmentos_comerciais'):
+            selecionados = list(self.instance.segmentos_comerciais.values_list('pk', flat=True)) if self.instance.pk else []
+            from django.db.models import Q
+            campo = self.fields['segmentos']
+            campo.queryset = SegmentoComercial.objects.filter(Q(ativo=True) | Q(pk__in=selecionados))
+            # Uma consulta ao catálogo; renderizar etiquetas não reconsulta o Neon.
+            campo.choices = [(s.pk, s.nome + ('' if s.ativo else ' (inativo)')) for s in campo.queryset]
+            self.initial['segmentos'] = selecionados
+        else:
+            self.fields.pop('segmentos', None)
+
         if not self.is_bound and not self.instance.pk:
             self.fields["prazo_padrao_dias"].initial = None
             self.fields["limite_credito"].initial = None
             self.initial.pop("prazo_padrao_dias", None)
             self.initial.pop("limite_credito", None)
+
+    def _save_m2m(self):
+        super()._save_m2m()
+        # O marcador distingue "remover todos" de um POST antigo sem o seletor.
+        if ('segmentos' in self.cleaned_data and
+                ('segmentos_presentes' in self.data or 'segmentos' in self.data)):
+            self.instance.segmentos_comerciais.set(self.cleaned_data['segmentos'])
 
     def clean_nome(self):
         nome = " ".join((self.cleaned_data.get("nome") or "").strip().split())

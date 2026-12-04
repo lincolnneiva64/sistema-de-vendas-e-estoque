@@ -7185,7 +7185,9 @@ def clientes(request):
             if cadastro_whatsapp_cobranca:
                 cliente.save(update_fields=['whatsapp', 'whatsapp_normalizado', 'atualizado_em'])
             else:
-                cliente.save()
+                with transaction.atomic():
+                    cliente.save()
+                    form.save_m2m()
             if not cliente_id and form_token:
                 tokens_usados[form_token] = cliente.id
                 tokens_itens = list(tokens_usados.items())[-20:]
@@ -7227,6 +7229,10 @@ def clientes(request):
 def clientes_consulta(request):
     termo = request.GET.get("q", "").strip()
     localidade = request.GET.get("localidade", "").strip()
+    segmento = request.GET.get('segmento', '').strip()
+    from .compatibilidade_segmentos_clientes import segmentos_disponiveis
+    from .models import SegmentoComercial
+    classificacao_disponivel = segmentos_disponiveis() and hasattr(Cliente, 'segmentos_comerciais')
     clientes_url = "/estoque/clientes/consulta/"
 
     if request.method == "POST":
@@ -7237,6 +7243,8 @@ def clientes_consulta(request):
             params["q"] = termo
         if localidade:
             params["localidade"] = localidade
+        if segmento:
+            params['segmento'] = segmento
         destino = clientes_url
         if params:
             destino = f"{destino}?{urlencode(params)}"
@@ -7347,6 +7355,17 @@ def clientes_consulta(request):
             Q(cidade__icontains=localidade)
         )
 
+    segmentos_catalogo = []
+    if classificacao_disponivel:
+        segmentos_catalogo = list(SegmentoComercial.objects.only('id', 'nome', 'ativo'))
+        if segmento == 'sem':
+            clientes_qs = clientes_qs.filter(segmentos_comerciais__isnull=True)
+        elif segmento.isdigit():
+            clientes_qs = clientes_qs.filter(segmentos_comerciais__pk=int(segmento))
+        clientes_qs = clientes_qs.prefetch_related(Prefetch(
+            'segmentos_comerciais', queryset=SegmentoComercial.objects.only('id', 'nome'),
+            to_attr='segmentos_exibidos',
+        ))
     clientes_lista = list(clientes_qs)
     for cliente in clientes_lista:
         cliente.pode_excluir = cliente.total_vendas == 0
@@ -7360,6 +7379,9 @@ def clientes_consulta(request):
             "localidade": localidade,
             "total_clientes": len(clientes_lista),
             "cliente_salvo_id": request.GET.get("cliente_salvo", ""),
+            "segmento": segmento,
+            "segmentos_catalogo": segmentos_catalogo,
+            "classificacao_disponivel": classificacao_disponivel,
         },
     )
 

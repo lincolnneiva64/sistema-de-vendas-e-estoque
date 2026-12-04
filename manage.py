@@ -20,6 +20,8 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "runserver":
         from estoque.compatibilidade_condicoes_clientes import configurar_condicoes_clientes_locais
         configurar_condicoes_clientes_locais()
+        from estoque.compatibilidade_segmentos_clientes import configurar_segmentos_clientes_locais
+        configurar_segmentos_clientes_locais()
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

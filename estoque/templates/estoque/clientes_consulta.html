@@ -456,6 +456,13 @@
       {% endfor %}
     {% endif %}
 
+    <style>
+      .cliente-segmentos-lista { display:flex;flex-wrap:wrap;gap:4px;margin-top:4px; }
+      .cliente-segmento-etiqueta { padding:2px 7px;border-radius:12px;background:#e7effd;color:#164173;font-size:11px;font-weight:600; }
+      .clientes-search-field select { width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #d3dbe8;border-radius:9px;background:#fff;color:#172033;font:600 13px system-ui; }
+      .clientes-search-grid:has(#filtroSegmentoClientes) { grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)); }
+      @media(max-width:760px) { .clientes-search-grid:has(#filtroSegmentoClientes) { grid-template-columns:1fr; } }
+    </style>
     <section class="clientes-search" aria-label="Busca de clientes">
       <form method="get" class="clientes-search-form">
         <div class="clientes-search-grid">
@@ -468,6 +475,16 @@
             <label for="buscaLocalidadeClientes">Bairro/Cidade</label>
             <input type="text" name="localidade" id="buscaLocalidadeClientes" value="{{ localidade }}" placeholder="Ex: Furo da Marinha, Mosqueiro" autocomplete="off">
           </div>
+          {% if classificacao_disponivel %}
+          <div class="clientes-search-field">
+            <label for="filtroSegmentoClientes">Segmento comercial</label>
+            <select name="segmento" id="filtroSegmentoClientes">
+              <option value="">Todos os segmentos</option>
+              <option value="sem" {% if segmento == 'sem' %}selected{% endif %}>Não classificados</option>
+              {% for s in segmentos_catalogo %}<option value="{{ s.id }}" {% if segmento == s.id|stringformat:'s' %}selected{% endif %}>{{ s.nome }}{% if not s.ativo %} (inativo){% endif %}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
         </div>
 
         <div class="clientes-search-actions">
@@ -506,6 +523,7 @@
                 >
                   <td>
                     <div class="cliente-nome">{{ cliente.nome }}</div>
+                    {% if classificacao_disponivel %}<div class="cliente-segmentos-lista">{% for s in cliente.segmentos_exibidos %}<span class="cliente-segmento-etiqueta">{{ s.nome }}</span>{% empty %}<small class="clientes-help">Sem classificação</small>{% endfor %}</div>{% endif %}
                     {% if cliente.apelido_nome_conhecido %}
                       <div class="cliente-apelido">{{ cliente.apelido_nome_conhecido }}</div>
                     {% endif %}

@@ -3,6 +3,15 @@ from .admin_horarios import HorariosAdminMixin, coluna_horario
 from django import forms
 from django.core.exceptions import ValidationError
 from .models import Categoria, EnvioListaCompraFornecedor, Fornecedor, FornecedorContato, Funcionario, ItemVenda, OperacaoRecebimentoCliente, PixRecebido, Produto, ProdutoFornecedor, ResolucaoVisitaFornecedor, Unidade, Venda
+from .models import Cliente, SegmentoComercial
+
+
+if hasattr(Cliente, 'segmentos_comerciais'):
+    @admin.register(SegmentoComercial)
+    class SegmentoComercialAdmin(admin.ModelAdmin):
+        list_display = ('nome', 'ativo')
+        search_fields = ('nome',)
+        list_filter = ('ativo',)
 
 class ProdutoAdminForm(forms.ModelForm):
     class Meta:

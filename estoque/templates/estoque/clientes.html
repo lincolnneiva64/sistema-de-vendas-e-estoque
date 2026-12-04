@@ -439,6 +439,7 @@
               {% if form.email.errors %}<div class="clientes-error">{{ form.email.errors|join:", " }}</div>{% endif %}
             </div>
           </div>
+          {% include 'estoque/includes/cliente_segmentos.html' %}
         </section>
 
         <section class="clientes-section">
