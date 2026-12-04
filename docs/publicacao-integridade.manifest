@@ -1,26 +1,15 @@
 {
-  "published_commit": "e9305f281516f6ec62c23b306c05926c4d4d7d88",
+  "published_commit": "cd6fa0bc15562bf9df69760c3455a49ba08737c2",
   "reviewed_changes": {
-    ".gitignore": "48937011e42b6a1ac5dc60cc194a5aa5605c4e876da02eb036b423d288c0c2bb",
-    "AGENTS.md": "f7f9f37223d1fd20cd80cf1d7fa9a556b09797d0e9a0152f078084be64e62f32",
-    ".github/copilot-instructions.md": "04d3c83fb3a63031718ab3b511e415df6b23ff011ba12651743a89a2eea2cf7c",
-    "estoque/services/diagnostico_finalizacao_compra.py": "83bcf0fab265325a3882d695228b45cdef08d05cd5327952a4a13c0651d966f3",
-    "estoque/services/estoque_fisico.py": "93367ac773dc7e6a437ac19e73e150291786883184d7c4504d9721c72235ddd4",
-    "estoque/services/precos_compra.py": "8cc4418afef29e6f41478ddfb45927356029df0356d80636875ba3a2f0b53b5d",
-    "estoque/services/precos_vinculados.py": "8edb3bb5e8cca5f1927db0449f637bc1a29c657fe86e62a730e5335939f5a8f3",
-    "estoque/templates/estoque/compras_nova.html": "939cb7279ebac314e322a1946c417bfedeea340d3d60b9fe9954f3323bd068e4",
-    "estoque/templates/estoque/includes/calculadora_compra.html": "43185da5d5153d242e5291a9a9788ba6f6acc27b6b32381cff19c5395b4c88a6",
-    "estoque/tests_coleta_lista_browser.py": "137e6a3f5ba206cc855a4b05aec9e8903a11c47aa820aac7bc7dc2f7c84e4dad",
-    "estoque/tests_compra_pre_revisao.py": "18994e3794e26679cc78d3f90e0e8c0d5bd50e12d9eebdc5bdb9ae6c34689984",
-    "estoque/tests_navegacao_compras.py": "6a729779fa2513caeed96f81874c53609aed63d9fb40aaf6d5cf78f7f20e3f24",
-    "estoque/tests_calculadora_compra.py": "f5ca60841b2cfe003e491cf902abb948111d0b04df4e8bc2f5e7ad57767df141",
-    "estoque/tests_desempenho_finalizacao_compras.py": "c06c2b686fd0cf1f3bbbce49060b896c7fc12a1f19bcd8187db5973c46faf6e3",
-    "estoque/tests_otimizacao_lote_precos.py": "86adbb98bdccef31d13cf97b10b2ea35625033a745ebce7176872a52ff5a4ae9",
-    "estoque/tests_revisao_precos_mantidos.py": "7fd5acf8f42a72c500b03329f45644fcaab89b282040ec32c2f3985688d67315",
-    "estoque/views.py": "37c217435f2fd9a6d09e15ef482a23b4cc8aa253643c0e5a24bf245eab199b6c",
-    "inventario/rastreabilidade.py": "29d21c6ca45f3eb2ab0066afbe593a36af18d5892f3bf9cdf0e9699caa34be98",
-    "inventario/test_settings_confiabilidade.py": "054ec4637dbe1dccef7f514f28f148eb635500bea9b4d9066f04d95f0fd27e02",
-    "sistema/settings.py": "3162842676a9b5561a0a474d51a402a572ab63e79bcfb5853d4a1e0cc681ca23",
-    "sistema/desempenho_compras_logging.py": "dd1e4e7d8f2c53f00566100e806eb3b6869dc0644c30d757d3045a7043eef174"
+    "estoque/templates/estoque/compras_nova.html": "163716bea07bff672792b08a9ab90173063598e6adb5c28eccb928946bbc298d",
+    "estoque/templates/estoque/compras_sugestao_fornecedor.html": "41396b0a0603e36807b3028a2e8e028777eebeaa742939128bf6ca7eb1188381",
+    "estoque/templates/estoque/home.html": "0b250f0245b84c2f6d13a5a3349ecd411888e44a40460a8c2b834994145321a3",
+    "estoque/templates/estoque/vendas_layout_teste.html": "a6cd005f25272af5ddf289aace386a6e15bd1421a631374964e435c79044e63a",
+    "estoque/templates/estoque/includes/calculadora_compra.html": "ae0ebd312210b9096ee94ec2082f600d8ab0a7b1d6e6b6e1442587a6954e70ba",
+    "estoque/templates/estoque/includes/calculadora.html": "f7abad659f1db1813a01b902bc4a41ccd251d2e3c48564647eac199746b551be",
+    "estoque/templates/estoque/includes/calculadora_atalho.html": "868765baa7c02cbc45e58f98e74b2837f3397d2f5a3c76e5348e404d4a56515e",
+    "estoque/tests_calculadora_compra.py": "c4abd09bd1d667f55d05030d9c83d122e7456d9af4ea71edcb1af4880ed632c8",
+    "estoque/tests_calculadora_compartilhada.py": "c1156a95d3c0a760ec8e683679a1ef1efecd82fca2b3efaf7ea18ada0583c20d",
+    "estoque/tests_copia_vendas_nota.py": "1b011965ada4c1373b2fd4a6abf45cf6d548f710c2eaf757725a516c7c6fdba4"
   }
 }

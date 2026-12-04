@@ -318,7 +318,7 @@ window.fetch=async(url,options)=>{
         tab.evaluate("(()=>{const f=document.getElementById('destinatarioWhatsappNota');f.value="+json.dumps(value)+";f.dispatchEvent(new Event('input',{bubbles:true}))})()")
     def copy():
         tab.call('Page.bringToFront')
-        pt=tab.evaluate("(()=>{const b=document.getElementById('btnCopiarNotaWhatsapp');b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+        pt=tab.evaluate("(()=>{const b=document.getElementById('btnCopiarNotaWhatsapp');b.scrollIntoView({block:'center',behavior:'instant'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
         for kind in ('mousePressed','mouseReleased'):
             tab.call('Input.dispatchMouseEvent',dict(type=kind,button='left',buttons=1 if kind=='mousePressed' else 0,clickCount=1,**pt))
         tab.wait("document.getElementById('copiaNotaWhatsappStatus').textContent.startsWith('Imagem copiada.')",timeout=40)

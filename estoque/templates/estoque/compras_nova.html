@@ -3110,10 +3110,7 @@
           <span class="compras-label-desktop">Itens da compra</span><span class="compras-label-mobile">Itens lan&ccedil;ados</span>
           <span class="compras-itens-contador-nota">Itens na nota: <span id="itensNaNotaCompra">0</span></span>
         </span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="compras-btn compras-btn-secondary" id="btnConferirNotaCompra">Conferir Nota</button>
-          <button type="button" class="compras-btn compras-btn-secondary" data-abrir-calculadora-compra>Calculadora</button>
-        </div>
+        <button type="button" class="compras-btn compras-btn-secondary" id="btnConferirNotaCompra">Conferir Nota</button>
       </div>
       <div class="compras-conferencia-nota" id="resumoConferenciaNotaCompra" aria-live="polite">
         <div class="compras-conferencia-nota-status">
@@ -3248,7 +3245,6 @@
           <input type="text" name="valor_cobrado" id="valorCobradoCompra" {% if edicao_finalizada %}aria-label="Valor cobrado da compra"{% endif %} inputmode="decimal" autocomplete="off" value="{% if compra %}{{ compra.total|floatformat:2 }}{% endif %}">
         </label>
         <span class="compras-total-diferenca" id="diferencaCompra">Diferen&ccedil;a: R$ 0,00</span>
-        <button type="button" class="compras-btn compras-btn-secondary" data-abrir-calculadora-compra>Calculadora</button>
       </div>
       <div class="compras-card-body compras-mobile-voltar-lancamento">
         <button type="button" id="btnVoltarLancamentoProdutoMobile" class="compras-btn compras-btn-primary">Adicionar outro produto</button>

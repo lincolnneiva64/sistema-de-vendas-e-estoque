@@ -1,0 +1,178 @@
+{% if atalho_calculadora %}{% include 'estoque/includes/calculadora_atalho.html' %}{% endif %}
+<style>
+  #calculadoraCompra[hidden] { display:none; }
+  #calculadoraCompra { position:fixed;right:8px;top:100px;width:300px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;z-index:1000000;background:#fff;border:1px solid #cbd5e1;border-radius:16px;box-shadow:0 12px 40px #0f172a40;color:#172b4d;font:600 15px system-ui,sans-serif; }
+  #calculadoraCompra * { box-sizing:border-box; }
+  #calculadoraCompra .calc-cabecalho { position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#eaf1ff;border-bottom:1px solid #d5e2fa;cursor:move;touch-action:none;user-select:none; }
+  #calculadoraCompra h2 { margin:0;font-size:16px;color:#193c75; }
+  #calculadoraCompra button { font:inherit;border:1px solid #d5dfed;border-radius:9px;cursor:pointer;min-height:42px;background:#f8fafc;color:#203b61; }
+  #calculadoraCompra button:hover { background:#e8effb; }
+  #calculadoraCompra button:focus-visible, #calculadoraCompra input:focus-visible { outline:3px solid #2563eb;outline-offset:2px; }
+  #calculadoraCompra .calc-fechar { min-height:30px;width:30px;font-size:22px;background:transparent;border:0; }
+  #calculadoraCompra .calc-corpo { padding:12px; }
+  #calculadoraCompra .calc-anterior { min-height:20px;text-align:right;font-size:12px;color:#64748b;overflow-wrap:anywhere; }
+  #calculadoraCompra .calc-visor { width:100%;padding:10px 8px;border:1px solid #d5dfed;border-radius:9px;background:#f5f8fc;color:#163354;text-align:right;font:600 27px system-ui,sans-serif; }
+  #calculadoraCompra .calc-teclas { display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0; }
+  #calculadoraCompra .calc-operador { background:#eaf1ff;color:#174eae; }
+  #calculadoraCompra .calc-igual { background:#2563eb;color:#fff;border-color:#2563eb; }
+  #calculadoraCompra .calc-igual:hover { background:#1d4ed8; }
+  #calculadoraCompra .calc-copiar { width:100%;background:#eff8f3;color:#166534;border-color:#bbdec8; }
+  #calculadoraCompra .calc-status { min-height:18px;margin:7px 0 0;font-size:12px;color:#52637a; }
+  #calculadoraCompra .calc-status[data-erro] { color:#b91c1c; }
+  #calculadoraCompra .calc-ajuda { margin:5px 0 0;font-size:11px;color:#64748b; }
+  @media(min-width:601px) and (max-width:1500px) { #calculadoraCompra { width:240px; } }
+  @media(max-width:600px) { #calculadoraCompra { top:auto;bottom:70px;right:56px;width:286px;max-width:calc(100vw - 68px);max-height:calc(100dvh - 96px); } #calculadoraCompra .calc-cabecalho { cursor:default; } }
+</style>
+<section id="calculadoraCompra" role="dialog" aria-modal="false" aria-labelledby="tituloCalculadoraCompra" tabindex="-1" hidden>
+  <header class="calc-cabecalho">
+    <h2 id="tituloCalculadoraCompra">Calculadora</h2>
+    <button type="button" class="calc-fechar" data-calc="fechar" aria-label="Fechar calculadora">×</button>
+  </header>
+  <div class="calc-corpo">
+    <div class="calc-anterior" id="contaAnteriorCompra"></div>
+    <input id="visorCalculadoraCompra" class="calc-visor" aria-label="Conta e resultado" value="0" readonly inputmode="none">
+    <div class="calc-teclas" aria-label="Teclas da calculadora">
+      <button type="button" data-calc="limpar">C</button><button type="button" data-calc="apagar" aria-label="Apagar último dígito">⌫</button><button type="button" data-calc="%" class="calc-operador">%</button><button type="button" data-calc="÷" class="calc-operador" aria-label="Dividir">÷</button>
+      <button type="button" data-calc="7">7</button><button type="button" data-calc="8">8</button><button type="button" data-calc="9">9</button><button type="button" data-calc="×" class="calc-operador" aria-label="Multiplicar">×</button>
+      <button type="button" data-calc="4">4</button><button type="button" data-calc="5">5</button><button type="button" data-calc="6">6</button><button type="button" data-calc="-" class="calc-operador" aria-label="Subtrair">−</button>
+      <button type="button" data-calc="1">1</button><button type="button" data-calc="2">2</button><button type="button" data-calc="3">3</button><button type="button" data-calc="+" class="calc-operador" aria-label="Somar">+</button>
+      <button type="button" data-calc="0">0</button><button type="button" data-calc=",">,</button><button type="button" data-calc="=" class="calc-igual" style="grid-column:span 2" aria-label="Calcular">=</button>
+    </div>
+    <button type="button" data-calc="copiar" class="calc-copiar">Copiar resultado</button>
+    <p id="statusCalculadoraCompra" class="calc-status" role="status" aria-live="polite"></p>
+    <p class="calc-ajuda">Enter calcula · Esc fecha · 200 − 10% = 180</p>
+  </div>
+</section>
+<script>
+(() => {
+  'use strict';
+  const painel = document.getElementById('calculadoraCompra');
+  const visor = document.getElementById('visorCalculadoraCompra');
+  const anterior = document.getElementById('contaAnteriorCompra');
+  const status = document.getElementById('statusCalculadoraCompra');
+  let conta = '0', calculado = false, origem, arrasto;
+  const operador = c => ['+', '-', '×', '÷'].includes(c);
+  function mensagem(texto = '', erro = false) {
+    status.textContent = texto;
+    status.toggleAttribute('data-erro', erro);
+  }
+  function mostrar() { visor.value = conta; visor.scrollLeft = visor.scrollWidth; }
+  // Parser restrito a números e operações. Não executa código nem usa eval/Function.
+  function resultado() {
+    const tokens = conta.replace(/,/g, '.').match(/\d+(?:\.\d*)?|[+\-×÷%]/g) || [];
+    let indice = 0;
+    function numero() {
+      let sinal = 1;
+      if (tokens[indice] === '-') { sinal = -1; indice++; }
+      const token = tokens[indice++];
+      if (!token || !/^\d/.test(token)) throw Error('Confira a conta antes de calcular.');
+      let valor = sinal * Number(token), percentual = false;
+      if (tokens[indice] === '%') { valor /= 100; percentual = true; indice++; }
+      return {valor, percentual};
+    }
+    function termo() {
+      let parte = numero();
+      while (['×', '÷'].includes(tokens[indice])) {
+        const op = tokens[indice++], outra = numero();
+        if (op === '÷' && outra.valor === 0) throw Error('Não é possível dividir por zero.');
+        parte = {valor: op === '×' ? parte.valor * outra.valor : parte.valor / outra.valor, percentual:false};
+      }
+      return parte;
+    }
+    let total = termo().valor;
+    while (['+', '-'].includes(tokens[indice])) {
+      const op = tokens[indice++], outra = termo();
+      const valor = outra.percentual ? total * outra.valor : outra.valor;
+      total += op === '+' ? valor : -valor;
+    }
+    if (indice !== tokens.length || !Number.isFinite(total) || Math.abs(total) >= 1e15) throw Error('Confira os valores da conta.');
+    return Number(total.toFixed(10)).toLocaleString('pt-BR', {useGrouping:false, maximumFractionDigits:10});
+  }
+  function calcular() {
+    try {
+      const valor = resultado();
+      anterior.textContent = conta + ' =';
+      conta = valor; calculado = true; mostrar(); mensagem();
+      return valor;
+    } catch (erro) { mensagem(erro.message, true); return null; }
+  }
+  function fechar() {
+    painel.hidden = true;
+    document.querySelectorAll('[data-abrir-calculadora]').forEach(botao => botao.setAttribute('aria-expanded', 'false'));
+    if (origem?.isConnected) origem.focus({preventScroll:true});
+  }
+  function entrada(tecla) {
+    if (tecla === 'fechar') { fechar(); return; }
+    if (tecla === '=') { calcular(); return; }
+    if (tecla === 'copiar') {
+      const valor = calcular();
+      if (valor === null) return;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(valor).then(() => mensagem('Resultado copiado.'), copiaManual);
+      } else copiaManual();
+      return;
+    }
+    mensagem();
+    if (tecla === 'limpar') { conta = '0'; anterior.textContent = ''; calculado = false; }
+    else if (tecla === 'apagar') { conta = conta.slice(0, -1) || '0'; calculado = false; }
+    else if (/^[0-9]$/.test(tecla) || tecla === ',') {
+      if (calculado) { conta = '0'; anterior.textContent = ''; calculado = false; }
+      const atual = conta.split(/[+\-×÷]/).pop();
+      if (conta.endsWith('%') || (tecla === ',' && atual.includes(','))) return;
+      if (tecla === ',') conta += (atual ? '' : '0') + ',';
+      else conta = conta === '0' ? tecla : conta + tecla;
+    } else if (operador(tecla)) {
+      calculado = false;
+      conta = operador(conta.slice(-1)) ? conta.slice(0, -1) + tecla : conta + tecla;
+    } else if (tecla === '%' && /\d$/.test(conta)) { conta += '%'; calculado = false; }
+    if (conta.length > 100) conta = conta.slice(0, 100);
+    mostrar();
+  }
+  function copiaManual() {
+    visor.focus({preventScroll:true}); visor.select();
+    mensagem('Cópia indisponível. Use Ctrl+C no resultado selecionado.');
+  }
+  document.querySelectorAll('[data-abrir-calculadora], [data-abrir-calculadora-compra]').forEach(botao => {
+    botao.addEventListener('click', () => {
+      if (!painel.hidden && origem === botao && botao.hasAttribute('data-abrir-calculadora')) { fechar(); return; }
+      origem = botao; painel.hidden = false; visor.focus({preventScroll:true});
+      document.querySelectorAll('[data-abrir-calculadora]').forEach(atalho => atalho.setAttribute('aria-expanded', 'true'));
+    });
+  });
+  painel.addEventListener('click', evento => {
+    evento.stopPropagation();
+    const botao = evento.target.closest('[data-calc]');
+    if (botao) entrada(botao.dataset.calc);
+  });
+  // Intercepta somente quando o foco está na calculadora; o formulário continua independente.
+  window.addEventListener('keydown', evento => {
+    if (painel.hidden || !painel.contains(evento.target)) return;
+    evento.stopImmediatePropagation();
+    if (evento.key === 'Tab' || ((evento.ctrlKey || evento.metaKey) && ['c', 'a'].includes(evento.key.toLowerCase()))) return;
+    if (evento.key === ' ' && evento.target.matches('button')) return;
+    evento.preventDefault();
+    const atalhos = {Enter:'=', '=':'=', Backspace:'apagar', Delete:'limpar', Escape:'fechar', '.':',', '*':'×', '/':'÷', c:'limpar', C:'limpar'};
+    entrada(atalhos[evento.key] || evento.key);
+  }, true);
+  const cabecalho = painel.querySelector('header');
+  cabecalho.addEventListener('pointerdown', evento => {
+    if (evento.target.closest('button') || matchMedia('(max-width:600px)').matches || evento.button !== 0) return;
+    const rect = painel.getBoundingClientRect();
+    arrasto = {x:evento.clientX - rect.left, y:evento.clientY - rect.top};
+    cabecalho.setPointerCapture(evento.pointerId);
+  });
+  function limitar(x, y) {
+    painel.style.right = 'auto'; painel.style.bottom = 'auto';
+    painel.style.left = Math.max(8, Math.min(x, innerWidth - painel.offsetWidth - 8)) + 'px';
+    painel.style.top = Math.max(8, Math.min(y, innerHeight - painel.offsetHeight - 8)) + 'px';
+  }
+  cabecalho.addEventListener('pointermove', evento => {
+    if (arrasto) limitar(evento.clientX - arrasto.x, evento.clientY - arrasto.y);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(tipo => cabecalho.addEventListener(tipo, () => { arrasto = null; }));
+  window.addEventListener('resize', () => {
+    if (painel.hidden) return;
+    const rect = painel.getBoundingClientRect(); limitar(rect.left, rect.top);
+  });
+})();
+</script>

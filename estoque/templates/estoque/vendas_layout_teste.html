@@ -9400,5 +9400,6 @@ const operador = buscarCampoOperadorVenda();
 @media (min-width: 981px) { #sales-draft-mobile-toggle { display: none; } }
 </style>
 {% if not offline_suspended %}<script src="{% static 'estoque/vendas-rascunhos-mobile.js' %}" defer></script>{% endif %}
+{% include 'estoque/includes/calculadora.html' with atalho_calculadora='vendas' %}
 </body>
 </html>

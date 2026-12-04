@@ -51,7 +51,13 @@ class CalculadoraCompraBrowserTests(CompraPreRevisaoFixture, StaticLiveServerTes
                 tab.wait("document.readyState==='complete' && !!document.getElementById('calculadoraCompra')")
                 tab.wait("performance.now()>2000")
                 self.assertTrue(tab.evaluate("document.getElementById('calculadoraCompra').hidden"))
-                self.assertEqual(tab.evaluate("document.querySelectorAll('[data-abrir-calculadora-compra]').length"), 2)
+                self.assertEqual(tab.evaluate("document.querySelectorAll('[data-abrir-calculadora]').length"), 1)
+                self.assertEqual(tab.evaluate("document.querySelectorAll('[data-abrir-calculadora-compra]').length"), 0)
+                self.assertTrue(tab.evaluate("(()=>{const e=document.querySelector('[data-abrir-calculadora]'),r=e.getBoundingClientRect();return r.width===44&&r.height===44&&getComputedStyle(e).borderRadius==='50%'&&!!e.querySelector('svg')&&e.title==='Calculadora'&&e.textContent.trim()===''})()"))
+                self.assertTrue(tab.evaluate("document.querySelector('[data-abrir-calculadora]').getBoundingClientRect().bottom<document.getElementById('botao-voltar-topo').getBoundingClientRect().top"))
+                pasta = Path('artifacts/calculadora-padrao-final-20261204')
+                pasta.mkdir(parents=True, exist_ok=True)
+                (pasta/('compras-mobile-fechada.png' if mobile else 'compras-desktop-fechada.png')).write_bytes(base64.b64decode(tab.call('Page.captureScreenshot', {'format':'png'})['data']))
                 # Any unexpected submission or HTTP request during calculator use is a failure.
                 tab.evaluate("""window.chamadasCalc=[];window.enviosCalc=0;window.errosCalc=[];
                     addEventListener('error',e=>errosCalc.push(e.message));
@@ -61,7 +67,7 @@ class CalculadoraCompraBrowserTests(CompraPreRevisaoFixture, StaticLiveServerTes
                     formCompra.addEventListener('submit',e=>{e.preventDefault();enviosCalc++},true);
                     window.formularioAntes=JSON.stringify(Array.from(new FormData(formCompra)));
                     window.itensAntes=document.getElementById('totalCompra').textContent;
-                    document.querySelector('[data-abrir-calculadora-compra]').click();true""")
+                    document.querySelector('[data-abrir-calculadora]').click();true""")
                 if not mobile:
                     self.assertEqual(tab.evaluate('document.documentElement.clientWidth-calculadoraCompra.getBoundingClientRect().right'), 8)
                     self.assertTrue(tab.evaluate("(()=>{const r=document.createRange();r.selectNodeContents(document.querySelector('.valor-total-item'));return r.getBoundingClientRect().right<calculadoraCompra.getBoundingClientRect().left})()"))
@@ -96,12 +102,12 @@ class CalculadoraCompraBrowserTests(CompraPreRevisaoFixture, StaticLiveServerTes
                 for key in '123': self.tecla(tab, key)
                 self.tecla(tab, 'Backspace')
                 self.assertEqual(tab.evaluate('visorCalculadoraCompra.value'), '12')
-                # Close/reopen using the second shortcut, retaining unfinished arithmetic.
+                # Close/reopen using the same circular shortcut, retaining unfinished arithmetic.
                 self.tecla(tab, '+')
                 self.tecla(tab, 'Escape')
                 self.assertTrue(tab.evaluate('calculadoraCompra.hidden'))
-                self.assertTrue(tab.evaluate("document.activeElement===document.querySelector('[data-abrir-calculadora-compra]')"))
-                tab.evaluate("document.querySelectorAll('[data-abrir-calculadora-compra]')[1].click()")
+                self.assertTrue(tab.evaluate("document.activeElement===document.querySelector('[data-abrir-calculadora]')"))
+                tab.evaluate("document.querySelector('[data-abrir-calculadora]').click()")
                 self.assertEqual(tab.evaluate('visorCalculadoraCompra.value'), '12+')
                 for value in ('3', '='):
                     tab.evaluate("document.querySelector('#calculadoraCompra [data-calc=\"" + value + "\"]').click()")

@@ -1,0 +1,64 @@
+<style>
+  .calculadora-atalho { box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;background:#2563eb;color:#fff;border:1px solid #1d4ed8;font:800 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 5px 14px #0f172a26;touch-action:manipulation;pointer-events:auto; }
+  .calculadora-atalho:hover { background:#1d4ed8; }
+  .calculadora-atalho:focus-visible { outline:3px solid #93c5fd;outline-offset:3px; }
+  .calculadora-atalho-vinho { background:#8f1d2c;border-color:#7f1d2d; }
+  .calculadora-atalho-vinho:hover { background:#7f1d2d; }
+  .calculadora-atalho-vinho:focus-visible { outline-color:#fda4af; }
+  .calculadora-atalho-circular { width:44px;height:44px;padding:10px;border-radius:50%; }
+  .calculadora-atalho svg { width:22px;height:22px;flex:none;pointer-events:none; }
+  .calculadora-ferramentas { position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));right:16px;display:grid;justify-items:end;gap:8px;z-index:999999;pointer-events:none; }
+  .calculadora-ferramentas :is(#botao-voltar-topo, #btn-topo-produtos) { position:static!important;margin:0!important;transform:none!important; }
+  .calculadora-ferramentas #btn-topo-produtos { pointer-events:auto; }
+  .topo-produtos-sticky:empty { display:none; }
+  .calculadora-atalho-vendas { position:fixed;right:0;top:400px;z-index:9990; }
+  body:has([data-abrir-calculadora]):not(:has(.calculadora-ferramentas-compras)) #calculadoraCompra { right:56px; }
+  body:has(.calculadora-atalho-vinho) .sugestao-page { padding-right:70px; }
+  @media(max-width:980px) {
+    /* Faixa reservada abaixo dos atalhos móveis; nenhum campo fica sob a aba. */
+    body:has(.calculadora-atalho-vendas) { padding-top:156px; }
+    .calculadora-atalho-vendas { position:absolute;top:104px;right:8px; }
+  }
+  @media(max-width:860px) {
+    .calculadora-ferramentas { right:0; }
+    /* Corredor dos dois botões, separado dos campos e valores. */
+    body:has(.calculadora-ferramentas) .produtos-mobile-page,
+    body:has(.calculadora-ferramentas) .sugestao-page,
+    body:has(.calculadora-ferramentas-compras) .compras-page { padding-right:56px!important; }
+  }
+</style>
+{% if atalho_calculadora != 'vendas' %}
+<div class="calculadora-ferramentas{% if atalho_calculadora == 'compras' %} calculadora-ferramentas-compras{% endif %}" id="calculadoraFerramentas">
+{% endif %}
+  <button type="button" class="calculadora-atalho calculadora-atalho-circular{% if atalho_calculadora == 'vendas' %} calculadora-atalho-vendas{% endif %}{% if tema_calculadora == 'vinho' %} calculadora-atalho-vinho{% endif %}" data-abrir-calculadora title="Calculadora" aria-label="Calculadora" aria-controls="calculadoraCompra" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h2m4 0h2M8 14h2m4 0h2M8 18h2m4 0h2"/></svg>
+  </button>
+{% if atalho_calculadora == 'vendas' %}
+<script>
+(() => {
+  const entregas = document.getElementById('btnLocacoesOperacionaisVenda');
+  const atalho = document.querySelector('.calculadora-atalho-vendas');
+  function posicionar() {
+    atalho.style.top = matchMedia('(min-width:981px)').matches && entregas?.getClientRects().length
+      ? (entregas.getBoundingClientRect().bottom + 8) + 'px' : '';
+  }
+  posicionar();
+  window.addEventListener('resize', posicionar);
+  if (entregas) new ResizeObserver(posicionar).observe(entregas);
+})();
+</script>
+{% else %}
+</div>
+<script>
+(() => {
+  function posicionarFerramentas() {
+    const topo = document.getElementById('btn-topo-produtos') || document.getElementById('botao-voltar-topo');
+    const ferramentas = document.getElementById('calculadoraFerramentas');
+    // Move o botão original, preservando identidade, eventos e recolhimento.
+    if (topo && ferramentas) ferramentas.append(topo);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', posicionarFerramentas, {once:true});
+  else posicionarFerramentas();
+})();
+</script>
+{% endif %}
