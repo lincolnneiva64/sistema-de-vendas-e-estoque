@@ -1,0 +1,19 @@
+<style>
+  .reposicao-revisar { margin:12px 0;border:1px solid #bd6579;border-radius:10px;background:#fff4f6;color:#6f182a;overflow:hidden; }
+  .reposicao-revisar[hidden] { display:none; }
+  .reposicao-revisar summary { padding:10px 12px;cursor:pointer;font-weight:800;color:#7f1d2d;background:#fbe2e8; }
+  .reposicao-revisar summary small { display:block;margin:4px 0 0 16px;font-size:12px;font-weight:500;color:#842e43; }
+  #reposicaoRevisarContagem { display:inline-block;min-width:26px;padding:1px 7px;margin-left:4px;border-radius:12px;background:#8f1d2c;color:#fff;text-align:center;font-size:12px;vertical-align:middle; }
+  .reposicao-revisar-item { display:grid;grid-template-columns:minmax(150px,2fr) repeat(3,minmax(90px,1fr));gap:10px;padding:12px;border-top:1px solid #e7bac5;align-items:center;font-size:13px; }
+  .reposicao-revisar-item small { display:block;color:#725e64;font-size:11px;margin-bottom:3px; }
+  .reposicao-revisar-item button { padding:8px 12px;border:1px solid #8f1d2c;border-radius:8px;background:#fff;color:#8f1d2c;font:600 13px system-ui;cursor:pointer; }
+  .reposicao-revisar-item button:hover { background:#faf0f2; }
+  @media(max-width:860px) { .reposicao-revisar { order:12; } }
+  @media(max-width:600px) { .reposicao-revisar-item { grid-template-columns:repeat(2,minmax(0,1fr)); } .reposicao-revisar-nome { grid-column:1/-1;overflow-wrap:anywhere; } }
+</style>
+<details class="reposicao-revisar" id="reposicaoRevisar" hidden>
+  <summary>Sem movimentação recente — revisar <span id="reposicaoRevisarContagem"></span>
+    <small>Produtos fora da sugestão automática — {{ reposicao_inicio_revisao }} a {{ reposicao_fim_revisao }} dias.</small>
+  </summary>
+  <div id="reposicaoRevisarProdutos"></div>
+</details>

@@ -13304,6 +13304,8 @@ class ComprasListaFornecedorGravarTests(TestCase):
 
 class ComprasSugestaoFornecedorGeracaoTests(TestCase):
     def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_superuser("reposicao-teste", "", "teste"))
         self.fornecedor = Fornecedor.objects.create(nome="Fornecedor Sugestao")
         self.url = reverse("estoque:sugestao_compra_fornecedor")
         self.cliente = Cliente.objects.create(nome="Cliente Sugestao", ativo=True)
@@ -13382,11 +13384,11 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
                 return linha
         return None
 
-    def test_estoque_minimo_proporcional_ciclo_21_por_periodo(self):
+    def test_estoque_minimo_integral_independe_do_periodo_e_ciclo(self):
         for dias, esperado in (
-            (7, Decimal("7.000")),
-            (10, Decimal("10.000")),
-            (14, Decimal("14.000")),
+            (7, Decimal("21.000")),
+            (10, Decimal("21.000")),
+            (14, Decimal("21.000")),
             (21, Decimal("21.000")),
         ):
             with self.subTest(dias=dias):
@@ -13415,7 +13417,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         self.assertTrue(incluir)
         self.assertEqual(sugestao, Decimal("21.000"))
 
-    def test_estoque_acima_do_minimo_proporcional_nao_gera_necessidade_isolada(self):
+    def test_estoque_abaixo_do_minimo_integral_recompoe_sem_demanda(self):
         incluir, sugestao = views._sugestao_compra_fornecedor_quantidade(
             Decimal("8.000"),
             Decimal("21.000"),
@@ -13425,10 +13427,10 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
             ciclo_fornecedor=21,
         )
 
-        self.assertFalse(incluir)
-        self.assertEqual(sugestao, Decimal("0.000"))
+        self.assertTrue(incluir)
+        self.assertEqual(sugestao, Decimal("13.000"))
 
-    def test_estoque_abaixo_do_minimo_proporcional_recompoe_necessidade(self):
+    def test_estoque_abaixo_do_minimo_integral_recompoe_necessidade(self):
         incluir, sugestao = views._sugestao_compra_fornecedor_quantidade(
             Decimal("1.000"),
             Decimal("21.000"),
@@ -13439,9 +13441,9 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         )
 
         self.assertTrue(incluir)
-        self.assertEqual(sugestao, Decimal("6.000"))
+        self.assertEqual(sugestao, Decimal("20.000"))
 
-    def test_pedido_aberto_reduz_estoque_efetivo_abaixo_do_minimo_proporcional(self):
+    def test_pedido_aberto_reduz_estoque_efetivo_abaixo_do_minimo_integral(self):
         incluir, sugestao = views._sugestao_compra_fornecedor_quantidade(
             Decimal("10.000"),
             Decimal("21.000"),
@@ -13452,9 +13454,9 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         )
 
         self.assertTrue(incluir)
-        self.assertEqual(sugestao, Decimal("2.000"))
+        self.assertEqual(sugestao, Decimal("16.000"))
 
-    def test_consumo_reserva_maior_que_minimo_proporcional_vence(self):
+    def test_consumo_reserva_maior_que_minimo_integral_vence(self):
         incluir, sugestao = views._sugestao_compra_fornecedor_quantidade(
             Decimal("0.000"),
             Decimal("6.000"),
@@ -13467,7 +13469,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         self.assertTrue(incluir)
         self.assertEqual(sugestao, Decimal("6.000"))
 
-    def test_minimo_proporcional_maior_que_consumo_reserva_vence(self):
+    def test_minimo_integral_maior_que_consumo_reserva_vence(self):
         incluir, sugestao = views._sugestao_compra_fornecedor_quantidade(
             Decimal("0.000"),
             Decimal("21.000"),
@@ -13478,7 +13480,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         )
 
         self.assertTrue(incluir)
-        self.assertEqual(sugestao, Decimal("14.000"))
+        self.assertEqual(sugestao, Decimal("21.000"))
 
     def test_periodo_padrao_usa_exatamente_quantidade_de_datas_inclusivas(self):
         with patch("estoque.views.timezone.localdate", return_value=date(2026, 9, 28)):
@@ -13572,7 +13574,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         self.assertContains(resposta, 'id="periodo" min="1" step="1" inputmode="numeric" value=""')
         self.assertContains(resposta, 'id="periodoCalculadoResumo">&mdash;')
 
-    def test_view_aplica_minimo_proporcional_do_ciclo_do_fornecedor(self):
+    def test_view_aplica_minimo_integral_do_ciclo_do_fornecedor(self):
         self.ativar_ciclo_fornecedor(intervalo=21)
         produto = self.criar_produto("Micos Laranja 6/2,5L", "3.666", "6.000")
         self.criar_venda(produto, "4.167")
@@ -13591,9 +13593,9 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         linha = self.linha_por_produto(resposta, produto)
         self.assertIsNotNone(linha)
         self.assertEqual(resposta.context["periodo"], "14")
-        self.assertEqual(linha["sugestao"], Decimal("1.334"))
+        self.assertEqual(linha["sugestao"], Decimal("2.334"))
 
-    def test_produto_sem_venda_e_sem_pedido_nao_aparece_mesmo_abaixo_do_minimo(self):
+    def test_produto_novo_sem_venda_recompoe_minimo_integral(self):
         produto = self.criar_produto("Frisco Sem Demanda", "0.000", "4.000")
 
         resposta = self.client.get(
@@ -13602,9 +13604,10 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
             secure=True,
         )
 
-        self.assertNotIn(produto, self.produtos_da_lista_inicial(resposta))
+        self.assertIn(produto, self.produtos_da_lista_inicial(resposta))
         self.assertEqual(resposta.context["total_produtos_vinculados"], 1)
-        self.assertEqual(resposta.context["total_produtos_sugeridos"], 0)
+        self.assertEqual(resposta.context["total_produtos_sugeridos"], 1)
+        self.assertEqual(self.linha_por_produto(resposta, produto)["sugestao"], Decimal("4.000"))
 
     def test_produto_com_pedido_aberto_aparece_e_sugere_pedido_mais_reserva(self):
         produto = self.criar_produto("Amac Downy Pedido", "0.000", "6.000")
@@ -13620,7 +13623,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         self.assertIsNotNone(linha)
         self.assertEqual(linha["sugestao"], Decimal("12.000"))
 
-    def test_produto_com_estoque_maior_que_consumo_com_folga_nao_aparece(self):
+    def test_produto_abaixo_do_minimo_supera_filtro_de_consumo(self):
         produto = self.criar_produto("Achocolatado Pirakids", "15.000", "40.000")
         self.criar_venda(produto, "12.000")
 
@@ -13630,7 +13633,8 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
             secure=True,
         )
 
-        self.assertNotIn(produto, self.produtos_da_lista_inicial(resposta))
+        self.assertIn(produto, self.produtos_da_lista_inicial(resposta))
+        self.assertEqual(self.linha_por_produto(resposta, produto)["sugestao"], Decimal("25.000"))
 
     def test_produto_com_estoque_menor_que_consumo_com_folga_sugere_ate_meta(self):
         produto = self.criar_produto("Oleo Sugestao", "1.650", "3.000")
@@ -13674,7 +13678,7 @@ class ComprasSugestaoFornecedorGeracaoTests(TestCase):
         self.assertEqual(linha["quantidade_vendida"], Decimal("2.167"))
         self.assertNotEqual(linha["quantidade_vendida"], Decimal("6.500"))
 
-    def test_venda_fracionada_preserva_conversao_com_minimo_proporcional(self):
+    def test_venda_fracionada_preserva_conversao_com_minimo_integral(self):
         self.ativar_ciclo_fornecedor(intervalo=21)
         produto = self.criar_produto(
             "Farinha Proporcional 1/30Kg",

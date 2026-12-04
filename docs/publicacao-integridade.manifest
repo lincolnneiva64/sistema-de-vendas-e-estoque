@@ -1,15 +1,13 @@
 {
-  "published_commit": "cd6fa0bc15562bf9df69760c3455a49ba08737c2",
+  "published_commit": "8ed851894e5e4b97f0dae2d97a7fff925151cab3",
   "reviewed_changes": {
-    "estoque/templates/estoque/compras_nova.html": "163716bea07bff672792b08a9ab90173063598e6adb5c28eccb928946bbc298d",
-    "estoque/templates/estoque/compras_sugestao_fornecedor.html": "41396b0a0603e36807b3028a2e8e028777eebeaa742939128bf6ca7eb1188381",
-    "estoque/templates/estoque/home.html": "0b250f0245b84c2f6d13a5a3349ecd411888e44a40460a8c2b834994145321a3",
-    "estoque/templates/estoque/vendas_layout_teste.html": "a6cd005f25272af5ddf289aace386a6e15bd1421a631374964e435c79044e63a",
-    "estoque/templates/estoque/includes/calculadora_compra.html": "ae0ebd312210b9096ee94ec2082f600d8ab0a7b1d6e6b6e1442587a6954e70ba",
-    "estoque/templates/estoque/includes/calculadora.html": "f7abad659f1db1813a01b902bc4a41ccd251d2e3c48564647eac199746b551be",
-    "estoque/templates/estoque/includes/calculadora_atalho.html": "868765baa7c02cbc45e58f98e74b2837f3397d2f5a3c76e5348e404d4a56515e",
-    "estoque/tests_calculadora_compra.py": "c4abd09bd1d667f55d05030d9c83d122e7456d9af4ea71edcb1af4880ed632c8",
-    "estoque/tests_calculadora_compartilhada.py": "c1156a95d3c0a760ec8e683679a1ef1efecd82fca2b3efaf7ea18ada0583c20d",
-    "estoque/tests_copia_vendas_nota.py": "1b011965ada4c1373b2fd4a6abf45cf6d548f710c2eaf757725a516c7c6fdba4"
+    "estoque/views.py": "5f61eb63f676e47e5d68b088b075d2f16e63e0556d387529ce8cc1d598a8f71f",
+    "estoque/templates/estoque/compras_sugestao_fornecedor.html": "0a99a7bcefd2d55b92d993c5aa789218f53a4bc386b4d1e301ab2462c0ae47a4",
+    "estoque/templates/estoque/includes/lista_reposicao_revisar.html": "04b7d0994436a395c1a37009d718235f2cbcce8feef0a898d12468018c5e5a57",
+    "estoque/services/reposicao_fornecedor.py": "c45559032e8eebc62cc88a139c14ae681e2b919383fbf1459e5968a62f0e2c08",
+    "estoque/tests.py": "317924f9efdcedd3327d94c2b4b79bfd2c4a56be0640a175c329d0a41088612d",
+    "estoque/tests_reposicao_fornecedor.py": "3d336f2a9f9b384000c0043db8cef1a89dd6ebf06b4f126ac3517ba332706da1",
+    "docs/reposicao-fornecedor-recencia.md": "197e2e275a0211bc48998b5bae6a75a25228925c3254713ab576f1bc2c08398e",
+    "estoque/tests_compra_mobile_total_browser.py": "02c120e2a0cdf5e2180c781fd0ed1d8f831ca63059c8ef7f0426ffadec59035b"
   }
 }

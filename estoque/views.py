@@ -8474,12 +8474,10 @@ def _redirect_sugestao_fornecedor_com_ciclo(fornecedor_id=None, data_visita_forn
 
 
 
-def _quantidades_vendidas_por_produto_em_unidade_base(produto_ids, data_inicial, data_final):
+def _quantidades_vendidas_por_produto_em_unidade_base(produto_ids, data_inicial, data_final, produtos=None):
     totais = {}
-    produtos = {
-        produto.id: produto
-        for produto in Produto.objects.filter(id__in=produto_ids)
-    }
+    if produtos is None:
+        produtos = {produto.id: produto for produto in Produto.objects.filter(id__in=produto_ids)}
     itens = ItemVenda.objects.filter(
         produto_id__in=produto_ids,
         venda__cancelada=False,
@@ -8520,12 +8518,10 @@ def _quantidades_vendidas_por_produto_em_unidade_base(produto_ids, data_inicial,
     }
 
 
-def _quantidades_pedidos_abertos_por_produto_em_unidade_base(produto_ids, status_pedidos):
+def _quantidades_pedidos_abertos_por_produto_em_unidade_base(produto_ids, status_pedidos, produtos=None):
     totais = {}
-    produtos = {
-        produto.id: produto
-        for produto in Produto.objects.filter(id__in=produto_ids)
-    }
+    if produtos is None:
+        produtos = {produto.id: produto for produto in Produto.objects.filter(id__in=produto_ids)}
     itens = ItemPedido.objects.filter(
         produto_id__in=produto_ids,
         pedido__status__in=status_pedidos,
@@ -8564,9 +8560,6 @@ def _quantidades_pedidos_abertos_por_produto_em_unidade_base(produto_ids, status
     }
 
 
-FATOR_RESERVA_SUGESTAO_COMPRA = Decimal("1.20")
-
-
 def _dias_sugestao_compra(data_inicial, data_final):
     if not data_inicial or not data_final:
         return None
@@ -8598,55 +8591,16 @@ def _ciclo_fornecedor_sugestao_compra(fornecedor):
 
 
 def _estoque_minimo_considerado_sugestao_compra(estoque_minimo, dias_lista=None, ciclo_fornecedor=None):
-    estoque_minimo = Decimal(estoque_minimo or 0)
-    if dias_lista is None or ciclo_fornecedor is None:
-        return estoque_minimo
-
-    try:
-        dias_lista = Decimal(dias_lista)
-        ciclo_fornecedor = Decimal(ciclo_fornecedor)
-    except (TypeError, ValueError, ArithmeticError):
-        return estoque_minimo
-
-    if dias_lista <= 0 or ciclo_fornecedor <= 0:
-        return estoque_minimo
-    return estoque_minimo * dias_lista / ciclo_fornecedor
+    # Compatibilidade para consumidores anteriores: mínimo integral, sem proporcionalização.
+    return Decimal(estoque_minimo or 0)
 
 
-def _sugestao_compra_fornecedor_quantidade(
-    estoque_atual,
-    estoque_minimo,
-    quantidade_vendida,
-    quantidade_pedidos_abertos,
-    dias_lista=None,
-    ciclo_fornecedor=None,
-):
-    estoque_atual = Decimal(estoque_atual or 0)
-    estoque_minimo = Decimal(estoque_minimo or 0)
-    quantidade_vendida = Decimal(quantidade_vendida or 0)
-    quantidade_pedidos_abertos = Decimal(quantidade_pedidos_abertos or 0)
-    consumo_reserva = quantidade_vendida * FATOR_RESERVA_SUGESTAO_COMPRA
-    estoque_minimo_considerado = _estoque_minimo_considerado_sugestao_compra(
-        estoque_minimo,
-        dias_lista=dias_lista,
-        ciclo_fornecedor=ciclo_fornecedor,
-    )
-
-    if quantidade_pedidos_abertos <= Decimal("0.000"):
-        if quantidade_vendida <= Decimal("0.000"):
-            return False, Decimal("0.000")
-        if estoque_atual > consumo_reserva:
-            return False, Decimal("0.000")
-
-    necessidade_pedidos = max(Decimal("0.000"), quantidade_pedidos_abertos - estoque_atual)
-    estoque_apos_pedidos = max(Decimal("0.000"), estoque_atual - quantidade_pedidos_abertos)
-    reserva_desejada = max(estoque_minimo_considerado, consumo_reserva)
-    sugestao = (
-        necessidade_pedidos
-        + max(Decimal("0.000"), reserva_desejada - estoque_apos_pedidos)
-    ).quantize(Decimal("0.001"))
-
-    return True, sugestao
+from .services.reposicao_fornecedor import (
+    DIAS_AUTOMATICOS, DIAS_REVISAO,
+    quantidade_reposicao as _sugestao_compra_fornecedor_quantidade,
+    atividades_comerciais as _atividades_reposicao,
+    classificar_reposicao as _classificar_reposicao,
+)
 
 
 def sugestao_compra_fornecedor(request):
@@ -8709,6 +8663,7 @@ def sugestao_compra_fornecedor(request):
     total_produtos_vinculados = 0
     quantidade_vendida_calculada = False
     produtos_manual_payload = []
+    historico_produtos_manuais = {}
     status_pedidos_abertos = []
 
     if fornecedor:
@@ -8746,16 +8701,20 @@ def sugestao_compra_fornecedor(request):
         produtos_manual = list(produtos_manual_qs) if periodo_valido_para_calculo else []
         produto_ids_consulta = [produto.id for produto in produtos_manual]
         produtos_vinculados_ids = set(produto_ids)
+        produtos_por_id = {produto.id: produto for produto in produtos_manual}
+        atividades = _atividades_reposicao(produtos_por_id)
         if periodo_valido_para_calculo:
             vendidos_por_produto = _quantidades_vendidas_por_produto_em_unidade_base(
                 produto_ids_consulta,
                 data_inicial,
                 data_final,
+                produtos=produtos_por_id,
             )
             pedidos_abertos_por_produto = (
                 _quantidades_pedidos_abertos_por_produto_em_unidade_base(
                     produto_ids_consulta,
                     status_pedidos_abertos,
+                    produtos=produtos_por_id,
                 )
             )
             quantidade_vendida_calculada = True
@@ -8777,7 +8736,8 @@ def sugestao_compra_fornecedor(request):
                 dias_lista=dias_lista,
                 ciclo_fornecedor=ciclo_fornecedor,
             )
-            if not incluir_produto:
+            classificacao = _classificar_reposicao(produto, atividades.get(produto.id, {}), quantidade_pedidos_abertos)
+            if not incluir_produto or classificacao["faixa_reposicao"] != "automatica":
                 continue
             if sugestao <= Decimal("0.000"):
                 continue
@@ -8846,6 +8806,11 @@ def sugestao_compra_fornecedor(request):
                 }
             )
 
+        for payload in produtos_manual_payload:
+            payload.update(_classificar_reposicao(
+                produtos_por_id[payload['id']], atividades.get(payload['id'], {}),
+                payload['quantidade_pedidos_abertos']))
+
         produtos_manual_payload.sort(key=lambda item: (not item["vinculado"], item["nome"].casefold(), item["id"]))
 
         historico_produtos_manuais = _ultimas_compras_produtos_para_lista_fornecedor(
@@ -8862,9 +8827,8 @@ def sugestao_compra_fornecedor(request):
         return JsonResponse({"produtos": produtos_manual_payload,
                              "periodo_valido": bool(data_inicial and data_final)})
 
-    historico_compras_produtos = _ultimas_compras_produtos_para_lista_fornecedor(
-        [linha["produto_id"] for linha in linhas]
-    )
+    # O catálogo manual já carregou o mesmo histórico de todos os produtos ativos.
+    historico_compras_produtos = historico_produtos_manuais
     for linha in linhas:
         linha["historico_ultimas_compras"] = historico_compras_produtos.get(linha["produto_id"], [])
 
@@ -8889,6 +8853,8 @@ def sugestao_compra_fornecedor(request):
             "quantidade_vendida_calculada": quantidade_vendida_calculada,
             "status_pedidos_abertos": status_pedidos_abertos if fornecedor else [],
             "produtos_manual_payload": produtos_manual_payload,
+            "reposicao_inicio_revisao": DIAS_AUTOMATICOS + 1,
+            "reposicao_fim_revisao": DIAS_REVISAO,
         },
     )
 
@@ -11326,12 +11292,15 @@ def compras_lista_fornecedor_editar(request, pk):
     produtos_queryset = Produto.objects.filter(excluido=False, ativo=True).order_by("nome", "id")
     produtos_queryset_list = list(produtos_queryset)
     produto_ids_edicao = [produto.id for produto in produtos_queryset_list]
+    produtos_por_id = {produto.id: produto for produto in produtos_queryset_list}
+    atividades = _atividades_reposicao(produtos_por_id)
     produtos_vinculados_ids = set()
     if fornecedor_id:
         produtos_vinculados_ids = set(
             ProdutoFornecedor.objects.filter(
                 fornecedor_id=fornecedor_id,
                 ativo=True,
+                fornecedor__ativo=True,
             ).values_list("produto_id", flat=True)
         )
 
@@ -11339,6 +11308,7 @@ def compras_lista_fornecedor_editar(request, pk):
         produto_ids_edicao,
         lista.data_inicio_periodo,
         lista.data_fim_periodo,
+        produtos=produtos_por_id,
     )
 
     status_pedidos_abertos = [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL]
@@ -11346,6 +11316,7 @@ def compras_lista_fornecedor_editar(request, pk):
         _quantidades_pedidos_abertos_por_produto_em_unidade_base(
             produto_ids_edicao,
             status_pedidos_abertos,
+            produtos=produtos_por_id,
         )
     )
 
@@ -11446,6 +11417,8 @@ def compras_lista_fornecedor_editar(request, pk):
         payload_produto["total_sugerido"] = _lista_fornecedor_fmt_moeda(
             (sugestao * preco_compra).quantize(Decimal("0.01"))
         )
+        payload_produto.update(_classificar_reposicao(
+            produto, atividades.get(produto.id, {}), quantidade_pedidos_abertos))
         produtos_manual.append(payload_produto)
 
     produtos_manual_payload = produtos_sugestao + produtos_manual
@@ -11463,6 +11436,8 @@ def compras_lista_fornecedor_editar(request, pk):
     periodo_edicao = int(dias_lista_edicao or 1)
 
     context = {
+        "reposicao_inicio_revisao": DIAS_AUTOMATICOS + 1,
+        "reposicao_fim_revisao": DIAS_REVISAO,
         "coleta_mobile_contexto": dict(legada=lista.coleta_mobile is None, estado=lista.coleta_mobile or {},
             atualizada=lista.atualizado_em.isoformat()),
         "modo_edicao_lista": True,

@@ -336,13 +336,15 @@
 
   .sugestao-table tbody tr.selecionado,
   .sugestao-table tbody tr.selecionado:hover {
-    background: #ffe1e7;
+    background: #f7bfd0;
   }
 
   .sugestao-table tbody tr.selecionado td {
-    background: #ffe1e7;
-    border-bottom-color: #f3a6b4;
+    background: #f7bfd0;
+    border-bottom-color: #b8546e;
   }
+
+  .sugestao-table tbody tr.selecionado td:first-child { box-shadow:inset 4px 0 #8f1d2c; }
 
   .sugestao-table tbody tr.selecionado .sugestao-input {
     border-color: #e8798f;
@@ -371,7 +373,7 @@
 
   .sugestao-table tbody tr.selecionado .sugestao-col-produto,
   .sugestao-table tbody tr.selecionado:hover .sugestao-col-produto {
-    background: #ffe1e7;
+    background: #f7bfd0;
   }
 
   .sugestao-col-numero,
@@ -889,10 +891,11 @@
     margin-top: 12px;
   }
 
-  .sugestao-mobile-card.selecionado {
-    border-color: #e8798f;
-    background: #ffe1e7;
-    box-shadow: 0 14px 26px rgba(159, 18, 57, .16);
+  .sugestao-mobile-card.selecionado,
+  .sugestao-item-lista-mobile.selecionado {
+    border-color: #8f1d2c;
+    background: #f7bfd0;
+    box-shadow: inset 4px 0 #8f1d2c, 0 14px 26px rgba(159, 18, 57, .16);
   }
 
   .sugestao-mobile-top {
@@ -2616,6 +2619,8 @@
   })();
   </script>
 
+  {% include "estoque/includes/lista_reposicao_revisar.html" %}
+
   <section class="sugestao-resumo-final" aria-label="Resumo final da lista por fornecedor">
     <div class="sugestao-contador-itens-mobile" id="contadorItensListaMobile" data-itens-lista-mobile-contador data-count="0">
       <span>Produtos vinculados ao fornecedor: {{ total_produtos_vinculados }}</span>
@@ -3326,6 +3331,7 @@
     filtrosCarregados = null;
     limparLinhaManual(false);
     produtos.splice(0); produtosPorId.clear(); fecharSugestoes(false);
+    renderizarRevisaoReposicao();
     busca.removeAttribute('aria-busy');
     avisoCatalogo = !params.get('fornecedor') ? 'Selecione o fornecedor e o período para pesquisar produtos.' :
       !(Number(params.get('periodo')) > 0 || (params.get('data_inicio') && params.get('data_fim'))) ?
@@ -3351,6 +3357,7 @@
         throw new Error('Resposta de produtos inválida.');
       produtos.push(...resultado.produtos);
       produtos.forEach(p => produtosPorId.set(String(p.id), p));
+      renderizarRevisaoReposicao();
       filtrosCarregados = filtros;
       busca.removeAttribute('aria-busy');
       avisoCatalogo = !resultado.periodo_valido ? 'Informe o período para consultar as vendas e os produtos.' :
@@ -4001,11 +4008,61 @@
     window.prepararProdutoListaFornecedor?.(cardManual);
 
     atualizarResumoDepoisDeAdicionar();
+    renderizarRevisaoReposicao();
     continuarDepoisProdutoId = String(produto.id);
     limparLinhaManual();
     window.recolherAreaProdutoManual?.();
     window.focarBotaoAdicionarProdutoManual?.();
   }
+
+  // Reuses the loaded manual catalog and its normal add flow; no HTTP calls.
+  function renderizarRevisaoReposicao() {
+    const secao = document.getElementById('reposicaoRevisar');
+    const area = document.getElementById('reposicaoRevisarProdutos');
+    if (!secao || !area) return;
+    const candidatos = produtos.filter(p => p.vinculado && p.faixa_reposicao === 'revisar' &&
+      numero(p.sugestao) > 0 && !existeNaLista(p.id));
+    secao.hidden = candidatos.length === 0;
+    document.getElementById('reposicaoRevisarContagem').textContent = '(' + candidatos.length + ')';
+    const ids = new Set(candidatos.map(p => String(p.id)));
+    const existentes = new Map([...area.children].map(el => [el.dataset.reposicaoId, el]));
+    existentes.forEach((el, id) => { if (!ids.has(id)) el.remove(); });
+    candidatos.forEach(p => {
+      if (existentes.has(String(p.id))) return;
+      const item = document.createElement('div');
+      item.className = 'reposicao-revisar-item'; item.dataset.reposicaoId = String(p.id);
+      function campo(rotulo, valor, classe) {
+        const el = document.createElement('div'); if (classe) el.className = classe;
+        const label = document.createElement('small'); label.textContent = rotulo;
+        const texto = document.createElement('span'); texto.textContent = valor;
+        el.append(label, texto); item.append(el);
+      }
+      campo('Produto', p.nome, 'reposicao-revisar-nome');
+      campo('Estoque atual', p.estoque_atual + ' ' + p.unidade);
+      campo('Estoque mínimo', p.estoque_minimo + ' ' + p.unidade);
+      campo('Última compra', p.ultima_compra);
+      campo('Última venda', p.ultima_venda);
+      campo('Dias sem movimentação', String(p.dias_sem_movimentacao));
+      campo('Quantidade sugerida', p.sugestao + ' ' + p.unidade);
+      const incluir = document.createElement('button'); incluir.type = 'button';
+      incluir.textContent = 'Incluir na lista'; incluir.dataset.incluirReposicao = String(p.id);
+      incluir.addEventListener('click', () => {
+        if (existeNaLista(p.id)) { renderizarRevisaoReposicao(); return; }
+        const proximo = item.nextElementSibling || item.previousElementSibling;
+        preencherLinhaManual(p); botao.click();
+        if (existeNaLista(p.id) && proximo?.isConnected)
+          proximo.querySelector('[data-incluir-reposicao]')?.focus({preventScroll:true});
+      });
+      item.append(incluir); area.append(item);
+    });
+  }
+  renderizarRevisaoReposicao();
+  let revisaoAgendada = false;
+  new MutationObserver(() => {
+    if (revisaoAgendada) return;
+    revisaoAgendada = true;
+    queueMicrotask(() => { revisaoAgendada = false; renderizarRevisaoReposicao(); });
+  }).observe(mobile, {childList:true, subtree:true, attributes:true, attributeFilter:['data-na-lista', 'class']});
 
   function selecionarTextoBusca() {
     if (!busca.value) return;
@@ -5026,7 +5083,7 @@
 <script>
 (function () {
   function itensSelecionaveis() {
-    return Array.from(document.querySelectorAll("tr[data-produto-id], .sugestao-mobile-card[data-produto-id]"));
+    return Array.from(document.querySelectorAll("tr[data-produto-id], .sugestao-mobile-card[data-produto-id], .sugestao-item-lista-mobile[data-produto-id]"));
   }
 
   function linhasDesktop() {
@@ -5129,6 +5186,8 @@
 
   let linhaProdutoComFoco = null;
   document.addEventListener("focusin", function(event) {
+    const item = event.target.closest?.("#tbodySugestaoProdutos tr[data-produto-id], .sugestao-mobile-card[data-produto-id], .sugestao-item-lista-mobile[data-produto-id]");
+    if (item) selecionarProduto(item.dataset.produtoId, { rolar: false });
     const linhaProduto = event.target.closest?.("#tbodySugestaoProdutos tr[data-produto-id]");
     if (!linhaProduto || linhaProduto === linhaProdutoComFoco) return;
 
@@ -5167,7 +5226,7 @@
       }
     }
 
-    const item = event.target.closest("tr[data-produto-id], .sugestao-mobile-card[data-produto-id]");
+    const item = event.target.closest("tr[data-produto-id], .sugestao-mobile-card[data-produto-id], .sugestao-item-lista-mobile[data-produto-id]");
     if (!item) return;
 
     selecionarProduto(item.dataset.produtoId, { rolar: false });

@@ -152,7 +152,11 @@ class CompraMobileTotalBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(self.total(tab),'R$ 0,00')
                 tab.evaluate('document.querySelector("#mobileSugestaoProdutos .sugestao-qtd-input").value="5";document.querySelector("#mobileSugestaoProdutos .sugestao-qtd-input").dispatchEvent(new Event("input",{bubbles:true}));true')
                 self.assertEqual(total_selecionado(tab),'R$ 378,60')
-                tab.call('Page.reload');tab.wait('typeof atualizarTotalListaPedidoMobile==="function"')
+                origem_anterior = tab.evaluate('performance.timeOrigin')
+                tab.call('Page.reload')
+                # A função pode continuar acessível no documento anterior à recarga.
+                tab.wait('performance.timeOrigin!==' + json.dumps(origem_anterior) +
+                         ' && document.readyState==="complete" && typeof atualizarTotalListaPedidoMobile==="function"')
                 self.assertEqual(total_selecionado(tab),'R$ 331,20')
                 saved.refresh_from_db();self.assertEqual(saved.total_lista,Decimal('331.20'))
             finally:chrome.stop()
