@@ -1,9 +1,12 @@
+import json
+import re
+import logging
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Case, When, Value, CharField, Q
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 from urllib.parse import urlencode
@@ -16,6 +19,7 @@ from .services import familias_comerciais as familias
 @login_required(login_url='sistema_login')
 @require_http_methods(['GET','POST'])
 def administrar(request):
+    resposta_json=request.headers.get('X-Associacoes-Vinculos')=='1' and request.POST.get('operacao')=='vinculos'
     if not request.user.has_perm(servico.VER):
         raise PermissionDenied
     pode_configurar = request.user.has_perm(servico.EDITAR)
@@ -38,6 +42,14 @@ def administrar(request):
                 if any(a not in dict(servico.AFINIDADES_INTERFACE) for a in afinidades.values()):
                     raise ValidationError('Escolha Principal, Complementar ou Sem definição.')
                 salvo = servico.salvar(segmento.pk,usuario=request.user,token=request.POST.get('versao',''),afinidades=afinidades,_tres_afinidades=True)
+            elif request.POST.get('operacao') == 'vinculos':
+                escolhas=json.loads(request.POST.get('vinculos','{}'))
+                if not isinstance(escolhas,dict) or any(not k.isdigit() or len(k)>18 for k in escolhas):
+                    raise ValidationError('Alterações de vínculo inválidas.')
+                if len({int(k) for k in escolhas})!=len(escolhas):
+                    raise ValidationError('Há identificadores duplicados nas alterações.')
+                salvo=servico.salvar_vinculos(segmento.pk,usuario=request.user,
+                    token=request.POST.get('versao',''),escolhas={int(k):v for k,v in escolhas.items()})
             elif request.POST.get('operacao') in ('produtos','produtos_especificos'):
                 acao = request.POST.get('acao')
                 ids = [int(v) for v in request.POST.getlist('produto_ids')]
@@ -51,6 +63,16 @@ def administrar(request):
                 raise ValidationError('Operação inválida.')
         except (ValidationError,ValueError) as exc:
             erro = ' '.join(exc.messages) if isinstance(exc,ValidationError) else 'Seleção inválida. Nenhuma alteração foi salva.'
+            if resposta_json:
+                conflito=getattr(exc,'code',None)=='conflito'
+                return JsonResponse({'ok':False,'erro':erro,'recarregar':conflito},status=409 if conflito else 400)
+        except PermissionDenied:
+            raise
+        except Exception:
+            if not resposta_json:
+                raise
+            logging.getLogger(__name__).exception('Falha ao salvar vinculos do segmento %s',segmento.pk)
+            return JsonResponse({'ok':False,'erro':'Não foi possível salvar. As marcações foram preservadas; tente novamente.'},status=500)
         else:
             alterou = servico.versao(salvo) != request.POST.get('versao','')
             texto = ('Associações de %s salvas. Lista e contagens atualizadas.' if alterou else
@@ -67,7 +89,15 @@ def administrar(request):
                 params['salvo']='1'
             else:
                 params['retorno']='produtos'
-            return redirect(request.path+'?'+urlencode(params)+('#confirmacaoAssociacoes' if params.get('salvo') else ''))
+                recibo=request.POST.get('recibo_vinculos','')
+                if request.POST.get('operacao')=='vinculos' and re.fullmatch(r'[a-f0-9]{32}',recibo):
+                    params['vinculos_salvos']=recibo
+                    params['versao_vinculos']=servico.versao(salvo)
+            destino=request.path+'?'+urlencode(params)+('#confirmacaoAssociacoes' if params.get('salvo') else '')
+            if resposta_json:
+                return JsonResponse({'ok':True,'mensagem':texto,'redirect':destino,
+                                     'versao':servico.versao(salvo),'salvos':[int(pk) for pk in escolhas]})
+            return redirect(destino)
     categorias = list(Categoria.objects.order_by('nome','pk'))
     cfg = servico.estado(segmento.pk)
     afinidades = {cid:servico.afinidade_interface(a) for cid,a in cfg['categorias']}
@@ -150,7 +180,9 @@ def administrar(request):
             situacao['pode_vincular'] = situacao['pode_vincular_especifico']
         linhas.append({'produto':p,'motivo':motivo,'afinidade':afinidade,'rotulo_afinidade':rotulos[afinidade],
             'excecao':excecao[0] if excecao else '', 'justificativa':excecao[1] if excecao else '',
-            **situacao,
+            **situacao,'disponivel':p.ativo and not p.excluido and segmento.ativo,
+            'categoria_id':por_nome[p.categoria].pk if p.categoria in por_nome else '',
+            'familia_chave':next((ch for ch,(_,ids) in familias.FAMILIAS.items() if p.pk in ids),'revisar') if p.categoria==familias.CATEGORIA else '',
             'marcado':str(p.pk) in request.POST.getlist('produto_ids')})
     params = {'segmento':segmento.pk,'mostrar':modo,'q':busca,'categoria':categoria_filtro,'afinidade':afinidade_filtro,
               'familia':familia_filtro,'navegacao':request.GET.get('navegacao','')}
@@ -168,6 +200,10 @@ def administrar(request):
         'url_desvinculados':'?'+urlencode({**params,'mostrar':'desvinculados'})+'#produtosSegmento',
         'total_especificos':len(incluidos),'especificos_ativos':sum(g['total'] for g in grupos if g['origem_associacao']=='especifico'),
         'modo_especificos':modo in ('especificos','buscar_especificos'),
+        'vinculos_salvos':request.GET.get('vinculos_salvos','') if not erro else '',
+        'versao_vinculos':request.GET.get('versao_vinculos','') if not erro else '',
+        'vinculos_confirmados':bool(not erro and re.fullmatch(r'[a-f0-9]{32}',request.GET.get('vinculos_salvos',''))
+                                   and request.GET.get('versao_vinculos')==servico.versao(cfg)),
         'url_especificos':'?'+urlencode({'segmento':segmento.pk,'mostrar':'especificos'})+'#produtosSegmento',
     }
     if request.method=='GET' and request.GET.get('fragmento')=='1':
@@ -198,7 +234,7 @@ def administrar(request):
             'total':sum(g['total'] for g in totais),'vinculados':sum(g['total'] for g in grupos_cat),
             'familias':familias_cat,'url':url_grupo(categoria=c.pk)})
     contexto.update(grupos_categorias=agrupadas,
-        usar_grupos=request.GET.get('navegacao')=='grupos' or not any(request.GET.get(k) for k in ('mostrar','q','categoria','afinidade','familia')),
+        usar_grupos=True,
         url_grupo_especificos=url_grupo(mostrar='especificos'),url_grupo_busca=url_grupo(mostrar='buscar_especificos'),
         url_grupo_desvinculados=url_grupo(mostrar='desvinculados'))
     ordem={g['categoria'].pk:i for i,g in enumerate(agrupadas)}

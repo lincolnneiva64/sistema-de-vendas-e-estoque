@@ -81,10 +81,11 @@ class AcoesProdutosTests(Base,TestCase):
 
     def test_botoes_textos_aplicabilidade_e_get_sem_alteracoes(self):
         antes=(list(A.objects.order_by('pk').values()),list(E.objects.order_by('pk').values()))
-        r=self.client.get(self.url,{'segmento':self.bar.pk,'mostrar':'catalogo'})
-        for texto in ('Vincular produtos','Desvincular produtos','Remover exceção individual','Principal/Complementar','Sem definição'):
+        r=self.client.get(self.url,{'segmento':self.bar.pk,'mostrar':'catalogo','fragmento':1})
+        for texto in ('Marcar todos','Desmarcar todos','Salvar alterações','Cancelar alterações','Sem definição'):
             self.assertContains(r,texto)
-        self.assertContains(r,'data-coletiva disabled',count=3)
+        self.assertContains(r,'data-salvar-vinculos disabled',count=1)
+        self.assertNotContains(r,'name="acao_linha"')
         flags={l['produto'].pk:l for l in r.context['linhas']}
         self.assertFalse(flags[self.p1.pk]['pode_vincular']);self.assertTrue(flags[self.p1.pk]['pode_desvincular'])
         self.assertTrue(flags[self.p2.pk]['pode_vincular']);self.assertFalse(flags[self.p2.pk]['pode_restaurar'])

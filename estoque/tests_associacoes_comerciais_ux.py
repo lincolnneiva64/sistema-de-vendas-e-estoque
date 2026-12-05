@@ -127,9 +127,10 @@ class AssociacoesUXBrowserTests(Base,StaticLiveServerTestCase):
                         self.assertFalse(tab.evaluate('document.documentElement.scrollWidth>innerWidth'))
                         self.assertEqual(A.objects.get(segmento=self.bar,categoria=self.beb).afinidade,'principal')
                         (pasta/('salvamento-'+str(largura)+'.png')).write_bytes(base64.b64decode(tab.call('Page.captureScreenshot',{'format':'png'})['data']))
-                        tab.call('Page.navigate',{'url':self.live_server_url+self.url+'?segmento='+str(self.sorv.pk)+'&afinidade=principal'})
-                        tab.wait("document.readyState==='complete'&&new URLSearchParams(location.search).get('afinidade')==='principal'")
-                        self.assertEqual(tab.evaluate('document.querySelectorAll("[name=produto_ids]").length'),1)
+                        grupo="document.querySelector('[data-chave=\"cat-"+str(self.beb.pk)+"\"]')"
+                        tab.evaluate(grupo+'.open=true')
+                        tab.wait(grupo+".querySelectorAll('.vinculo-produto').length===1")
+                        self.assertEqual(tab.evaluate(grupo+".querySelectorAll('.vinculo-produto:checked').length"),1)
                         self.assertIn('Bebidas',tab.evaluate('resumoSalvo.textContent'))
                         self.assertFalse(tab.evaluate('document.documentElement.scrollWidth>innerWidth'))
             finally:chrome.stop()

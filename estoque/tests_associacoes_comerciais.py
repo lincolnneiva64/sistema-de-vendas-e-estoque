@@ -291,9 +291,9 @@ class MigrationAssociacoesTests(TransactionTestCase):
 
 
 class AssociacoesBrowserTests(Base,StaticLiveServerTestCase):
-    def test_desktop_celular_inclusao_exclusao_restauracao_e_categorias(self):
-        output=Path('artifacts/associacoes-comerciais-20261205');output.mkdir(parents=True,exist_ok=True)
-        with TemporaryDirectory(prefix='associacoes-browser-',ignore_cleanup_errors=True) as perfil:
+    def test_checkbox_efetivo_salvar_cancelar_e_restaurar_heranca(self):
+        output=Path('artifacts/associacoes-checkbox-browser');output.mkdir(parents=True,exist_ok=True)
+        with TemporaryDirectory(prefix='associacoes-checkbox-',ignore_cleanup_errors=True) as perfil:
             chrome=Chrome('C:/Program Files/Google/Chrome/Application/chrome.exe',perfil).start()
             try:
                 tab=chrome.tab()
@@ -302,29 +302,31 @@ class AssociacoesBrowserTests(Base,StaticLiveServerTestCase):
                     with self.subTest(width=width):
                         A.objects.all().delete();E.objects.all().delete()
                         self.salvar(afinidades={self.beb.pk:'principal',self.desc.pk:'individual'})
-                        tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=844,deviceScaleFactor=1,mobile=width<700))
-                        url=self.live_server_url+self.url+'?segmento='+str(self.bar.pk)+'&mostrar=catalogo'
-                        tab.call('Page.navigate',{'url':url})
-                        tab.wait("document.readyState==='complete'&&!!document.getElementById('produtosForm')")
+                        cadastros=list(Produto.objects.order_by('pk').values())
+                        tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=900,deviceScaleFactor=1,mobile=width<700))
+                        tab.call('Page.navigate',{'url':self.live_server_url+self.url+'?segmento='+str(self.bar.pk)})
+                        tab.wait("document.readyState==='complete'&&!!document.getElementById('gruposComerciais')")
+                        select="document.querySelector('[data-chave=\"familia-"+str(self.desc.pk)+"-revisar\"]')"
+                        tab.evaluate("(()=>{let d="+select+";while(d){if(d.tagName==='DETAILS')d.open=true;d=d.parentElement;}})()")
+                        tab.wait(select+".querySelectorAll('.vinculo-produto').length===2")
+                        self.assertEqual(tab.evaluate(select+".querySelectorAll('.vinculo-produto:checked').length"),0)
+                        tab.evaluate(select+".querySelector('[data-marcar=\"1\"]').click()")
+                        self.assertEqual(tab.evaluate(select+".querySelectorAll('.vinculo-produto:checked').length"),2)
+                        self.assertEqual(E.objects.count(),0)
+                        tab.evaluate(select+".querySelector('.grupo-produtos-form').requestSubmit()")
+                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('3 efetivamente')&&"+select+"?.querySelectorAll('.vinculo-produto:checked').length===2")
+                        self.assertEqual(E.objects.filter(acao='incluir').count(),2)
+                        tab.evaluate(select+".querySelector('[data-marcar=\"0\"]').click()")
+                        tab.evaluate(select+".querySelector('[data-cancelar-vinculos]').click()")
+                        self.assertEqual(tab.evaluate(select+".querySelectorAll('.vinculo-produto:checked').length"),2)
+                        tab.evaluate(select+".querySelector('[data-marcar=\"0\"]').click()")
+                        tab.evaluate(select+".querySelector('.grupo-produtos-form').requestSubmit()")
+                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('1 efetivamente')&&"+select+"?.querySelectorAll('.vinculo-produto').length===2")
+                        self.assertEqual(E.objects.count(),0)
+                        tab.evaluate("editarCategorias.click();const campo=document.querySelector('[name=cat_"+str(self.desc.pk)+"]');campo.value='complementar';campo.dispatchEvent(new Event('change',{bubbles:true}));categoriasForm.requestSubmit()")
+                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('3 efetivamente')&&"+select+"?.querySelectorAll('.vinculo-produto:checked').length===2")
+                        self.assertEqual(E.objects.count(),0)
+                        self.assertEqual(list(Produto.objects.order_by('pk').values()),cadastros)
                         self.assertFalse(tab.evaluate('document.documentElement.scrollWidth>innerWidth'))
-                        for p in (self.p2,self.p3):tab.evaluate('document.querySelector(\'[name=produto_ids][value="'+str(p.pk)+'"]\').click()')
-                        self.assertIn('2 selecionados',tab.evaluate('quantidadeSelecionada.textContent'))
-                        tab.evaluate("produtosForm.requestSubmit(produtosForm.querySelector('[value=incluir]'))")
-                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('3 efetivamente')")
-                        for p in (self.p2,self.p3):tab.evaluate('document.querySelector(\'[name=produto_ids][value="'+str(p.pk)+'"]\').click()')
-                        tab.evaluate("produtosForm.requestSubmit(produtosForm.querySelector('[value=excluir]'))")
-                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('1 efetivamente')")
-                        tab.call('Page.navigate',{'url':self.live_server_url+self.url+'?segmento='+str(self.bar.pk)+'&mostrar=excecoes'})
-                        tab.wait("document.readyState==='complete'&&document.querySelectorAll('[name=produto_ids]').length===2")
-                        tab.evaluate("selecionarPagina.click();produtosForm.requestSubmit(produtosForm.querySelector('[value=restaurar]'))")
-                        # A nova interface preserva o filtro Exceções após salvar:
-                        # restaurar as duas regras esvazia esse filtro, sem perder
-                        # o produto associado pela categoria.
-                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('1 efetivamente')&&document.querySelectorAll('[name=produto_ids]').length===0&&new URLSearchParams(location.search).get('mostrar')==='excecoes'")
-                        self.assertFalse(E.objects.exists())
-                        tab.evaluate("editarCategorias.click();document.querySelector('[name=cat_"+str(self.desc.pk)+"]').value='complementar'")
-                        tab.evaluate("document.querySelector('#categorias form').requestSubmit()")
-                        tab.wait("document.readyState==='complete'&&document.getElementById('totalEfetivo')?.textContent.includes('3 efetivamente')")
-                        self.assertFalse(tab.evaluate('document.documentElement.scrollWidth>innerWidth'))
-                        (output/('administracao-'+str(width)+'.png')).write_bytes(base64.b64decode(tab.call('Page.captureScreenshot',{'format':'png'})['data']))
+                        (output/('vinculos-'+str(width)+'.png')).write_bytes(base64.b64decode(tab.call('Page.captureScreenshot',{'format':'png'})['data']))
             finally:chrome.stop()

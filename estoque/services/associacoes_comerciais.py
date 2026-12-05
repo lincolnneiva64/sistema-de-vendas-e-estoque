@@ -79,14 +79,16 @@ def produtos_efetivos(segmento_ids, *, configuracoes=None, categorias=None):
 
 @transaction.atomic
 def salvar(segmento_id, *, usuario, token, afinidades=None, produto_ids=(), acao=None,
-           justificativa='', origem='interface', _aplicabilidade=None, _tres_afinidades=False):
+           justificativa='', origem='interface', _aplicabilidade=None, _tres_afinidades=False, _vinculos=None):
     if not usuario.is_active or not usuario.has_perm(EDITAR):
         raise PermissionDenied('Sem permissão para configurar associações comerciais.')
     segmento = SegmentoComercial.objects.select_for_update().get(pk=segmento_id)
     antes = estado(segmento.pk)
     if token != versao(antes):
-        raise ValidationError('A configuração foi alterada por outro operador. Recarregue antes de salvar.')
-    if afinidades is not None:
+        raise ValidationError('A configuração foi alterada por outro operador. Recarregue antes de salvar.',code='conflito')
+    if _vinculos is not None:
+        _aplicar_vinculos(segmento,antes,_vinculos)
+    elif afinidades is not None:
         if produto_ids or acao:
             raise ValidationError('Salve categorias e exceções em operações separadas.')
         validas = set(Associacao.Afinidade.values)
@@ -148,6 +150,46 @@ def salvar(segmento_id, *, usuario, token, afinidades=None, produto_ids=(), acao
             change_message=json.dumps({'tipo':'associacoes_comerciais','origem':origem,
                 'antes':antes,'depois':depois}, ensure_ascii=False))
     return depois
+
+
+def _aplicar_vinculos(segmento, antes, escolhas):
+    """Recebe somente IDs explicitamente alterados, nunca uma seleção completa."""
+    if (not isinstance(escolhas,dict) or not 1 <= len(escolhas) <= 200
+        or any(type(pk) is not int or pk<=0 for pk in escolhas)
+        or any(type(v) is not bool and v!='categoria' for v in escolhas.values())):
+        raise ValidationError('Envie de 1 a 200 alterações de vínculo válidas.')
+    produtos=list(Produto.objects.select_for_update().filter(pk__in=escolhas)
+                  .only('id','categoria','ativo','excluido').order_by('pk'))
+    if {p.pk for p in produtos}!=set(escolhas):
+        raise ValidationError('Há produto não localizado. Nenhuma alteração foi salva.')
+    afinidades=dict(antes['categorias'])
+    categorias={c.nome:afinidades.get(c.pk,'sem') for c in Categoria.objects.filter(ativa=True)}
+    excecoes={pk:(acao,motivo) for pk,acao,motivo in antes['produtos']}
+    remover=[];inserir=[]
+    for p in produtos:
+        escolha=escolhas[p.pk]
+        atual=excecoes.get(p.pk,('', ''))[0]
+        situacao=situacao_produto(p,categorias.get(p.categoria,'sem'),atual,segmento_ativo=segmento.ativo)
+        if escolha=='categoria':
+            if atual:remover.append(p.pk)
+            continue
+        if not segmento.ativo or not p.ativo or p.excluido:
+            raise ValidationError('Há produto ou segmento inativo/indisponível. Nenhuma alteração foi salva.')
+        if escolha==situacao['vinculado']:
+            continue  # Preserva inclusive vínculos específicos anteriormente cadastrados.
+        if escolha==situacao['restauracao_vincula']:
+            if atual:remover.append(p.pk)
+        else:
+            inserir.append(Excecao(segmento=segmento,produto_id=p.pk,
+                acao='incluir' if escolha else 'excluir',justificativa=''))
+    if remover:Excecao.objects.filter(segmento=segmento,produto_id__in=remover).delete()
+    if inserir:
+        Excecao.objects.bulk_create(inserir,update_conflicts=True,
+            unique_fields=['segmento','produto'],update_fields=['acao','justificativa'])
+
+
+def salvar_vinculos(segmento_id, *, escolhas, usuario, token):
+    return salvar(segmento_id,usuario=usuario,token=token,_vinculos=escolhas,origem='checkboxes')
 
 
 def salvar_produtos_aplicaveis(segmento_id, *, especifico=False, **kwargs):
