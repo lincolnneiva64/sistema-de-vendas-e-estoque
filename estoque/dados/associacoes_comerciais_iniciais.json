@@ -1,0 +1,724 @@
+{
+  "versao": 1,
+  "origem": "Auditoria de 04/12/2026 e decisões de 05/12/2026; carga para conferência, sem aplicação automática.",
+  "segmentos": [
+    {
+      "nome": "Ambulante",
+      "categorias": {
+        "Bebidas": "individual",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "individual",
+        "Bombons, Balas e Caramelos": "individual",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "individual",
+        "Higiene Pessoal": "sem",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "individual",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "individual",
+        "Tempero e condimentos": "sem",
+        "Variedades": "sem"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Açougue",
+      "categorias": {
+        "Bebidas": "sem",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "principal",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "sem",
+        "Tempero e condimentos": "principal",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 108,
+          "nome_esperado": "Picole Amendoim",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 141,
+          "nome_esperado": "Picole Açai",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 111,
+          "nome_esperado": "Picole Bacuri",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 109,
+          "nome_esperado": "Picole Brigadeiro",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 110,
+          "nome_esperado": "Picole Canjiquinha",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 115,
+          "nome_esperado": "Picole Chiclete",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 112,
+          "nome_esperado": "Picole Cupuaçu",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 116,
+          "nome_esperado": "Picole Morango",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 113,
+          "nome_esperado": "Picole Tapioca",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1030,
+          "nome_esperado": "Polpa Abacaxi 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 277,
+          "nome_esperado": "Polpa Acerola 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1033,
+          "nome_esperado": "Polpa Bacuri 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1034,
+          "nome_esperado": "Polpa Caju 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1031,
+          "nome_esperado": "Polpa Cupuaçu 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1027,
+          "nome_esperado": "Polpa Goiaba 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1032,
+          "nome_esperado": "Polpa Graviola 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1026,
+          "nome_esperado": "Polpa Maracuja 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1036,
+          "nome_esperado": "Polpa Muruci 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1029,
+          "nome_esperado": "Polpa Tapereba 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "excluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        }
+      ]
+    },
+    {
+      "nome": "Balneário",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "complementar",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "principal",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "sem",
+        "Estivas": "individual",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "principal",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "individual",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "individual",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 1065,
+          "nome_esperado": "Gelo Em Cubo Pc",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        },
+        {
+          "produto_id": 1063,
+          "nome_esperado": "Gelo Escama",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        }
+      ]
+    },
+    {
+      "nome": "Bar",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "principal",
+        "Biscoitos e Petiscos": "complementar",
+        "Bombons, Balas e Caramelos": "complementar",
+        "Cervejas": "principal",
+        "Cigarro": "individual",
+        "Descartáveis": "principal",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "individual",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "individual",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 1065,
+          "nome_esperado": "Gelo Em Cubo Pc",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        },
+        {
+          "produto_id": 1063,
+          "nome_esperado": "Gelo Escama",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        }
+      ]
+    },
+    {
+      "nome": "Bomboniere",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "principal",
+        "Bombons, Balas e Caramelos": "principal",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "complementar",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "sem",
+        "Higiene Pessoal": "sem",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "sem",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Consumidor final",
+      "categorias": {
+        "Bebidas": "individual",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "individual",
+        "Bombons, Balas e Caramelos": "individual",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "individual",
+        "Enlatados": "individual",
+        "Estivas": "individual",
+        "Farinhas e Panificação": "individual",
+        "Frios e Embutidos": "individual",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "individual",
+        "Leite e Derivados": "individual",
+        "Limpeza": "individual",
+        "Massas": "individual",
+        "Mercearia": "individual",
+        "Refrigerantes e Afins": "individual",
+        "Tempero e condimentos": "individual",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Conveniência",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "individual",
+        "Biscoitos e Petiscos": "principal",
+        "Bombons, Balas e Caramelos": "principal",
+        "Cervejas": "individual",
+        "Cigarro": "individual",
+        "Descartáveis": "complementar",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "individual",
+        "Higiene Pessoal": "complementar",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "individual",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "individual",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "sem",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 1065,
+          "nome_esperado": "Gelo Em Cubo Pc",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        },
+        {
+          "produto_id": 1063,
+          "nome_esperado": "Gelo Escama",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        }
+      ]
+    },
+    {
+      "nome": "Distribuidora de bebidas",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "principal",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "principal",
+        "Cigarro": "sem",
+        "Descartáveis": "complementar",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "sem",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "sem",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 1065,
+          "nome_esperado": "Gelo Em Cubo Pc",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        },
+        {
+          "produto_id": 1063,
+          "nome_esperado": "Gelo Escama",
+          "categoria_esperada": "Variedades",
+          "acao": "incluir",
+          "justificativa": "Gelo para operação com bebidas; exceção específica à categoria Variedades."
+        }
+      ]
+    },
+    {
+      "nome": "Lanchonete",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "principal",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "complementar",
+        "Frios e Embutidos": "principal",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "complementar",
+        "Leite e Derivados": "complementar",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "complementar",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "principal",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Mercadinho",
+      "categorias": {
+        "Bebidas": "principal",
+        "Bebidas Alcoólicas": "individual",
+        "Biscoitos e Petiscos": "principal",
+        "Bombons, Balas e Caramelos": "principal",
+        "Cervejas": "individual",
+        "Cigarro": "individual",
+        "Descartáveis": "complementar",
+        "Enlatados": "principal",
+        "Estivas": "principal",
+        "Farinhas e Panificação": "complementar",
+        "Frios e Embutidos": "complementar",
+        "Higiene Pessoal": "principal",
+        "Hortifrutigranjeiro": "complementar",
+        "Leite e Derivados": "principal",
+        "Limpeza": "principal",
+        "Massas": "principal",
+        "Mercearia": "principal",
+        "Refrigerantes e Afins": "principal",
+        "Tempero e condimentos": "principal",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Outros",
+      "categorias": {
+        "Bebidas": "sem",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "sem",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "sem",
+        "Higiene Pessoal": "sem",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "sem",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "sem",
+        "Tempero e condimentos": "sem",
+        "Variedades": "sem"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Padaria",
+      "categorias": {
+        "Bebidas": "complementar",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "complementar",
+        "Bombons, Balas e Caramelos": "complementar",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "complementar",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "principal",
+        "Frios e Embutidos": "complementar",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "individual",
+        "Leite e Derivados": "principal",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "principal",
+        "Refrigerantes e Afins": "complementar",
+        "Tempero e condimentos": "complementar",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Pet Shop e Agropecuária",
+      "categorias": {
+        "Bebidas": "sem",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "complementar",
+        "Enlatados": "sem",
+        "Estivas": "individual",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "sem",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "sem",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "sem",
+        "Refrigerantes e Afins": "sem",
+        "Tempero e condimentos": "sem",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Restaurante",
+      "categorias": {
+        "Bebidas": "complementar",
+        "Bebidas Alcoólicas": "individual",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "individual",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "principal",
+        "Estivas": "principal",
+        "Farinhas e Panificação": "individual",
+        "Frios e Embutidos": "principal",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "principal",
+        "Leite e Derivados": "complementar",
+        "Limpeza": "complementar",
+        "Massas": "principal",
+        "Mercearia": "complementar",
+        "Refrigerantes e Afins": "complementar",
+        "Tempero e condimentos": "principal",
+        "Variedades": "individual"
+      },
+      "excecoes": []
+    },
+    {
+      "nome": "Sorveteria",
+      "categorias": {
+        "Bebidas": "complementar",
+        "Bebidas Alcoólicas": "sem",
+        "Biscoitos e Petiscos": "sem",
+        "Bombons, Balas e Caramelos": "sem",
+        "Cervejas": "sem",
+        "Cigarro": "sem",
+        "Descartáveis": "principal",
+        "Enlatados": "sem",
+        "Estivas": "sem",
+        "Farinhas e Panificação": "sem",
+        "Frios e Embutidos": "individual",
+        "Higiene Pessoal": "individual",
+        "Hortifrutigranjeiro": "sem",
+        "Leite e Derivados": "principal",
+        "Limpeza": "complementar",
+        "Massas": "sem",
+        "Mercearia": "individual",
+        "Refrigerantes e Afins": "sem",
+        "Tempero e condimentos": "sem",
+        "Variedades": "individual"
+      },
+      "excecoes": [
+        {
+          "produto_id": 108,
+          "nome_esperado": "Picole Amendoim",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 141,
+          "nome_esperado": "Picole Açai",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 111,
+          "nome_esperado": "Picole Bacuri",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 109,
+          "nome_esperado": "Picole Brigadeiro",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 110,
+          "nome_esperado": "Picole Canjiquinha",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 115,
+          "nome_esperado": "Picole Chiclete",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 112,
+          "nome_esperado": "Picole Cupuaçu",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 116,
+          "nome_esperado": "Picole Morango",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 113,
+          "nome_esperado": "Picole Tapioca",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1030,
+          "nome_esperado": "Polpa Abacaxi 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 277,
+          "nome_esperado": "Polpa Acerola 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1033,
+          "nome_esperado": "Polpa Bacuri 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1034,
+          "nome_esperado": "Polpa Caju 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1031,
+          "nome_esperado": "Polpa Cupuaçu 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1027,
+          "nome_esperado": "Polpa Goiaba 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1032,
+          "nome_esperado": "Polpa Graviola 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1026,
+          "nome_esperado": "Polpa Maracuja 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1036,
+          "nome_esperado": "Polpa Muruci 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        },
+        {
+          "produto_id": 1029,
+          "nome_esperado": "Polpa Tapereba 1Kg",
+          "categoria_esperada": "Frios e Embutidos",
+          "acao": "incluir",
+          "justificativa": "Picolé/polpa: aplicação específica em sobremesas e bebidas, conforme auditoria de 04/12/2026."
+        }
+      ]
+    }
+  ]
+}

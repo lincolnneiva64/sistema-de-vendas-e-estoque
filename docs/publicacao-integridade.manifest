@@ -1,9 +1,9 @@
 {
-  "published_commit": "275fdc2a7fc0f64c73f9f03f5bcb7d8a78de0127",
+  "published_commit": "5274dfcc7e419be4d38df5e82d1dab5970dee2bc",
   "reviewed_changes": {
     "estoque/admin.py": "f6c6fb42a18c590129ba3bcbbd4f52899cb4ce54ba94a47e5e15e1f1a7d1fe05",
     "estoque/forms.py": "9fd586f84b87f84e62ca51a42b3ade946fda10554f19037b5c7d4bf21de6d975",
-    "estoque/models.py": "054a05750a8ad858426f756479425498f12ecd2c611681b2ff0e2142feb80bab",
+    "estoque/models.py": "488fdeedf1c45a2860a09329e766e9c86da6513754c2579dd1262a7413aec46c",
     "estoque/views.py": "40ab6b7ad7129b1f2cd662e0ac1bd61f49e1cb942274d3d33c414c1f4c52d5c6",
     "manage.py": "52c355d82ba1320697471860fc0304d6876e83ef726602a0803df2a6a0279df2",
     "estoque/templates/estoque/clientes.html": "50979aca525e2eccaf9b455a3fd8bf9259245d7337ca482396cc686f753c6d11",
@@ -12,6 +12,28 @@
     "estoque/migrations/0140_cliente_segmentos_comerciais.py": "0f078301c077a1e39693c58fab580cb37312a8120daf6d4c5fa4b906bd7e5ede",
     "estoque/tests_segmentos_clientes.py": "e35993441bef26b5c9e6592f8ff85390a62744eb97a06334cda663c1da1b7003",
     "estoque/templates/estoque/includes/cliente_segmentos.html": "2a88fe616f7ddfd04df15cc6fa9a1fba0424860cb7ec7d71ff4bd66bc89a38e1",
-    "docs/segmentos-comerciais-clientes.md": "7b984f18f7143c3f731b9fa4920a419691490fb4e2af408694b6dc2023631bef"
+    "docs/segmentos-comerciais-clientes.md": "7b984f18f7143c3f731b9fa4920a419691490fb4e2af408694b6dc2023631bef",
+    "estoque/templates/estoque/home.html": "94086fe039a12dac0374e5eda08492467fafb384f5684177ef04b7b0a38fd9bb",
+    "estoque/urls.py": "e0907c003e65f63919c704aad418e7a83696ba47e0e2de28f4309f97ec897437",
+    "sistema/acesso.py": "02edbd5d6cac705ad2cc16bdfd0fd944e5045658b9c76d36efdc3ce4d1f63d15",
+    "estoque/management/commands/carregar_associacoes_comerciais.py": "b542db9521e7666aabb838ddd845511c6be09a47adb83c68f3fa615779e3d4d4",
+    "estoque/migrations/0141_associacoes_comerciais.py": "ffdb9ba3568caae09df9eb0000b675e2af4c9561ae534dfeb41af724ff6b1fad",
+    "estoque/services/associacoes_comerciais.py": "eb424d266e74000fe0411ef6b5efa9babdd7a364c451b961f4e5af14824e59a0",
+    "estoque/services/carga_associacoes_comerciais.py": "0c5ef27236106181d250d21767125b79c6f794fa2aa8739231bde6e869bd3da9",
+    "estoque/services/familias_comerciais.py": "e7cc43f6b100077b8764a92813a7831393489bea260704b060e548fe25c165d1",
+    "estoque/static/estoque/js/associacoes_grupos.js": "65cb4ce2cda873f5069953ff1e0c1c39f1d1898122b25909602d2013a8fde65c",
+    "estoque/templates/estoque/associacoes_comerciais.html": "43a8cb97bf843f215bdab96e824e1985bce379dfc35117105d63a58f3cf49a42",
+    "estoque/templates/estoque/associacoes_grupos.html": "f0189c77b9daaadea3da95f700d7d8a952d7765cba700b94e9cf0fb9cd98826f",
+    "estoque/templates/estoque/associacoes_produtos_grupo.html": "2df4402d2352530a7a157eceff0d1d0a8b65613f8c46278fb179dc385c205471",
+    "estoque/tests_associacoes_comerciais.py": "4375577d842a92ee64c1e6b24c3af75323ce8d31f52e380344ac28215aea0e12",
+    "estoque/tests_associacoes_comerciais_acoes.py": "2bad524d3f298a2015ea3a6533f6fec54fa6c31b0e8f689408442f60e076c1cf",
+    "estoque/tests_associacoes_comerciais_especificos.py": "a75cc651499e70d3e3011e92d387df42c047c1e0e441b418c1f029de2e135b5b",
+    "estoque/tests_associacoes_comerciais_grupos.py": "7c17af3a7acb2448e709587056a546da1661fe78a09575a6b7ffe4cbe6676fec",
+    "estoque/tests_associacoes_comerciais_ux.py": "cf7b1826d63a1b7626070a5f0554fa7cb42445c002729893685e9ca5df6f2745",
+    "estoque/views_associacoes_comerciais.py": "f5d7be3ddce1c7a48df15d93137ba0cefcaf9465679c5b046632de886fca859c",
+    "estoque/dados/associacoes_comerciais_iniciais.json": "d461320acc47ee069e2ab509147507aa3e14ba8521f6980784309045ca02e179",
+    "docs/plano-inteligencia-comercial.md": "68e3a465fad05be89de13d368c5aa981eb41e7e806bea804e4197216a8554b49",
+    "docs/associacoes-comerciais-matriz-inicial.csv": "81a56f4767908c7af3cd7070096ef040ecdf9c814c700417e15a9c44e22ebcda",
+    "docs/associacoes-comerciais-excecoes-iniciais.csv": "94bb4848e5393d71bacae9856c0e48bb6c5219078215d21e7b2dcf7ea6d4af5b"
   }
 }

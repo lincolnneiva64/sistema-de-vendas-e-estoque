@@ -321,6 +321,42 @@ class SegmentoComercial(models.Model):
         return self.nome
 
 
+class AssociacaoCategoriaSegmento(models.Model):
+    class Afinidade(models.TextChoices):
+        PRINCIPAL = 'principal', 'Principal'
+        COMPLEMENTAR = 'complementar', 'Complementar'
+        INDIVIDUAL = 'individual', 'Seleção individual'
+        SEM = 'sem', 'Sem associação'
+
+    # O banco remove os vínculos na 0141. DO_NOTHING impede o coletor de
+    # consultar tabelas ainda ausentes na instalação local anterior à migration.
+    segmento = models.ForeignKey(SegmentoComercial, on_delete=models.DO_NOTHING)
+    categoria = models.ForeignKey(Categoria, on_delete=models.DO_NOTHING)
+    afinidade = models.CharField(max_length=16, choices=Afinidade.choices)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['segmento', 'categoria'], name='afinidade_categoria_segmento_unica'),
+                       models.CheckConstraint(condition=Q(afinidade__in=['principal','complementar','individual','sem']), name='afinidade_categoria_valida')]
+        permissions = [('configurar_associacoescomerciais', 'Pode configurar associações comerciais em lote')]
+        verbose_name = 'associação comercial por categoria'
+
+
+class ExcecaoProdutoSegmento(models.Model):
+    class Acao(models.TextChoices):
+        INCLUIR = 'incluir', 'Incluir'
+        EXCLUIR = 'excluir', 'Excluir'
+
+    segmento = models.ForeignKey(SegmentoComercial, on_delete=models.DO_NOTHING)
+    produto = models.ForeignKey(Produto, on_delete=models.DO_NOTHING)
+    acao = models.CharField(max_length=7, choices=Acao.choices)
+    justificativa = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['segmento', 'produto'], name='excecao_produto_segmento_unica'),
+                       models.CheckConstraint(condition=Q(acao__in=['incluir','excluir']), name='excecao_comercial_acao_valida')]
+        verbose_name = 'exceção comercial por produto'
+
+
 class Cliente(models.Model):
     codigo_legado = models.CharField(
         max_length=20,

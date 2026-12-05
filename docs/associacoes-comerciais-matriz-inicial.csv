@@ -1,0 +1,301 @@
+﻿segmento;categoria;afinidade
+Ambulante;Bebidas;individual
+Ambulante;Bebidas Alcoólicas;sem
+Ambulante;Biscoitos e Petiscos;individual
+Ambulante;Bombons, Balas e Caramelos;individual
+Ambulante;Cervejas;sem
+Ambulante;Cigarro;sem
+Ambulante;Descartáveis;principal
+Ambulante;Enlatados;sem
+Ambulante;Estivas;sem
+Ambulante;Farinhas e Panificação;sem
+Ambulante;Frios e Embutidos;individual
+Ambulante;Higiene Pessoal;sem
+Ambulante;Hortifrutigranjeiro;sem
+Ambulante;Leite e Derivados;sem
+Ambulante;Limpeza;individual
+Ambulante;Massas;sem
+Ambulante;Mercearia;sem
+Ambulante;Refrigerantes e Afins;individual
+Ambulante;Tempero e condimentos;sem
+Ambulante;Variedades;sem
+Açougue;Bebidas;sem
+Açougue;Bebidas Alcoólicas;sem
+Açougue;Biscoitos e Petiscos;sem
+Açougue;Bombons, Balas e Caramelos;sem
+Açougue;Cervejas;sem
+Açougue;Cigarro;sem
+Açougue;Descartáveis;principal
+Açougue;Enlatados;sem
+Açougue;Estivas;sem
+Açougue;Farinhas e Panificação;sem
+Açougue;Frios e Embutidos;principal
+Açougue;Higiene Pessoal;individual
+Açougue;Hortifrutigranjeiro;sem
+Açougue;Leite e Derivados;sem
+Açougue;Limpeza;complementar
+Açougue;Massas;sem
+Açougue;Mercearia;sem
+Açougue;Refrigerantes e Afins;sem
+Açougue;Tempero e condimentos;principal
+Açougue;Variedades;individual
+Balneário;Bebidas;principal
+Balneário;Bebidas Alcoólicas;complementar
+Balneário;Biscoitos e Petiscos;sem
+Balneário;Bombons, Balas e Caramelos;sem
+Balneário;Cervejas;principal
+Balneário;Cigarro;sem
+Balneário;Descartáveis;principal
+Balneário;Enlatados;sem
+Balneário;Estivas;individual
+Balneário;Farinhas e Panificação;sem
+Balneário;Frios e Embutidos;principal
+Balneário;Higiene Pessoal;individual
+Balneário;Hortifrutigranjeiro;individual
+Balneário;Leite e Derivados;sem
+Balneário;Limpeza;complementar
+Balneário;Massas;sem
+Balneário;Mercearia;sem
+Balneário;Refrigerantes e Afins;principal
+Balneário;Tempero e condimentos;individual
+Balneário;Variedades;individual
+Bar;Bebidas;principal
+Bar;Bebidas Alcoólicas;principal
+Bar;Biscoitos e Petiscos;complementar
+Bar;Bombons, Balas e Caramelos;complementar
+Bar;Cervejas;principal
+Bar;Cigarro;individual
+Bar;Descartáveis;principal
+Bar;Enlatados;sem
+Bar;Estivas;sem
+Bar;Farinhas e Panificação;sem
+Bar;Frios e Embutidos;individual
+Bar;Higiene Pessoal;individual
+Bar;Hortifrutigranjeiro;sem
+Bar;Leite e Derivados;sem
+Bar;Limpeza;complementar
+Bar;Massas;sem
+Bar;Mercearia;sem
+Bar;Refrigerantes e Afins;principal
+Bar;Tempero e condimentos;individual
+Bar;Variedades;individual
+Bomboniere;Bebidas;principal
+Bomboniere;Bebidas Alcoólicas;sem
+Bomboniere;Biscoitos e Petiscos;principal
+Bomboniere;Bombons, Balas e Caramelos;principal
+Bomboniere;Cervejas;sem
+Bomboniere;Cigarro;sem
+Bomboniere;Descartáveis;complementar
+Bomboniere;Enlatados;sem
+Bomboniere;Estivas;sem
+Bomboniere;Farinhas e Panificação;sem
+Bomboniere;Frios e Embutidos;sem
+Bomboniere;Higiene Pessoal;sem
+Bomboniere;Hortifrutigranjeiro;sem
+Bomboniere;Leite e Derivados;sem
+Bomboniere;Limpeza;complementar
+Bomboniere;Massas;sem
+Bomboniere;Mercearia;sem
+Bomboniere;Refrigerantes e Afins;principal
+Bomboniere;Tempero e condimentos;sem
+Bomboniere;Variedades;individual
+Consumidor final;Bebidas;individual
+Consumidor final;Bebidas Alcoólicas;sem
+Consumidor final;Biscoitos e Petiscos;individual
+Consumidor final;Bombons, Balas e Caramelos;individual
+Consumidor final;Cervejas;sem
+Consumidor final;Cigarro;sem
+Consumidor final;Descartáveis;individual
+Consumidor final;Enlatados;individual
+Consumidor final;Estivas;individual
+Consumidor final;Farinhas e Panificação;individual
+Consumidor final;Frios e Embutidos;individual
+Consumidor final;Higiene Pessoal;individual
+Consumidor final;Hortifrutigranjeiro;individual
+Consumidor final;Leite e Derivados;individual
+Consumidor final;Limpeza;individual
+Consumidor final;Massas;individual
+Consumidor final;Mercearia;individual
+Consumidor final;Refrigerantes e Afins;individual
+Consumidor final;Tempero e condimentos;individual
+Consumidor final;Variedades;individual
+Conveniência;Bebidas;principal
+Conveniência;Bebidas Alcoólicas;individual
+Conveniência;Biscoitos e Petiscos;principal
+Conveniência;Bombons, Balas e Caramelos;principal
+Conveniência;Cervejas;individual
+Conveniência;Cigarro;individual
+Conveniência;Descartáveis;complementar
+Conveniência;Enlatados;sem
+Conveniência;Estivas;sem
+Conveniência;Farinhas e Panificação;sem
+Conveniência;Frios e Embutidos;individual
+Conveniência;Higiene Pessoal;complementar
+Conveniência;Hortifrutigranjeiro;sem
+Conveniência;Leite e Derivados;individual
+Conveniência;Limpeza;complementar
+Conveniência;Massas;sem
+Conveniência;Mercearia;individual
+Conveniência;Refrigerantes e Afins;principal
+Conveniência;Tempero e condimentos;sem
+Conveniência;Variedades;individual
+Distribuidora de bebidas;Bebidas;principal
+Distribuidora de bebidas;Bebidas Alcoólicas;principal
+Distribuidora de bebidas;Biscoitos e Petiscos;sem
+Distribuidora de bebidas;Bombons, Balas e Caramelos;sem
+Distribuidora de bebidas;Cervejas;principal
+Distribuidora de bebidas;Cigarro;sem
+Distribuidora de bebidas;Descartáveis;complementar
+Distribuidora de bebidas;Enlatados;sem
+Distribuidora de bebidas;Estivas;sem
+Distribuidora de bebidas;Farinhas e Panificação;sem
+Distribuidora de bebidas;Frios e Embutidos;sem
+Distribuidora de bebidas;Higiene Pessoal;individual
+Distribuidora de bebidas;Hortifrutigranjeiro;sem
+Distribuidora de bebidas;Leite e Derivados;sem
+Distribuidora de bebidas;Limpeza;complementar
+Distribuidora de bebidas;Massas;sem
+Distribuidora de bebidas;Mercearia;sem
+Distribuidora de bebidas;Refrigerantes e Afins;principal
+Distribuidora de bebidas;Tempero e condimentos;sem
+Distribuidora de bebidas;Variedades;individual
+Lanchonete;Bebidas;principal
+Lanchonete;Bebidas Alcoólicas;sem
+Lanchonete;Biscoitos e Petiscos;sem
+Lanchonete;Bombons, Balas e Caramelos;sem
+Lanchonete;Cervejas;sem
+Lanchonete;Cigarro;sem
+Lanchonete;Descartáveis;principal
+Lanchonete;Enlatados;principal
+Lanchonete;Estivas;sem
+Lanchonete;Farinhas e Panificação;complementar
+Lanchonete;Frios e Embutidos;principal
+Lanchonete;Higiene Pessoal;individual
+Lanchonete;Hortifrutigranjeiro;complementar
+Lanchonete;Leite e Derivados;complementar
+Lanchonete;Limpeza;complementar
+Lanchonete;Massas;sem
+Lanchonete;Mercearia;complementar
+Lanchonete;Refrigerantes e Afins;principal
+Lanchonete;Tempero e condimentos;principal
+Lanchonete;Variedades;individual
+Mercadinho;Bebidas;principal
+Mercadinho;Bebidas Alcoólicas;individual
+Mercadinho;Biscoitos e Petiscos;principal
+Mercadinho;Bombons, Balas e Caramelos;principal
+Mercadinho;Cervejas;individual
+Mercadinho;Cigarro;individual
+Mercadinho;Descartáveis;complementar
+Mercadinho;Enlatados;principal
+Mercadinho;Estivas;principal
+Mercadinho;Farinhas e Panificação;complementar
+Mercadinho;Frios e Embutidos;complementar
+Mercadinho;Higiene Pessoal;principal
+Mercadinho;Hortifrutigranjeiro;complementar
+Mercadinho;Leite e Derivados;principal
+Mercadinho;Limpeza;principal
+Mercadinho;Massas;principal
+Mercadinho;Mercearia;principal
+Mercadinho;Refrigerantes e Afins;principal
+Mercadinho;Tempero e condimentos;principal
+Mercadinho;Variedades;individual
+Outros;Bebidas;sem
+Outros;Bebidas Alcoólicas;sem
+Outros;Biscoitos e Petiscos;sem
+Outros;Bombons, Balas e Caramelos;sem
+Outros;Cervejas;sem
+Outros;Cigarro;sem
+Outros;Descartáveis;sem
+Outros;Enlatados;sem
+Outros;Estivas;sem
+Outros;Farinhas e Panificação;sem
+Outros;Frios e Embutidos;sem
+Outros;Higiene Pessoal;sem
+Outros;Hortifrutigranjeiro;sem
+Outros;Leite e Derivados;sem
+Outros;Limpeza;sem
+Outros;Massas;sem
+Outros;Mercearia;sem
+Outros;Refrigerantes e Afins;sem
+Outros;Tempero e condimentos;sem
+Outros;Variedades;sem
+Padaria;Bebidas;complementar
+Padaria;Bebidas Alcoólicas;sem
+Padaria;Biscoitos e Petiscos;complementar
+Padaria;Bombons, Balas e Caramelos;complementar
+Padaria;Cervejas;sem
+Padaria;Cigarro;sem
+Padaria;Descartáveis;principal
+Padaria;Enlatados;complementar
+Padaria;Estivas;sem
+Padaria;Farinhas e Panificação;principal
+Padaria;Frios e Embutidos;complementar
+Padaria;Higiene Pessoal;individual
+Padaria;Hortifrutigranjeiro;individual
+Padaria;Leite e Derivados;principal
+Padaria;Limpeza;complementar
+Padaria;Massas;sem
+Padaria;Mercearia;principal
+Padaria;Refrigerantes e Afins;complementar
+Padaria;Tempero e condimentos;complementar
+Padaria;Variedades;individual
+Pet Shop e Agropecuária;Bebidas;sem
+Pet Shop e Agropecuária;Bebidas Alcoólicas;sem
+Pet Shop e Agropecuária;Biscoitos e Petiscos;sem
+Pet Shop e Agropecuária;Bombons, Balas e Caramelos;sem
+Pet Shop e Agropecuária;Cervejas;sem
+Pet Shop e Agropecuária;Cigarro;sem
+Pet Shop e Agropecuária;Descartáveis;complementar
+Pet Shop e Agropecuária;Enlatados;sem
+Pet Shop e Agropecuária;Estivas;individual
+Pet Shop e Agropecuária;Farinhas e Panificação;sem
+Pet Shop e Agropecuária;Frios e Embutidos;sem
+Pet Shop e Agropecuária;Higiene Pessoal;individual
+Pet Shop e Agropecuária;Hortifrutigranjeiro;sem
+Pet Shop e Agropecuária;Leite e Derivados;sem
+Pet Shop e Agropecuária;Limpeza;complementar
+Pet Shop e Agropecuária;Massas;sem
+Pet Shop e Agropecuária;Mercearia;sem
+Pet Shop e Agropecuária;Refrigerantes e Afins;sem
+Pet Shop e Agropecuária;Tempero e condimentos;sem
+Pet Shop e Agropecuária;Variedades;individual
+Restaurante;Bebidas;complementar
+Restaurante;Bebidas Alcoólicas;individual
+Restaurante;Biscoitos e Petiscos;sem
+Restaurante;Bombons, Balas e Caramelos;sem
+Restaurante;Cervejas;individual
+Restaurante;Cigarro;sem
+Restaurante;Descartáveis;principal
+Restaurante;Enlatados;principal
+Restaurante;Estivas;principal
+Restaurante;Farinhas e Panificação;individual
+Restaurante;Frios e Embutidos;principal
+Restaurante;Higiene Pessoal;individual
+Restaurante;Hortifrutigranjeiro;principal
+Restaurante;Leite e Derivados;complementar
+Restaurante;Limpeza;complementar
+Restaurante;Massas;principal
+Restaurante;Mercearia;complementar
+Restaurante;Refrigerantes e Afins;complementar
+Restaurante;Tempero e condimentos;principal
+Restaurante;Variedades;individual
+Sorveteria;Bebidas;complementar
+Sorveteria;Bebidas Alcoólicas;sem
+Sorveteria;Biscoitos e Petiscos;sem
+Sorveteria;Bombons, Balas e Caramelos;sem
+Sorveteria;Cervejas;sem
+Sorveteria;Cigarro;sem
+Sorveteria;Descartáveis;principal
+Sorveteria;Enlatados;sem
+Sorveteria;Estivas;sem
+Sorveteria;Farinhas e Panificação;sem
+Sorveteria;Frios e Embutidos;individual
+Sorveteria;Higiene Pessoal;individual
+Sorveteria;Hortifrutigranjeiro;sem
+Sorveteria;Leite e Derivados;principal
+Sorveteria;Limpeza;complementar
+Sorveteria;Massas;sem
+Sorveteria;Mercearia;individual
+Sorveteria;Refrigerantes e Afins;sem
+Sorveteria;Tempero e condimentos;sem
+Sorveteria;Variedades;individual

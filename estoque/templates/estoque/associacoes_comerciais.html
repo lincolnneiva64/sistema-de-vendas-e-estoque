@@ -1,0 +1,207 @@
+{% extends 'estoque/base.html' %}
+{% load static %}
+{% block title %}Associações comerciais<script src="{% static 'estoque/js/associacoes_grupos.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<style>
+.associacoes{max-width:1100px;margin:18px auto;padding:0 16px 110px;color:#172033;font:14px/1.45 system-ui}.associacoes *{box-sizing:border-box}.associacoes header,.associacoes .acoes{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.associacoes h1{font-size:23px;font-weight:800;margin:0}.associacoes h2{font-size:18px;margin:0 0 10px}.associacoes p{margin:8px 0}.associacoes .painel{background:#fff;border:1px solid #d6e0ed;border-radius:12px;padding:16px;margin-top:14px}.associacoes .botao{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 14px;border:1px solid #285b92;border-radius:8px;color:#285b92;background:#fff;font:600 14px system-ui;text-decoration:none;cursor:pointer}.associacoes .principal{background:#285b92;color:#fff}.associacoes input[type=search],.associacoes input[type=text],.associacoes select{max-width:100%;min-height:40px;border:1px solid #bdccdd;border-radius:8px;padding:7px;font:14px system-ui;background:#fff;color:#172033}.associacoes .filtros{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.associacoes label{display:block;font-weight:650}.associacoes small{color:#536477}.associacoes .grade{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin:12px 0}.associacoes .categoria{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid #e8eef5;padding:6px 0}.associacoes .categoria select{width:175px;flex:none}.associacoes .aviso{background:#B45309;color:#fff;border:1px solid #B45309;padding:12px;border-radius:8px}.associacoes .erro{background:#B91C1C;border:1px solid #B91C1C;color:#fff;padding:12px;border-radius:8px;font-weight:650}.associacoes .sucesso{background:#e9f6ed;border:1px solid #6ba47e;padding:10px;border-radius:8px}.associacoes table{width:100%;border-collapse:collapse;margin:12px 0}.associacoes th,.associacoes td{padding:10px 7px;border-bottom:1px solid #dce5f0;text-align:left;vertical-align:top}.associacoes th{background:#edf4fc}.associacoes input[type=checkbox]{width:20px;height:20px;accent-color:#285b92}.associacoes summary{font-size:16px;font-weight:750;cursor:pointer}.associacoes fieldset{border:0;padding:0;margin:0;min-width:0}.associacoes .contador{display:inline-block;background:#2563EB;color:#fff;border-radius:20px;padding:6px 12px;font-weight:750}.associacoes .subtexto{display:block;font-weight:400;font-size:12px;color:#536477}.associacoes .produto{overflow-wrap:anywhere}.associacoes .campo-motivo{flex:1;min-width:180px}.associacoes .campo-motivo input{width:100%}
+@media(max-width:650px){.associacoes{padding:0 10px 110px}.associacoes .painel{padding:12px}.associacoes .grade{grid-template-columns:1fr}.associacoes .categoria{align-items:flex-start}.associacoes .categoria select{width:153px}.associacoes .filtros>*{flex:1 1 140px}.associacoes .filtros input,.associacoes .filtros select{width:100%}.associacoes th,.associacoes td{padding:8px 4px}.associacoes th:nth-child(3),.associacoes td:nth-child(3){display:none}.associacoes .botao{padding:8px 10px}}
+</style>
+<style>@media(max-width:650px){.associacoes header h1{padding-left:28px}}</style>
+<style>
+.associacoes .afinidade-cor{font-weight:750;border:1px solid;border-radius:8px;padding:5px 8px;display:inline-block}
+.associacoes .afinidade-cor[data-afinidade=principal]{background:#15803D;border-color:#15803D;color:#fff}
+.associacoes .afinidade-cor[data-afinidade=complementar]{background:#2563EB;border-color:#2563EB;color:#fff}
+.associacoes .afinidade-cor[data-afinidade=especifico]{background:#B45309;border-color:#B45309;color:#fff}
+.associacoes .afinidade-cor[data-afinidade=sem]{background:#64748B;border-color:#64748B;color:#fff;font-weight:600}
+.associacoes .legenda{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.associacoes .legenda .afinidade-cor{font-size:12px}
+.associacoes .resumo-salvo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}.associacoes .resumo-faixa{border:1px solid #e0e6ee;border-radius:8px;padding:8px;overflow-wrap:anywhere}.associacoes .resumo-faixa p{font-size:12px;margin-bottom:0}
+.associacoes .painel-especificos{background:#fff;border:2px solid #B45309}.associacoes .painel-especificos h2{background:#B45309;color:#fff;border-radius:8px;padding:7px 10px}.associacoes .categoria-origem-mobile{display:none}
+.associacoes .sucesso{background:#15803D;border-color:#15803D;color:#fff;font-weight:700;padding:14px;margin:10px 0;scroll-margin-top:90px}
+.associacoes .sucesso:focus{outline:2px solid #398253;outline-offset:2px}
+.associacoes .regra-excluida{display:inline-block;background:#B91C1C;border:1px solid #B91C1C;color:#fff;border-radius:8px;padding:5px 8px;font-weight:750}
+.associacoes .regra-incluida{display:block;font-size:12px;color:#285b92;font-weight:700;margin-top:4px}
+.associacoes #alteracoesPendentes[hidden]{display:none}.associacoes #alteracoesPendentes{margin:10px 0}
+.associacoes .segmento-em-edicao{margin-bottom:0;color:#285b92;font-weight:700}
+.associacoes .vincular{background:#15803D;border-color:#15803D;color:#fff}.associacoes .desvincular{background:#B91C1C;border-color:#B91C1C;color:#fff}.associacoes .botao.remover-excecao{background:#475569;border-color:#475569;color:#fff}.associacoes .botao:disabled,.associacoes fieldset:disabled .botao{background:#E5E7EB;border-color:#E5E7EB;color:#9CA3AF;opacity:1;cursor:not-allowed}.associacoes .linha-acoes{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;margin:0}.associacoes .coluna-acoes{width:190px;text-align:right;vertical-align:middle}.associacoes .linha-acoes .botao{font-size:12px;min-height:36px;padding:6px 8px}.associacoes .barra-produtos{position:sticky;top:8px;z-index:20;background:#fff;border:1px solid #c7d6e6;border-radius:9px;padding:10px;margin-top:12px;box-shadow:0 3px 12px #17203312}.associacoes .barra-produtos .sucesso{margin:0 0 8px;font-size:13px;padding:8px}.associacoes .barra-produtos .acoes{justify-content:flex-start}.associacoes .efeito-remocao{font-size:12px;color:#536477;margin:6px 0}.associacoes .justificativa-produtos{margin-top:8px}.associacoes .justificativa-produtos summary{font-size:13px}.associacoes .justificativa-produtos input{width:100%;margin-top:6px}.associacoes .linha-efeito{display:block;font-size:11px;color:#536477;margin-top:4px}
+@media(max-width:650px){.associacoes .resumo-salvo{grid-template-columns:1fr}.associacoes .resumo-faixa{padding:7px}.associacoes .legenda{gap:5px}.associacoes .categoria-origem-mobile{display:block}}
+
+.associacoes .resumo-faixa[data-afinidade=principal]{background:#15803D;border-color:#15803D;color:#fff}
+.associacoes .resumo-faixa[data-afinidade=complementar]{background:#2563EB;border-color:#2563EB;color:#fff}
+.associacoes select.afinidade-cor option{background:#fff;color:#172033}
+@media(max-width:650px){
+.associacoes #produtosForm table,.associacoes #produtosForm tbody{display:block}
+.associacoes #produtosForm thead{display:block}.associacoes #produtosForm thead tr{display:block}.associacoes #produtosForm thead th{display:none}.associacoes #produtosForm thead th:first-child{display:block;border:0}
+.associacoes #produtosForm tbody tr{display:grid;grid-template-columns:28px minmax(0,1fr);border-bottom:1px solid #dce5f0;padding:8px 0}
+.associacoes #produtosForm td{border:0;min-width:0}.associacoes #produtosForm td:first-child{grid-column:1;grid-row:1}.associacoes #produtosForm td:nth-child(2),.associacoes #produtosForm td:nth-child(4),.associacoes #produtosForm td.coluna-acoes{grid-column:2;width:auto;text-align:left}
+.associacoes .linha-acoes{justify-content:flex-start}
+}
+
+.associacoes .segmento-carregado{background:#19385B;color:#fff;border-radius:9px;padding:16px;margin-top:12px}
+.associacoes .segmento-carregado small{color:#fff}.associacoes .segmento-carregado strong{display:block;font-size:30px;line-height:1.2;margin-top:6px;overflow-wrap:anywhere}
+.associacoes .grupo-comercial{margin-top:12px}.associacoes .grupo-comercial>summary{display:list-item;padding:12px;width:100%}.associacoes summary span{font-size:12px;font-weight:600;display:inline-block;margin-left:8px}
+.associacoes .familia-comercial{border:1px solid #cbd5e1;border-radius:8px;margin:10px 0;padding:10px}.associacoes .familias-comerciais{padding:0 8px}
+.associacoes .conteudo-grupo{padding-top:8px}.associacoes .busca-grupo{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:12px}
+.associacoes .produto-familia{display:flex;gap:10px;align-items:center;border-bottom:1px solid #dce5f0;padding:10px 0}.associacoes .produto-dados{flex:1;min-width:0;overflow-wrap:anywhere}.associacoes .produto-dados .afinidade-cor{font-size:12px;margin-top:4px}
+.associacoes .grupo-coletivas{justify-content:flex-start;margin:10px 0}.associacoes .paginacao-grupo{margin-top:10px}.associacoes .grupos-comerciais>.sucesso{position:sticky;top:8px;z-index:21}
+@media(max-width:650px){.associacoes .segmento-carregado strong{font-size:26px}.associacoes .produto-familia{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start}.associacoes .produto-familia .linha-acoes{grid-column:2}.associacoes .produto-dados{grid-column:2}.associacoes .busca-grupo>*{max-width:100%;flex:1 1 150px}.associacoes .busca-grupo input,.associacoes .busca-grupo select{width:100%}.associacoes .familias-comerciais{padding:0}.associacoes summary span{display:block;margin-left:0}}
+</style>
+<main class="associacoes">
+<header><h1>Associações comerciais</h1><a class="botao" href="{% url 'estoque:home' %}">Voltar ao painel</a></header>
+<p>Configure afinidades e exceções. As sugestões atuais de Vendas e Pedidos permanecem independentes desta configuração.</p>
+{% if indisponivel %}
+<div class="aviso">Configuração aguardando a aplicação autorizada da migration 0141. Nenhuma carga será aplicada automaticamente.</div>
+{% else %}
+{% if erro %}<div class="erro" role="alert">{{ erro }} <a href="?segmento={{ segmento.pk }}">Recarregar configuração</a></div>{% endif %}
+<section class="painel"><form method="get" class="filtros" id="segmentoForm"><div><label for="segmento">Segmento comercial</label><select id="segmento" name="segmento" data-carregado="{{ segmento.pk }}">{% for s in segmentos %}<option value="{{ s.pk }}" {% if s.pk == segmento.pk %}selected{% endif %}>{{ s.nome }}{% if not s.ativo %} (inativo){% endif %}</option>{% endfor %}</select></div><button class="botao principal" type="submit">Carregar segmento</button></form><div class="segmento-carregado"><small>Segmento comercial carregado</small><strong>{{ segmento.nome|upper }}</strong></div></section>
+{% for message in messages %}<div class="sucesso" {% if forloop.first %}id="confirmacaoAssociacoes"{% endif %} role="status" tabindex="-1">✓ {{ message }}</div>{% endfor %}
+{% if segmento %}
+{% if not segmento.ativo %}<p class="aviso">Segmento inativo: não gera produtos efetivamente associados.</p>{% endif %}
+<section class="painel"><h2>Afinidades de {{ segmento.nome }}</h2><small>Configuração salva</small>
+<div class="resumo-salvo" id="resumoSalvo">{% for faixa in resumo_afinidades %}{% if faixa.valor != 'sem' %}<div class="resumo-faixa" data-afinidade="{{ faixa.valor }}"><span class="afinidade-cor" data-afinidade="{{ faixa.valor }}">{{ faixa.rotulo }}</span><p>{% for nome in faixa.nomes %}{{ nome }}{% if not forloop.last %} · {% endif %}{% empty %}Nenhuma categoria{% endfor %}</p></div>{% endif %}{% endfor %}</div>
+<div class="legenda" id="legendaAfinidades" aria-label="Quantidade de categorias e produtos por afinidade">{% for faixa in resumo_afinidades %}<span class="afinidade-cor" data-afinidade="{{ faixa.valor }}">{{ faixa.rotulo }}: <span data-contagem-categorias="{{ faixa.valor }}">{{ faixa.quantidade_categorias }}</span> categorias{% if faixa.valor != 'sem' %} · <span data-contagem-produtos="{{ faixa.valor }}">{{ faixa.quantidade_produtos }}</span> pela categoria{% else %} · sem vínculo automático{% endif %}</span>{% endfor %}<span class="afinidade-cor" data-afinidade="especifico">Produtos específicos: {{ especificos_ativos }} ativos</span></div>
+<p><small>Contagens conforme a configuração salva. Vínculos individuais são contados separadamente, sem duplicar os produtos vinculados pela categoria.</small></p>
+<div class="aviso" id="alteracoesPendentes" role="status" hidden>Alterações ainda não salvas. As cores e a contagem de categorias refletem sua edição; a lista, as quantidades de produtos e o resumo acima continuam mostrando a configuração salva.</div>
+<details id="categorias" {% if abrir_categorias %}open{% endif %}><summary id="editarCategorias">Editar categorias</summary>
+<p><small>Principal e Complementar associam produtos ativos da categoria. Sem definição não vincula produtos automaticamente. Produtos específicos são configurados independentemente, na seção amarela. Desvincular afeta somente este segmento, não o histórico individual do cliente.</small></p>
+<form method="post" id="categoriasForm">{% csrf_token %}<input type="hidden" name="segmento" value="{{ segmento.pk }}"><input type="hidden" name="versao" value="{{ versao }}"><input type="hidden" name="operacao" value="categorias">
+<fieldset id="camposCategorias" {% if not pode_configurar or not abrir_categorias %}disabled{% endif %}><div class="grade">{% for item in categorias %}<label class="categoria"><span>{{ item.objeto.nome }}{% if not item.objeto.ativa %}<small class="subtexto">Categoria inativa</small>{% endif %}</span><select class="afinidade-cor" name="cat_{{ item.objeto.pk }}" data-afinidade="{{ item.afinidade }}" data-salva="{{ item.salva }}" aria-label="Afinidade de {{ item.objeto.nome }}">{% for valor,rotulo in opcoes %}<option value="{{ valor }}" {% if valor == item.afinidade %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></label>{% endfor %}</div>
+{% if pode_configurar %}<button class="botao principal" type="submit">Salvar categorias</button> <button class="botao" type="button" id="cancelarCategorias">Cancelar</button>{% endif %}</fieldset></form></details></section>
+{% if usar_grupos %}{% include 'estoque/associacoes_grupos.html' %}{% else %}<section class="painel painel-especificos" id="produtosEspecificos"><div class="acoes"><h2>Produtos específicos</h2><span class="afinidade-cor" data-afinidade="especifico">{{ total_especificos }} vínculos individuais cadastrados</span></div><p>Busque no catálogo ativo pelo nome, código ou ID. Vincular aqui cria uma escolha individual para {{ segmento.nome }}, sem vincular os demais produtos da categoria.</p>
+<form method="get" class="filtros" id="buscaEspecificosForm"><input type="hidden" name="segmento" value="{{ segmento.pk }}"><input type="hidden" name="mostrar" value="buscar_especificos"><div><label for="buscaEspecificos">Nome ou código do produto</label><input id="buscaEspecificos" type="search" name="q" value="{% if modo_especificos %}{{ q }}{% endif %}" placeholder="Digite para localizar"></div><div><label for="categoriaEspecificos">Categoria (opcional)</label><select id="categoriaEspecificos" name="categoria"><option value="">Todo o catálogo ativo</option>{% for c in categorias_catalogo %}<option value="{{ c.pk }}" {% if modo_especificos and categoria_filtro == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.nome }}</option>{% endfor %}</select></div><button class="botao" type="submit">Buscar produtos específicos</button><a class="botao" href="{{ url_especificos }}">Ver vínculos individuais</a></form>
+</section>
+<section class="painel {% if modo_especificos %}painel-especificos{% endif %}" id="produtosSegmento" data-retorno="{{ retorno_produtos|yesno:'1,0' }}"><div class="acoes"><h2>{% if modo_especificos %}Produtos específicos de{% else %}Produtos de{% endif %} {{ segmento.nome }}</h2><span class="contador" id="totalEfetivo">{{ total_efetivo }} efetivamente associados</span></div><p><small>{{ total_excecoes }} exceções cadastradas. A contagem considera produtos ativos, categorias ativas e inclusões/exclusões; não é garantia de estoque disponível.</small></p>
+{% if modo_especificos %}<p><small>As ações desta lista são individuais. Mesmo um produto já associado pela categoria pode receber um vínculo específico, que permanece caso a categoria deixe de ser Principal/Complementar.</small></p>{% endif %}
+<p><a class="botao" href="{{ url_desvinculados }}">Desvinculados individualmente ({{ total_desvinculados }})</a></p>
+<form method="get" class="filtros" id="filtrosForm"><input type="hidden" name="segmento" value="{{ segmento.pk }}"><div><label for="busca">Produto ou código</label><input type="search" id="busca" name="q" value="{{ q }}" placeholder="Buscar produto"></div><div><label for="mostrar">Exibir</label><select name="mostrar" id="mostrar"><option value="associados" {% if mostrar == 'associados' %}selected{% endif %}>Efetivamente associados</option><option value="catalogo" {% if mostrar == 'catalogo' %}selected{% endif %}>Catálogo ativo — selecionar produtos</option><option value="buscar_especificos" {% if mostrar == 'buscar_especificos' %}selected{% endif %}>Busca de produtos específicos</option><option value="especificos" {% if mostrar == 'especificos' %}selected{% endif %}>Vinculados individualmente</option><option value="desvinculados" {% if mostrar == 'desvinculados' %}selected{% endif %}>Desvinculados individualmente</option><option value="excecoes" {% if mostrar == 'excecoes' %}selected{% endif %}>Exceções cadastradas</option></select></div>
+<div><label for="filtroCategoria">Categoria</label><select name="categoria" id="filtroCategoria"><option value="">Todas</option>{% for c in categorias_catalogo %}<option value="{{ c.pk }}" {% if categoria_filtro == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.nome }}</option>{% endfor %}</select></div>
+<div><label for="filtroAfinidade">Afinidade da categoria</label><select name="afinidade" id="filtroAfinidade"><option value="">Todas</option>{% for valor,rotulo in opcoes %}<option value="{{ valor }}" {% if afinidade_filtro == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></div>
+<button type="submit" class="botao">Buscar</button></form>
+<form method="post" id="produtosForm">{% csrf_token %}<input type="hidden" name="segmento" value="{{ segmento.pk }}"><input type="hidden" name="versao" value="{{ versao }}"><input type="hidden" name="operacao" value="{% if modo_especificos %}produtos_especificos{% else %}produtos{% endif %}">
+<fieldset {% if not pode_configurar %}disabled{% endif %}>
+{% if pode_configurar %}<div class="barra-produtos" id="barraProdutos"><div id="resultadoProdutos" aria-live="polite"></div>
+<div class="acoes"><strong id="quantidadeSelecionada" aria-live="polite">0 selecionados nesta página</strong></div>
+<div class="acoes" style="margin-top:7px"><button type="submit" name="acao" value="incluir" class="botao vincular" data-coletiva disabled>Vincular produtos</button><button type="submit" name="acao" value="excluir" class="botao desvincular" data-coletiva disabled>Desvincular produtos</button><button type="submit" name="acao" value="restaurar" class="botao remover-excecao" data-coletiva disabled>Remover exceção individual</button></div>
+<p class="efeito-remocao" id="efeitoRemocao">Remover uma exceção devolve a decisão à categoria: Principal/Complementar vinculam o produto ativo; Sem definição deixa o produto sem vínculo. A ação coletiva afeta somente os selecionados aos quais ela se aplica.</p>
+<details class="justificativa-produtos"><summary>Justificativa opcional</summary><input type="text" name="justificativa" maxlength="240" aria-label="Justificativa da alteração de produtos"></details>
+</div>{% endif %}
+<table><thead><tr><th>{% if pode_configurar %}<input id="selecionarPagina" type="checkbox" aria-label="Selecionar produtos desta página">{% endif %}</th><th>Produto</th><th>Categoria</th><th>Regra</th><th class="coluna-acoes">Ações</th></tr></thead><tbody>{% for linha in linhas %}<tr><td>{% if pode_configurar %}<input type="checkbox" name="produto_ids" value="{{ linha.produto.pk }}" data-vincular="{{ linha.pode_vincular|yesno:'1,0' }}" data-desvincular="{{ linha.pode_desvincular|yesno:'1,0' }}" data-restaurar="{{ linha.pode_restaurar|yesno:'1,0' }}" data-restauracao-vincula="{{ linha.restauracao_vincula|yesno:'1,0' }}" aria-label="Selecionar {{ linha.produto.nome }}" {% if linha.marcado %}checked{% endif %}>{% endif %}</td><td class="produto"><strong>{{ linha.produto.nome }}</strong><span class="subtexto">#{{ linha.produto.pk }}{% if linha.produto.codigo %} · Código: {{ linha.produto.codigo }}{% endif %}{% if not linha.produto.ativo or linha.produto.excluido %} · indisponível para novas inclusões{% endif %}</span><span class="subtexto categoria-origem-mobile">Categoria: {{ linha.produto.categoria|default:'Sem categoria' }}</span>
+
+</td><td>{{ linha.produto.categoria|default:'Sem categoria' }}</td><td>{% if linha.excecao == 'excluir' %}<span class="regra-excluida">Excluído individualmente</span><small class="subtexto">Categoria: {{ linha.rotulo_afinidade }}</small>{% elif linha.excecao == 'incluir' %}<span class="afinidade-cor" data-afinidade="especifico">Vinculado individualmente</span><small class="subtexto">Categoria: {{ linha.rotulo_afinidade }}</small>{% else %}<span class="afinidade-cor" data-afinidade="{{ linha.afinidade }}">{% if linha.vinculado %}Pela categoria · {% endif %}{{ linha.rotulo_afinidade }}</span>{% endif %}{% if linha.excecao %}<small class="linha-efeito">Remover exceção: {% if linha.restauracao_vincula %}ficará vinculado pela categoria.{% else %}ficará sem vínculo enquanto não houver outra regra aplicável.{% endif %}</small>{% endif %}{% if linha.justificativa %}<small class="subtexto">{{ linha.justificativa }}</small>{% endif %}</td><td class="coluna-acoes">{% if pode_configurar %}<div class="linha-acoes">{% if linha.pode_vincular %}<button type="submit" name="acao_linha" value="incluir:{{ linha.produto.pk }}" class="botao vincular" title="Vincular somente {{ linha.produto.nome }}">Vincular</button>{% elif linha.pode_desvincular %}<button type="submit" name="acao_linha" value="excluir:{{ linha.produto.pk }}" class="botao desvincular" title="Desvincular somente {{ linha.produto.nome }}">Desvincular</button>{% endif %}{% if linha.pode_restaurar %}<button type="submit" name="acao_linha" value="restaurar:{{ linha.produto.pk }}" class="botao remover-excecao">Remover exceção</button>{% endif %}</div>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">{% if mostrar == 'buscar_especificos' and not q and not categoria_filtro %}Digite um nome/código ou selecione uma categoria para buscar no catálogo ativo.{% else %}Nenhum produto neste filtro. Utilize a busca de produtos específicos para localizar novas vinculações.{% endif %}</td></tr>{% endfor %}</tbody></table>
+</fieldset></form>
+<div class="acoes" style="margin-top:12px"><small>{{ pagina.paginator.count }} produtos no filtro · página {{ pagina.number }} de {{ pagina.paginator.num_pages }}. Seleções não salvas não acompanham a troca de página.</small><div>{% if pagina.has_previous %}<a class="botao" href="?{{ paginacao_parametros }}&pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %} {% if pagina.has_next %}<a class="botao" href="?{{ paginacao_parametros }}&pagina={{ pagina.next_page_number }}">Próxima</a>{% endif %}</div></div>
+</section>{% endif %}{% endif %}{% endif %}
+</main>
+<script>
+(() => {
+  const form = document.getElementById('categoriasForm');
+  const seletor = document.getElementById('segmento');
+  const trocar = document.getElementById('segmentoForm');
+  const detalhes = document.getElementById('categorias');
+  if (!form || !seletor || !detalhes) return;
+  const campos = [...form.querySelectorAll('select[name^="cat_"]')];
+  const aviso = document.getElementById('alteracoesPendentes');
+  let pendente = false;
+  let saindo = false;
+  const chave = 'associacoes-categorias-abertas-' + seletor.dataset.carregado;
+
+
+  function atualizar() {
+    const contagens = {principal:0, complementar:0, sem:0};
+    campos.forEach(campo => {campo.dataset.afinidade = campo.value;contagens[campo.value]++;});
+    document.querySelectorAll('[data-contagem-categorias]').forEach(el => {
+      el.textContent = contagens[el.dataset.contagemCategorias];
+    });
+    pendente = campos.some(campo => campo.value !== campo.dataset.salva);
+    aviso.hidden = !pendente;
+  }
+  campos.forEach(campo => campo.addEventListener('change', atualizar));
+  atualizar();
+  const configuracao = document.getElementById('camposCategorias');
+  document.getElementById('editarCategorias')?.addEventListener('click', event => {
+    event.preventDefault();
+    if (configuracao && true && document.getElementById('cancelarCategorias')) {
+      configuracao.disabled = false;detalhes.open = true;
+    } else detalhes.open = !detalhes.open;
+  });
+  document.getElementById('cancelarCategorias')?.addEventListener('click', () => {
+    campos.forEach(campo => campo.value = campo.dataset.salva);
+    atualizar();configuracao.disabled = true;detalhes.open = false;
+  });
+  window.addEventListener('associacoes:antes-salvar', event => {
+    if (!permitirSaida()) event.preventDefault(); else saindo = true;
+  });
+  function permitirSaida() {
+    return !pendente || confirm('Existem afinidades ainda não salvas. Deseja continuar sem salvar essas alterações?');
+  }
+  trocar.addEventListener('submit', event => {
+    if (!permitirSaida()) {event.preventDefault();seletor.value = seletor.dataset.carregado;return;}
+    saindo = true;
+    document.querySelectorAll('.associacoes form[method="post"] input,.associacoes form[method="post"] button,.associacoes form[method="post"] select').forEach(el => el.disabled = true);
+  });
+  seletor.addEventListener('change', () => trocar.requestSubmit());
+  form.addEventListener('submit', () => {saindo = true;});
+  ['produtosForm','filtrosForm','buscaEspecificosForm'].forEach(id => {
+    document.getElementById(id)?.addEventListener('submit', event => {
+      if (!permitirSaida()) {event.preventDefault();return;}
+      saindo = true;
+    });
+  });
+  window.addEventListener('beforeunload', event => {
+    if (pendente && !saindo) {event.preventDefault();event.returnValue = '';}
+  });
+})();
+</script>
+<script>
+(() => {
+  const form = document.getElementById('produtosForm');
+  if (!form) return;
+  const checks = [...form.querySelectorAll('[name=produto_ids]')];
+  const todos = document.getElementById('selecionarPagina');
+  const contador = document.getElementById('quantidadeSelecionada');
+  const ajuda = document.getElementById('efeitoRemocao');
+  const mapa = {incluir:'vincular', excluir:'desvincular', restaurar:'restaurar'};
+  const chave = 'associacoes-retorno-produtos-' + document.getElementById('segmento').dataset.carregado;
+  function atualizar() {
+    const selecionados = checks.filter(c => c.checked);
+    const contagens = {};
+    Object.entries(mapa).forEach(([acao,flag]) => {
+      const n = selecionados.filter(c => c.dataset[flag] === '1').length;
+      contagens[acao] = n;
+      const botao = form.querySelector('[data-coletiva][value="'+acao+'"]');
+      if (botao) {botao.disabled = n === 0;botao.title = 'Aplicável a '+n+' dos '+selecionados.length+' selecionados. Os demais serão preservados.';}
+    });
+    if (contador) contador.textContent = selecionados.length+' selecionados nesta página · Vincular: '+contagens.incluir+' · Desvincular: '+contagens.excluir+' · Remover exceção: '+contagens.restaurar;
+    if (todos) {todos.checked = checks.length>0 && checks.every(c=>c.checked);todos.indeterminate = selecionados.length>0 && !todos.checked;}
+    if (ajuda) {
+      const exs = selecionados.filter(c=>c.dataset.restaurar === '1');
+      const ligados = exs.filter(c=>c.dataset.restauracaoVincula === '1').length;
+      ajuda.textContent = exs.length ? 'Ao remover as exceções selecionadas: '+ligados+' produto(s) ficarão vinculados pela categoria e '+(exs.length-ligados)+' ficarão sem vínculo/indisponíveis. Somente os produtos com exceção serão alterados.' : 'Remover uma exceção devolve a decisão à categoria: Principal/Complementar vinculam o produto ativo; Sem definição deixa o produto sem vínculo. Cada ação coletiva afeta somente os selecionados aos quais ela se aplica.';
+    }
+  }
+  if (todos) todos.addEventListener('change',()=>{checks.forEach(c=>c.checked=todos.checked);atualizar();});
+  checks.forEach(c=>c.addEventListener('change',atualizar));
+  atualizar();
+  form.addEventListener('submit', event => {
+    if (event.defaultPrevented) return;
+    const linha = event.submitter?.closest('tr') || checks.find(c=>c.getBoundingClientRect().top>=0 && c.getBoundingClientRect().top<innerHeight)?.closest('tr');
+    const produto = linha?.querySelector('[name=produto_ids]')?.value;
+    try {sessionStorage.setItem(chave, JSON.stringify({y:window.scrollY,caminho:location.pathname,produto:produto,topo:linha?.getBoundingClientRect().top}));} catch (_) {}
+  });
+  try {
+    const retorno = JSON.parse(sessionStorage.getItem(chave) || 'null');
+    sessionStorage.removeItem(chave);
+    if (retorno && retorno.caminho===location.pathname && document.getElementById('produtosSegmento').dataset.retorno==='1' && document.querySelector('.associacoes .sucesso')) {
+      const destino = document.getElementById('resultadoProdutos');
+      if (destino) document.querySelectorAll('.associacoes .sucesso').forEach(el=>destino.append(el));
+      if (Number.isFinite(retorno.y)) requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const linha = checks.find(c=>c.value===retorno.produto)?.closest('tr');
+        const y = linha && Number.isFinite(retorno.topo) ? window.scrollY+linha.getBoundingClientRect().top-retorno.topo : retorno.y;
+        window.scrollTo({top:Math.max(0,Math.min(y,document.documentElement.scrollHeight-innerHeight)),behavior:'instant'});
+      }));
+    }
+  } catch (_) {}
+})();
+</script>
+<script src="{% static 'estoque/js/associacoes_grupos.js' %}" defer></script>
+{% endblock %}

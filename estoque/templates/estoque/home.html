@@ -1928,6 +1928,9 @@ align-items: center;
         <a href="{% url 'estoque:lixeira' %}" class="btn-tarja btn-tarja-perigo">
           Ver Lixeira
         </a>
+        {% if request.user.is_superuser or perms.estoque.view_associacaocategoriasegmento %}
+        <a href="{% url 'estoque:associacoes_comerciais' %}" class="btn-acao-principal-painel">Associações comerciais</a>
+        {% endif %}
       </div>
     </section>
   </div>
