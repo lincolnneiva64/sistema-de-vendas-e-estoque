@@ -1,10 +1,10 @@
 {
-  "published_commit": "5274dfcc7e419be4d38df5e82d1dab5970dee2bc",
+  "published_commit": "fefff14353b0cd5842a416ed8fa63adab4e155e1",
   "reviewed_changes": {
     "estoque/admin.py": "f6c6fb42a18c590129ba3bcbbd4f52899cb4ce54ba94a47e5e15e1f1a7d1fe05",
     "estoque/forms.py": "9fd586f84b87f84e62ca51a42b3ade946fda10554f19037b5c7d4bf21de6d975",
     "estoque/models.py": "488fdeedf1c45a2860a09329e766e9c86da6513754c2579dd1262a7413aec46c",
-    "estoque/views.py": "40ab6b7ad7129b1f2cd662e0ac1bd61f49e1cb942274d3d33c414c1f4c52d5c6",
+    "estoque/views.py": "e208569294b01ed0466f0cd27c62a58f349e80609361857f486d1219c526a4a0",
     "manage.py": "52c355d82ba1320697471860fc0304d6876e83ef726602a0803df2a6a0279df2",
     "estoque/templates/estoque/clientes.html": "50979aca525e2eccaf9b455a3fd8bf9259245d7337ca482396cc686f753c6d11",
     "estoque/templates/estoque/clientes_consulta.html": "b5c58b2466e33827cdf76da6573ce131f494020fecc885b32fc4df9c35290202",
@@ -34,6 +34,7 @@
     "estoque/dados/associacoes_comerciais_iniciais.json": "d461320acc47ee069e2ab509147507aa3e14ba8521f6980784309045ca02e179",
     "docs/plano-inteligencia-comercial.md": "68e3a465fad05be89de13d368c5aa981eb41e7e806bea804e4197216a8554b49",
     "docs/associacoes-comerciais-matriz-inicial.csv": "81a56f4767908c7af3cd7070096ef040ecdf9c814c700417e15a9c44e22ebcda",
-    "docs/associacoes-comerciais-excecoes-iniciais.csv": "94bb4848e5393d71bacae9856c0e48bb6c5219078215d21e7b2dcf7ea6d4af5b"
+    "docs/associacoes-comerciais-excecoes-iniciais.csv": "94bb4848e5393d71bacae9856c0e48bb6c5219078215d21e7b2dcf7ea6d4af5b",
+    "estoque/tests_compra_reenvio_finalizacao.py": "3a448978676380a27476213a18b13454568fec0880815ab589dbc3fc40fec9d9"
   }
 }

@@ -12470,6 +12470,12 @@ def _retorno_compra(request, nome, **kwargs):
     return redirect(nome, **kwargs)
 
 
+def _retorno_reenvio_finalizacao_compra(request, compra):
+    if compra.status == Compra.STATUS_FINALIZADA and compra.lista_fornecedor_id:
+        return _retorno_compra(request, "estoque:compras_lista")
+    return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+
+
 def _compra_decisao_rejeitada(request, compra, dados, erro, finalizando=False):
     if request.headers.get('X-Compra-Decisao') == '1':
         return JsonResponse(dict(ok=False, erro=str(erro), revisar_precos=True), status=409)
@@ -12665,7 +12671,7 @@ def compra_editar(request, pk):
         return render(request, "estoque/compras_nova.html", contexto)
     if not _compra_editavel_ou_redireciona(compra):
         messages.warning(request, "Compra finalizada deve ser editada pela correcao de itens.")
-        return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+        return _retorno_reenvio_finalizacao_compra(request, compra)
 
     if request.method == "POST":
         acao = request.POST.get("acao_compra") or "salvar_rascunho"
@@ -12679,7 +12685,7 @@ def compra_editar(request, pk):
             with transaction.atomic(), bloquear_catalogo():
                 compra = Compra.objects.select_for_update().get(pk=compra.pk)
                 if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                    return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+                    return _retorno_reenvio_finalizacao_compra(request, compra)
                 compra.status = Compra.STATUS_RASCUNHO
                 compra.save(update_fields=["status", "atualizado_em"])
             messages.success(request, "Compra voltou para a edicao dos itens.")
@@ -12696,7 +12702,7 @@ def compra_editar(request, pk):
             with transaction.atomic(), bloquear_catalogo():
                 compra = Compra.objects.select_for_update().get(pk=compra.pk)
                 if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                    return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+                    return _retorno_reenvio_finalizacao_compra(request, compra)
                 _salvar_compra_e_itens(compra, dados, status)
                 _salvar_pagamento_nota_compra(request, compra, dados)
                 if acao == "finalizar":
@@ -12750,7 +12756,7 @@ def compra_editar(request, pk):
 def compra_finalizar(request, pk):
     compra = get_object_or_404(Compra.objects.prefetch_related("itens__produto"), pk=pk)
     if not _compra_editavel_ou_redireciona(compra):
-        return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+        return _retorno_reenvio_finalizacao_compra(request, compra)
 
     if request.method == "POST":
         acao = request.POST.get("acao_compra")
@@ -12758,7 +12764,7 @@ def compra_finalizar(request, pk):
             with transaction.atomic(), bloquear_catalogo():
                 compra = Compra.objects.select_for_update().get(pk=compra.pk)
                 if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                    return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+                    return _retorno_reenvio_finalizacao_compra(request, compra)
                 compra.status = Compra.STATUS_RASCUNHO
                 compra.save(update_fields=["status", "atualizado_em"])
             messages.success(request, "Compra voltou para a edicao dos itens.")
@@ -12793,7 +12799,7 @@ def compra_finalizar(request, pk):
                 with transaction.atomic(), bloquear_catalogo():
                     compra = Compra.objects.select_for_update().get(pk=compra.pk)
                     if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                        return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+                        return _retorno_reenvio_finalizacao_compra(request, compra)
                     etapa_finalizacao_compra('salvar_itens_plano')
                     _salvar_compra_e_itens(compra, dados, Compra.STATUS_RASCUNHO)
                     _salvar_pagamento_nota_compra(request, compra, dados)
@@ -12823,7 +12829,7 @@ def compra_finalizar(request, pk):
         with transaction.atomic(), bloquear_catalogo():
             compra = Compra.objects.select_for_update().get(pk=compra.pk)
             if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
+                return _retorno_reenvio_finalizacao_compra(request, compra)
             compra.status = Compra.STATUS_RASCUNHO
             compra.save(update_fields=["status", "atualizado_em"])
     return render(
