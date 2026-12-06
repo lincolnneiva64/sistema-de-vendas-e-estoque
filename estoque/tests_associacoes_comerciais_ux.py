@@ -28,12 +28,12 @@ class AssociacoesUXTests(Base,TestCase):
         r=self.client.get(self.url,{'segmento':self.bar.pk})
         faixas={f['valor']:f for f in r.context['resumo_afinidades']}
         self.assertEqual(r.context['total_efetivo'],4)
-        self.assertEqual({k:v['quantidade_categorias'] for k,v in faixas.items()},dict(principal=1,complementar=1,sem=2))
-        self.assertEqual({k:v['quantidade_produtos'] for k,v in faixas.items()},dict(principal=1,complementar=1,sem=0))
+        self.assertEqual({k:v['quantidade_categorias'] for k,v in faixas.items()},dict(principal=1,complementar=1,individual=1,sem=1))
+        self.assertEqual({k:v['quantidade_produtos'] for k,v in faixas.items()},dict(principal=1,complementar=1,individual=1,sem=1))
         self.assertEqual(r.context['especificos_ativos'],2)
         self.assertNotContains(r,'name="produto_ids" value="'+str(self.p3.pk)+'"')
         linhas={l['produto'].pk:l for l in r.context['linhas']}
-        self.assertEqual(linhas[self.p4.pk]['afinidade'],'sem')
+        self.assertEqual(linhas[self.p4.pk]['afinidade'],'individual')
         self.assertEqual(linhas[self.p5.pk]['afinidade'],'sem')
         self.assertEqual(linhas[self.p5.pk]['excecao'],'incluir')
 
@@ -58,7 +58,7 @@ class AssociacoesUXTests(Base,TestCase):
         self.assertEqual(LogEntry.objects.count(),antes)
 
     def test_filtros_categoria_afinidade_catalogo_excecoes_e_paginacao(self):
-        for afinidade,pks in [('principal',[self.p1.pk]),('complementar',[self.p2.pk]),('individual',[self.p4.pk,self.p5.pk]),('sem',[self.p4.pk,self.p5.pk])]:
+        for afinidade,pks in [('principal',[self.p1.pk]),('complementar',[self.p2.pk]),('individual',[self.p4.pk]),('sem',[self.p5.pk])]:
             r=self.client.get(self.url,{'segmento':self.bar.pk,'afinidade':afinidade})
             self.assertEqual({l['produto'].pk for l in r.context['linhas']},set(pks))
             self.assertEqual(r.context['pagina'].paginator.count,len(pks))

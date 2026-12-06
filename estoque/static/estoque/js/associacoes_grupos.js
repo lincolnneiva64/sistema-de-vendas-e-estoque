@@ -35,10 +35,7 @@
   const count = () => Object.keys(drafts).length;
   const chosen = d => d.escolha === 'categoria' ? d.herda : d.escolha;
   function inScope(form) {
-    const group=form.closest('details[data-chave]').dataset.chave;
     return Object.entries(drafts).filter(([,d]) => {
-      if (group.startsWith('especificos')) return d.grupo?.startsWith('especificos');
-      if (group==='desvinculados') return d.grupo===group;
       return String(d.categoria)===form.dataset.categoria && (!form.dataset.familia || d.familia===form.dataset.familia);
     });
   }

@@ -82,7 +82,7 @@ class AcoesProdutosTests(Base,TestCase):
     def test_botoes_textos_aplicabilidade_e_get_sem_alteracoes(self):
         antes=(list(A.objects.order_by('pk').values()),list(E.objects.order_by('pk').values()))
         r=self.client.get(self.url,{'segmento':self.bar.pk,'mostrar':'catalogo','fragmento':1})
-        for texto in ('Marcar todos','Desmarcar todos','Salvar alterações','Cancelar alterações','Sem definição'):
+        for texto in ('Marcar todos','Desmarcar todos','Salvar alterações','Cancelar alterações','Seleção individual'):
             self.assertContains(r,texto)
         self.assertContains(r,'data-salvar-vinculos disabled',count=1)
         self.assertNotContains(r,'name="acao_linha"')

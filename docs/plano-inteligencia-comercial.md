@@ -33,15 +33,20 @@ o motor operacional nesta entrega.
 
 ## Três afinidades e estratégias futuras — 05/12/2026
 
-Esta decisão atualiza a apresentação anterior de quatro afinidades: categorias
-oferecem somente **Principal** (verde), **Complementar** (azul) e **Sem definição**
-(cinza, sem vínculo automático). Produtos específicos possuem configuração
-independente, identificada em amarelo. Os registros legados `individual` e `sem`
-continuam preservados e são apresentados como Sem definição: não há conversão
-cadastral nem migration nesta entrega. Inclusões e exclusões individuais continuam
-com precedência sobre a categoria; remover a exceção restaura sua regra atual.
-Um vínculo individual não associa os demais produtos da categoria e sua remoção
-pode manter o produto associado se a categoria for Principal/Complementar.
+Atualização aprovada em 06/12/2026: a configuração operacional é única por
+categoria cadastral e, quando existente, família comercial. Não há mais áreas
+independentes de produtos específicos ou desvinculados. Todos os produtos ativos
+e não excluídos são acessíveis em sua categoria, inclusive os com exceções salvas.
+Produtos inativos/excluídos ficam fora dessas listas, sem remover suas associações.
+
+As quatro afinidades existentes são preservadas e editáveis: **Principal**
+(verde), **Complementar** (azul), **Seleção individual** (dourado) e **Sem associação**
+(cinza). As duas últimas não vinculam automaticamente produtos. O checkbox mostra
+o vínculo efetivo; o salvamento administra internamente somente as exceções
+necessárias. Inclusões e exclusões já registradas continuam com precedência sobre
+a categoria, sem conversão cadastral ou migration. Restaurar a regra da categoria
+continua como ação secundária. Um produto aparece uma única vez na configuração
+de cada segmento; múltiplos segmentos continuam independentes.
 
 As estratégias abaixo são planejamento para etapa posterior, não alteração das
 recomendações operacionais atuais:

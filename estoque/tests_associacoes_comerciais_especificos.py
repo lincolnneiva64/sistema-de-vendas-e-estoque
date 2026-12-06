@@ -1,4 +1,4 @@
-"""Três opções visuais e vínculos independentes, sem converter registros legados."""
+"""Quatro afinidades e vínculos individuais preservados dentro das categorias."""
 from django.test import TestCase
 from django.contrib.admin.models import LogEntry
 from .tests_associacoes_comerciais import Base, produto
@@ -11,14 +11,14 @@ class ProdutosEspecificosTests(Base, TestCase):
         return self.client.post(self.url+'?segmento='+str(self.bar.pk), {
             'segmento':self.bar.pk,'versao':svc.versao(svc.estado(self.bar.pk)), **dados},follow=True)
 
-    def test_tres_opcoes_preservam_registro_individual_legado_e_exclusoes(self):
+    def test_quatro_opcoes_preservam_registro_individual_e_exclusoes(self):
         self.salvar(afinidades={self.beb.pk:'individual',self.desc.pk:'principal'})
         self.salvar(produto_ids=[self.p2.pk],acao='excluir')
         antes=svc.estado(self.bar.pk)
         logs=LogEntry.objects.count()
         r=self.client.get(self.url,{'segmento':self.bar.pk})
-        self.assertEqual([v for v,_ in r.context['opcoes']],['principal','complementar','sem'])
-        r=self.post(operacao='categorias',**{'cat_'+str(self.beb.pk):'sem','cat_'+str(self.desc.pk):'principal'})
+        self.assertEqual([v for v,_ in r.context['opcoes']],['principal','complementar','individual','sem'])
+        r=self.post(operacao='categorias',**{'cat_'+str(self.beb.pk):'individual','cat_'+str(self.desc.pk):'principal'})
         self.assertEqual(r.status_code,200)
         self.assertEqual(svc.estado(self.bar.pk),antes)
         self.assertEqual(LogEntry.objects.count(),logs)

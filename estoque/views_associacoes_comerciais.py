@@ -40,8 +40,8 @@ def administrar(request):
             if request.POST.get('operacao') == 'categorias':
                 afinidades = {int(k[4:]):v for k,v in request.POST.items() if k.startswith('cat_')}
                 if any(a not in dict(servico.AFINIDADES_INTERFACE) for a in afinidades.values()):
-                    raise ValidationError('Escolha Principal, Complementar ou Sem definição.')
-                salvo = servico.salvar(segmento.pk,usuario=request.user,token=request.POST.get('versao',''),afinidades=afinidades,_tres_afinidades=True)
+                    raise ValidationError('Escolha uma das quatro afinidades comerciais.')
+                salvo = servico.salvar(segmento.pk,usuario=request.user,token=request.POST.get('versao',''),afinidades=afinidades)
             elif request.POST.get('operacao') == 'vinculos':
                 escolhas=json.loads(request.POST.get('vinculos','{}'))
                 if not isinstance(escolhas,dict) or any(not k.isdigit() or len(k)>18 for k in escolhas):
@@ -125,15 +125,13 @@ def administrar(request):
     for valor,rotulo in opcoes:
         nomes = [c.nome+(' (inativa)' if not c.ativa else '') for c in categorias if afinidades.get(c.pk,'sem')==valor]
         resumo.append({'valor':valor,'rotulo':rotulo,'nomes':nomes,'quantidade_categorias':len(nomes),
-            'quantidade_produtos':sum(g['total'] for g in grupos if g['origem_associacao']==valor)})
+            'quantidade_produtos':sum(g['total'] for g in grupos if afinidade_categoria(g['categoria'])==valor)})
     busca = request.GET.get('q','').strip()[:120]
     modo = request.GET.get('mostrar','associados')
     if modo not in ('associados','catalogo','excecoes','desvinculados','especificos','buscar_especificos'):
         modo = 'associados'
     categoria_filtro = request.GET.get('categoria','')
     afinidade_filtro = request.GET.get('afinidade','')
-    if afinidade_filtro=='individual':
-        afinidade_filtro='sem'  # Links anteriores continuam abrindo sem mudar dados.
     if (categoria_filtro and categoria_filtro not in por_id) or (afinidade_filtro and afinidade_filtro not in rotulos):
         return HttpResponseBadRequest('Filtro de categoria ou afinidade inválido.')
     produtos = efetivos
@@ -147,6 +145,9 @@ def administrar(request):
         produtos = Produto.objects.filter(pk__in=incluidos).order_by('nome','pk')
     elif modo == 'buscar_especificos':
         produtos = Produto.objects.filter(ativo=True,excluido=False).order_by('nome','pk') if busca or categoria_filtro else Produto.objects.none()
+    # Inclusive nos endereços antigos: uma inclusão registrada não torna um
+    # produto inativo/excluído elegível para configuração operacional.
+    produtos = produtos.filter(ativo=True,excluido=False)
     if categoria_filtro:
         produtos = produtos.filter(categoria=por_id[categoria_filtro].nome)
     if afinidade_filtro:
@@ -213,7 +214,7 @@ def administrar(request):
     def url_grupo(**filtros):
         return request.path+'?'+urlencode({'segmento':segmento.pk,'mostrar':'catalogo','fragmento':'1','navegacao':'grupos',**filtros})
     agrupadas=[]
-    for c in sorted(categorias,key=lambda c:({'principal':0,'complementar':1,'sem':2}[afinidades.get(c.pk,'sem')],c.nome.casefold(),c.pk)):
+    for c in sorted(categorias,key=lambda c:({'principal':0,'complementar':1,'individual':2,'sem':3}[afinidades.get(c.pk,'sem')],c.nome.casefold(),c.pk)):
         grupos_cat=[g for g in grupos if g['categoria']==c.nome]
         totais=[g for g in catalogo if g['categoria']==c.nome]
         afin=afinidades.get(c.pk,'sem')

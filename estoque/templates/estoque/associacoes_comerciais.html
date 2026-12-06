@@ -12,7 +12,7 @@
 .associacoes .afinidade-cor{font-weight:750;border:1px solid;border-radius:8px;padding:5px 8px;display:inline-block}
 .associacoes .afinidade-cor[data-afinidade=principal]{background:#15803D;border-color:#15803D;color:#fff}
 .associacoes .afinidade-cor[data-afinidade=complementar]{background:#2563EB;border-color:#2563EB;color:#fff}
-.associacoes .afinidade-cor[data-afinidade=especifico]{background:#B45309;border-color:#B45309;color:#fff}
+.associacoes .afinidade-cor[data-afinidade=especifico],.associacoes .afinidade-cor[data-afinidade=individual]{background:#B45309;border-color:#B45309;color:#fff}
 .associacoes .afinidade-cor[data-afinidade=sem]{background:#64748B;border-color:#64748B;color:#fff;font-weight:600}
 .associacoes .legenda{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.associacoes .legenda .afinidade-cor{font-size:12px}
 .associacoes .resumo-salvo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}.associacoes .resumo-faixa{border:1px solid #e0e6ee;border-radius:8px;padding:8px;overflow-wrap:anywhere}.associacoes .resumo-faixa p{font-size:12px;margin-bottom:0}
@@ -28,6 +28,7 @@
 
 .associacoes .resumo-faixa[data-afinidade=principal]{background:#15803D;border-color:#15803D;color:#fff}
 .associacoes .resumo-faixa[data-afinidade=complementar]{background:#2563EB;border-color:#2563EB;color:#fff}
+.associacoes .resumo-faixa[data-afinidade=individual]{background:#B45309;border-color:#B45309;color:#fff}
 .associacoes select.afinidade-cor option{background:#fff;color:#172033}
 @media(max-width:650px){
 .associacoes #produtosForm table,.associacoes #produtosForm tbody{display:block}
@@ -66,11 +67,11 @@
 {% if not segmento.ativo %}<p class="aviso">Segmento inativo: não gera produtos efetivamente associados.</p>{% endif %}
 <section class="painel"><h2>Afinidades de {{ segmento.nome }}</h2><small>Configuração salva</small>
 <div class="resumo-salvo" id="resumoSalvo">{% for faixa in resumo_afinidades %}{% if faixa.valor != 'sem' %}<div class="resumo-faixa" data-afinidade="{{ faixa.valor }}"><span class="afinidade-cor" data-afinidade="{{ faixa.valor }}">{{ faixa.rotulo }}</span><p>{% for nome in faixa.nomes %}{{ nome }}{% if not forloop.last %} · {% endif %}{% empty %}Nenhuma categoria{% endfor %}</p></div>{% endif %}{% endfor %}</div>
-<div class="legenda" id="legendaAfinidades" aria-label="Quantidade de categorias e produtos por afinidade">{% for faixa in resumo_afinidades %}<span class="afinidade-cor" data-afinidade="{{ faixa.valor }}">{{ faixa.rotulo }}: <span data-contagem-categorias="{{ faixa.valor }}">{{ faixa.quantidade_categorias }}</span> categorias{% if faixa.valor != 'sem' %} · <span data-contagem-produtos="{{ faixa.valor }}">{{ faixa.quantidade_produtos }}</span> pela categoria{% else %} · sem vínculo automático{% endif %}</span>{% endfor %}<span class="afinidade-cor" data-afinidade="especifico">Produtos específicos: {{ especificos_ativos }} ativos</span></div>
-<p><small>Contagens conforme a configuração salva. Vínculos individuais são contados separadamente, sem duplicar os produtos vinculados pela categoria.</small></p>
+<div class="legenda" id="legendaAfinidades" aria-label="Quantidade de categorias e produtos por afinidade">{% for faixa in resumo_afinidades %}<span class="afinidade-cor" data-afinidade="{{ faixa.valor }}">{{ faixa.rotulo }}: <span data-contagem-categorias="{{ faixa.valor }}">{{ faixa.quantidade_categorias }}</span> categorias · <span data-contagem-produtos="{{ faixa.valor }}">{{ faixa.quantidade_produtos }}</span> produtos vinculados</span>{% endfor %}</div>
+<p><small>Contagens conforme a configuração salva, considerando as escolhas individuais dentro de cada categoria, sem duplicar produtos.</small></p>
 <div class="aviso" id="alteracoesPendentes" role="status" hidden>Alterações ainda não salvas. As cores e a contagem de categorias refletem sua edição; a lista, as quantidades de produtos e o resumo acima continuam mostrando a configuração salva.</div>
 <details id="categorias" {% if abrir_categorias %}open{% endif %}><summary id="editarCategorias">Editar categorias</summary>
-<p><small>Principal e Complementar associam produtos ativos da categoria. Sem definição não vincula produtos automaticamente. Produtos específicos são configurados independentemente, na seção amarela. Desvincular afeta somente este segmento, não o histórico individual do cliente.</small></p>
+<p><small>Principal e Complementar vinculam automaticamente produtos ativos da categoria. Seleção individual e Sem associação permitem escolher os produtos, sem vínculo automático. Em qualquer categoria, marque ou desmarque os produtos e salve as alterações. Desvincular afeta somente este segmento, não o histórico individual do cliente.</small></p>
 <form method="post" id="categoriasForm">{% csrf_token %}<input type="hidden" name="segmento" value="{{ segmento.pk }}"><input type="hidden" name="versao" value="{{ versao }}"><input type="hidden" name="operacao" value="categorias">
 <fieldset id="camposCategorias" {% if not pode_configurar or not abrir_categorias %}disabled{% endif %}><div class="grade">{% for item in categorias %}<label class="categoria"><span>{{ item.objeto.nome }}{% if not item.objeto.ativa %}<small class="subtexto">Categoria inativa</small>{% endif %}</span><select class="afinidade-cor" name="cat_{{ item.objeto.pk }}" data-afinidade="{{ item.afinidade }}" data-salva="{{ item.salva }}" aria-label="Afinidade de {{ item.objeto.nome }}">{% for valor,rotulo in opcoes %}<option value="{{ valor }}" {% if valor == item.afinidade %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></label>{% endfor %}</div>
 {% if pode_configurar %}<button class="botao principal" type="submit">Salvar categorias</button> <button class="botao" type="button" id="cancelarCategorias">Cancelar</button>{% endif %}</fieldset></form></details></section>
@@ -90,7 +91,7 @@
 
 
   function atualizar() {
-    const contagens = {principal:0, complementar:0, sem:0};
+    const contagens = {principal:0, complementar:0, individual:0, sem:0};
     campos.forEach(campo => {campo.dataset.afinidade = campo.value;contagens[campo.value]++;});
     document.querySelectorAll('[data-contagem-categorias]').forEach(el => {
       el.textContent = contagens[el.dataset.contagemCategorias];
@@ -130,5 +131,5 @@
 })();
 </script>
 
-<script src="{% static 'estoque/js/associacoes_grupos.js' %}?v=vinculos-3" defer></script>
+<script src="{% static 'estoque/js/associacoes_grupos.js' %}?v=categorias-unicas-1" defer></script>
 {% endblock %}

@@ -1,19 +1,15 @@
 {
-  "published_commit": "b3d33ac63c1fcd7ec83b88dfbba6e483e063514e",
+  "published_commit": "6d5933a6cb20d0d3b69924271d4f2730401aa6ae",
   "reviewed_changes": {
-    "AGENTS.md": "336e8f382ac93ccfe842f8f98b3335455f98f6e5f39f85fe5294dd41e8db5620",
-    "estoque/services/associacoes_comerciais.py": "a92fc908cb9475cf2fd91b9209dbb4e701f8ceb4c78d487348e976cd8f354df8",
-    "estoque/static/estoque/js/associacoes_grupos.js": "e35827f10f05cf0e6d5f8c38be59d1e1dc6aebbffe7be7ff0d441f52201ae082",
-    "estoque/templates/estoque/associacoes_comerciais.html": "da28eaab6cfd89352f33627f082a918155da6000b57f17c37742eb97dff05b2c",
-    "estoque/templates/estoque/associacoes_grupos.html": "15aebce56f27717973485f525a39434ca8268c605b14f66be88b85e4cdfc36ac",
-    "estoque/templates/estoque/associacoes_produtos_grupo.html": "f98a8d8e6f1e39606a7492cc888e4671699ef5378f98d5f8a378f3ac6f3b82a6",
-    "estoque/tests_associacoes_comerciais.py": "3f8ca0365f05103c98a9b1c472356cc8b6107b04f830af072ef3699defcf50de",
-    "estoque/tests_associacoes_comerciais_acoes.py": "63b2126c3bf39871c17065d138598a6878c18a9b66753ce9b0090ee4c1cb4e4e",
-    "estoque/tests_associacoes_comerciais_ux.py": "85ff5f4cbc6c050752c0a0a36506649bf904b79ef8841256d2e3ecade1436a9b",
-    "estoque/tests_associacoes_comerciais_vinculos.py": "e34ec8cc3f9ec7b07133d0f46a9aa2a0bfbf95c672c8667d0073146e1a884d49",
-    "estoque/tests_associacoes_salvamento_browser.py": "f55687f3851e8ef6732dad35ec4d99db6ade5d3eca5ce6706c1e831aaba8f77f",
-    "estoque/tests_associacoes_sincronizacao_js.py": "83ae91f4e68cc49a4ef053f1787518378b1918f3e7ff08d7671d21e83b7099a2",
-    "estoque/tests_associacoes_vinculos_json.py": "b84a36e687cc94fa1d661b282253c818c5f151959edbc3e2d374c8d6316b68b2",
-    "estoque/views_associacoes_comerciais.py": "eca69b1a4ae43a616c2a4e248f776a141a5ffcbc454a6b032328acb1439d0b83"
+    "docs/plano-inteligencia-comercial.md": "d8266f88728e046d1034cdf0a66a6c8562a436ce2802953de31f2d356cefc7bf",
+    "estoque/services/associacoes_comerciais.py": "af755938cd17e31b5989424c77032e9db0deb0a83a02c072e01cfe1a1ebec8a1",
+    "estoque/static/estoque/js/associacoes_grupos.js": "45176fcbddceba3641c1011d463d0af9b4139b263c1d116c26e68e7e8a757da7",
+    "estoque/templates/estoque/associacoes_comerciais.html": "be58208257047ae59f4b0a31042b2600057e14c76e2d47c2d7241aa37d993e87",
+    "estoque/templates/estoque/associacoes_grupos.html": "01e67680db5281158c1df7125c4e1033bd7f77b06a73bf92a853ede074da4466",
+    "estoque/tests_associacoes_categorias_unicas.py": "fd43b1dc81f5650eb934a9551df8a3d8df6faa139f3adfb1feb295bd03ab5571",
+    "estoque/tests_associacoes_comerciais_acoes.py": "8cd9dad669e967008b48dd20c1580515f0fb2756c6d870dd2d022c786197e28b",
+    "estoque/tests_associacoes_comerciais_especificos.py": "d80859f6893cbf195677e202f196998de700c87debce8cffc64701fce11215c5",
+    "estoque/tests_associacoes_comerciais_ux.py": "9108a8da7db6a30123492ad47c671f67783416891bb513e7f417800acd3bf961",
+    "estoque/views_associacoes_comerciais.py": "643d62c1ab931955dc12120531ed1f8614aa8eecc3299fab593e5d340be0896f"
   }
 }

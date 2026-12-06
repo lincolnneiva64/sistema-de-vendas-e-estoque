@@ -14,12 +14,12 @@ from estoque.models import (AssociacaoCategoriaSegmento as Associacao,
 VER = 'estoque.view_associacaocategoriasegmento'
 EDITAR = 'estoque.configurar_associacoescomerciais'
 HERDAVEIS = {'principal','complementar'}
-AFINIDADES_INTERFACE = [('principal','Principal'),('complementar','Complementar'),('sem','Sem definição')]
+AFINIDADES_INTERFACE = list(Associacao.Afinidade.choices)
 
 
 def afinidade_interface(valor):
-    # Compatibilidade de leitura: não converter registros antigos no banco.
-    return valor if valor in HERDAVEIS else 'sem'
+    # As quatro classificações existentes são preservadas sem conversão.
+    return valor if valor in dict(AFINIDADES_INTERFACE) else 'sem'
 
 
 def situacao_produto(produto, afinidade, excecao='', *, segmento_ativo=True):
