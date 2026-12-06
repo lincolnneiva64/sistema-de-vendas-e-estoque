@@ -49,12 +49,11 @@ window.criarSugestoesVenda = function (venda) {
       .sugestoes-venda .sugestao-aviso { color:#9c2c25; }
       .sugestoes-venda footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:0 12px 12px; }
       .sugestoes-venda footer [data-atualizar] { margin-left:auto; background:#fff; border-color:#cbd5e1; color:#52647a; font-size:13px; }
+      .sugestoes-venda-modos,.sugestoes-venda-filtros { display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px; }
+      .sugestoes-venda-filtros[hidden] { display:none; }
+      .sugestoes-venda-filtros select { max-width:100%;min-height:36px;font:inherit; }
+      .sugestoes-venda-modos [aria-pressed=true] { background:#153b80;color:#fff; }
       .sugestoes-venda :focus-visible { outline:2px solid #235b98; outline-offset:2px; }
-      @media(min-width:761px) {
-        body.sugestoes-venda-abertas .grade-itens col:first-child { width:30% !important; }
-        body.sugestoes-venda-abertas .grade-itens col:nth-child(2) { width:8% !important; }
-        body.sugestoes-venda-abertas .grade-itens col:nth-child(5) { width:38% !important; }
-      }
       @media(max-width:760px) { .sugestoes-venda { inset:auto 8px 8px; width:calc(100vw - 16px); max-height:70dvh; }
         .sugestoes-venda-lista { grid-template-columns:1fr; }
         .sugestoes-venda button,.sugestoes-venda input { min-height:44px; font-size:16px; } }
@@ -68,6 +67,7 @@ window.criarSugestoesVenda = function (venda) {
         <span class="sugestoes-venda-contagem" aria-live="polite"></span></div>
         <div class="sugestoes-venda-controles"><button type="button" data-mais hidden>Ver mais</button>
         <button type="button" data-fechar>Fechar</button></div></header>
+        <div class="sugestoes-venda-filtros" hidden><label>Categoria <select data-categoria><option value="">Todas</option></select></label><label>Família <select data-familia><option value="">Todas</option></select></label></div>
         <div class="sugestoes-venda-status" role="status" aria-live="polite"></div>
         <div class="sugestoes-venda-lista"></div>
         <footer><button type="button" data-mais hidden>Ver mais sugestões</button>
@@ -78,6 +78,8 @@ window.criarSugestoesVenda = function (venda) {
     const mais = Array.from(janela.querySelectorAll('[data-mais]'));
     const contagem = janela.querySelector('.sugestoes-venda-contagem');
     let resposta = [], chave = '', controle = null, revisao = 0, limite = 6;
+    let modo='habituais',totalOportunidades=0,janelaOportunidades='';
+    const categoria=janela.querySelector('[data-categoria]'),familia=janela.querySelector('[data-familia]');
     const quantidades = new Map();
     const linhasAdicionadas = new Map();
     let produtoEmFoco = null;
@@ -131,9 +133,10 @@ window.criarSugestoesVenda = function (venda) {
         const linhas = Array.from(venda.tabela.children);
         lista.replaceChildren();
         const exibidas = Math.min(limite, resposta.length);
-        contagem.textContent = `Exibindo ${exibidas} de ${resposta.length} sugestões`;
-        mais.forEach(b => { b.hidden = resposta.length <= limite; b.textContent = `Ver mais (${resposta.length - exibidas})`; });
-        if (!resposta.length) status.textContent = 'Nenhuma sugestão disponível para este cliente.';
+        const total=modo==='oportunidades'?totalOportunidades:resposta.length;
+        contagem.textContent = `Exibindo ${exibidas} de ${total} ${modo==='oportunidades'?'oportunidades':'sugestões'}`;
+        mais.forEach(b => { b.hidden = total <= exibidas; b.textContent = modo==='oportunidades'?`Ver mais oportunidades (${total-exibidas})`:`Ver mais (${total - exibidas})`; });
+        if (!resposta.length) status.textContent = modo==='oportunidades'?'Nenhuma oportunidade disponível nesta seleção. Produtos recentes não são oportunidades.':'Nenhuma sugestão disponível para este cliente.';
         for (const s of resposta.slice(0, limite)) {
             const chaveProduto = String(s.produto_id);
             const linha = linhas.find(r => String(r.dataset.produtoId) === chaveProduto);
@@ -148,6 +151,10 @@ window.criarSugestoesVenda = function (venda) {
             card.classList.toggle('em-foco', produtoEmFoco === chaveProduto && numero(s.estoque) > 0);
             card.classList.toggle('na-nota', Boolean(linha));
             texto('h3', s.produto, card);
+            if (s.tipo_oportunidade) {
+                texto('p', `${s.categoria}${s.familia_nome?' › '+s.familia_nome:''}`,card);
+                texto('p',s.motivo,card);
+            }
             if (s.relacao_embalagem) texto('p', s.relacao_embalagem, card);
             else if (['PCT','CX','FD','DZ'].includes(s.catalogo_atual?.unidade1)) {
                 texto('p', 'Equivalente unitário indisponível: conversão não cadastrada.', card);
@@ -172,8 +179,8 @@ window.criarSugestoesVenda = function (venda) {
             }
             estoqueInfo.setAttribute('aria-live', 'polite');
             const detalhes = document.createElement('details');
-            texto('summary', 'Última compra', detalhes);
-            texto('p', `Última compra: ${s.quantidade} ${s.unidade}, em ${s.data}. Histórico: ${s.preco_historico} / ${s.unidade_historica}.`, detalhes);
+            texto('summary', s.tipo_oportunidade?'Evidências':'Última compra', detalhes);
+            texto('p', s.tipo_oportunidade ? (s.tipo_oportunidade==='recuperacao'?`Compra anterior: ${s.data}. ${s.motivo}`:'Sem compra localizada no histórico comercial disponível.') : `Última compra: ${s.quantidade} ${s.unidade}, em ${s.data}. Histórico: ${s.preco_historico} / ${s.unidade_historica}.`, detalhes);
             card.appendChild(detalhes);
             const id = `sugestao-venda-qtd-${s.produto_id}`;
             const label = texto('label', `Quantidade em ${s.unidade}`, card);
@@ -307,14 +314,14 @@ window.criarSugestoesVenda = function (venda) {
             }
         });
     }
-    async function carregar() {
+    async function carregar(expandir=false) {
         cancelar();
         const ctx = venda.contexto();
         chave = identidade(ctx);
-        limite = 6;
-        resposta = [];
-        quantidades.clear();
-        lista.replaceChildren();
+        const primeiraNova=expandir?resposta.length:0;
+        if (!expandir) {
+            limite = 6;resposta = [];quantidades.clear();lista.replaceChildren();janelaOportunidades='';
+        }
         mais.forEach(b => b.hidden = true);
         contagem.textContent = '';
         if (!ctx.cliente || !ctx.pagamento) {
@@ -325,19 +332,31 @@ window.criarSugestoesVenda = function (venda) {
         const atual = new AbortController();
         controle = atual;
         const prazo = setTimeout(() => atual.abort(), 4000);
-        status.textContent = `Carregando sugestões de ${ctx.nome || 'cliente selecionado'}… Você pode continuar o lançamento normal.`;
+        status.textContent = `Carregando ${modo==='oportunidades'?'oportunidades':'sugestões'} de ${ctx.nome || 'cliente selecionado'}… Você pode continuar o lançamento normal.`;
         const url = new URL(venda.url, location.origin);
         url.searchParams.set('sugestoes_produtos', '1');
         url.searchParams.set('cliente_id', ctx.cliente);
         url.searchParams.set('tipo_pagamento', ctx.pagamento);
+        if (modo==='oportunidades') {
+            url.searchParams.set('oportunidades','1');url.searchParams.set('inicio',String(primeiraNova));
+            url.searchParams.set('janela',janelaOportunidades);url.searchParams.set('categoria',categoria.value);
+            url.searchParams.set('familia',familia.value);
+        }
         try {
             const r = await fetch(url, {signal:atual.signal, cache:'no-store', headers:{'Accept':'application/json'}});
             if (!r.ok) throw new Error('Sugestões indisponíveis');
             const dados = await r.json();
             if (versao !== revisao || !janela.open || !conferirContexto()) return;
-            resposta = Array.isArray(dados.sugestoes) ? dados.sugestoes : [];
-            status.textContent = `Sugestões para ${ctx.nome || 'o cliente selecionado'}.`;
+            const novas=Array.isArray(dados.sugestoes)?dados.sugestoes:[];
+            resposta = expandir && !dados.reiniciado ? [...resposta,...novas.filter(s=>!resposta.some(a=>a.produto_id===s.produto_id))] : novas;
+            if (modo==='oportunidades') {
+                totalOportunidades=dados.total||0;janelaOportunidades=dados.janela||'';limite=resposta.length;
+                const preencher=(select,opcoes)=>{const valor=select.value,rotulo=select.selectedOptions[0]?.text||valor;if(valor&&!opcoes.some(o=>o.id===valor))opcoes.push({id:valor,nome:rotulo});select.replaceChildren(new Option('Todas',''),...opcoes.map(o=>new Option(o.nome,o.id)));select.value=valor;};
+                preencher(categoria,(dados.categorias||[]).map(c=>({id:c,nome:c})));preencher(familia,dados.familias||[]);
+            }
+            status.textContent = modo==='oportunidades'?'Produtos fora das dez últimas compras. Sugestões de ampliação do mix ou recuperação com evidências.':`Sugestões para ${ctx.nome || 'o cliente selecionado'}.`;
             renderizar();
+            if (expandir) posicionarNovas(dados.reiniciado?0:primeiraNova);
         } catch (_) {
             if (versao === revisao && janela.open && conferirContexto()) {
                 status.textContent = 'Sugestões indisponíveis agora. Continue o lançamento normal ou tente atualizar.';
@@ -351,20 +370,29 @@ window.criarSugestoesVenda = function (venda) {
     janela.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(); }
     });
-    janela.querySelector('[data-atualizar]').addEventListener('click', carregar);
+    janela.querySelector('[data-atualizar]').addEventListener('click',()=>carregar());
+    janela.querySelectorAll('[data-modo]').forEach(botao=>botao.addEventListener('click',()=>{
+        if (modo===botao.dataset.modo) return;
+        modo=botao.dataset.modo;categoria.value='';familia.value='';
+        janela.querySelector('.sugestoes-venda-filtros').hidden=modo!=='oportunidades';
+        janela.querySelectorAll('[data-modo]').forEach(b=>b.setAttribute('aria-pressed',String(b===botao)));
+        janela.querySelector('h2').textContent=modo==='oportunidades'?'Oportunidades comerciais':'Sugestões de produtos';
+        carregar();
+    }));
+    categoria.addEventListener('change',()=>{familia.value='';carregar();});
+    familia.addEventListener('change',()=>carregar());
+    function posicionarNovas(indice) {
+        const novoCard=lista.children[indice];if(!novoCard)return;
+        const titulo=novoCard.querySelector('h3');titulo.tabIndex=-1;titulo.focus({preventScroll:true});
+        janela.scrollTop+=novoCard.getBoundingClientRect().top-janela.querySelector('header').getBoundingClientRect().bottom-10;
+    }
     mais.forEach(b => b.addEventListener('click', () => {
         if (!conferirContexto()) return;
+        if (modo==='oportunidades') return carregar(true);
         const primeiraNova = lista.children.length;
         limite += 6;
         renderizar();
-        const novoCard = lista.children[primeiraNova];
-        if (!novoCard) return;
-        // Anuncia o novo produto sem selecionar quantidade ou ativar o card.
-        const titulo = novoCard.querySelector('h3');
-        titulo.tabIndex = -1;
-        titulo.focus({preventScroll:true});
-        const baseCabecalho = janela.querySelector('header').getBoundingClientRect().bottom;
-        janela.scrollTop += novoCard.getBoundingClientRect().top - baseCabecalho - 10;
+        posicionarNovas(primeiraNova);
     }));
     for (const campo of venda.camposContexto) {
         for (const evento of ['input', 'change', 'click']) {
@@ -374,5 +402,5 @@ window.criarSugestoesVenda = function (venda) {
     new MutationObserver(() => { if (janela.open && resposta.length) agendarRender(); })
         .observe(venda.tabela, {childList:true, subtree:true, characterData:true, attributes:true,
             attributeFilter:['data-produto-id','data-quantidade','data-unidade','data-preco-unitario','data-valor-total']});
-    return {abrir() { if (!janela.open) janela.show(); document.body.classList.add('sugestoes-venda-abertas'); carregar(); }};
+    return {fechar() {if(janela.open)fechar();},abrir() { if (!janela.open) janela.show(); document.body.classList.add('sugestoes-venda-abertas'); carregar(); }};
 };

@@ -649,6 +649,7 @@ select {
 }
 .barra-acoes-venda {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     justify-content: flex-start;
     gap: 12px;
@@ -667,6 +668,28 @@ select {
     margin-left: auto;
     justify-content: flex-end;
 }
+.acoes-recomendacoes-venda { display:inline-flex;flex-wrap:wrap;gap:8px;max-width:100%; }
+@media(min-width:981px) {
+  .bloco-lancamento .barra-acoes-venda { flex-wrap:nowrap;align-items:center;gap:8px; }
+  .barra-acoes-venda .acoes-venda-grupo,.barra-acoes-venda .acoes-recomendacoes-venda { flex-wrap:nowrap;gap:6px;flex-shrink:0; }
+  .bloco-lancamento .barra-acoes-venda .acao-venda-btn { padding:0 9px;white-space:nowrap; }
+  .barra-acoes-venda .venda-gravada-responsavel { flex-direction:row;align-items:center;gap:4px;text-transform:none;font-size:11px; }
+  .barra-acoes-venda .venda-gravada-responsavel select { width:128px;min-width:100px;max-width:128px; }
+  .barra-acoes-venda .cancelamento-nota-grupo { padding-left:4px; }
+}
+@media(min-width:981px) and (max-width:1200px) {
+  .bloco-lancamento .barra-acoes-venda { gap:3px; }
+  .bloco-lancamento .barra-acoes-venda .acoes-venda-grupo,.bloco-lancamento .barra-acoes-venda .acoes-recomendacoes-venda { gap:3px; }
+  .bloco-lancamento .barra-acoes-venda .acao-venda-btn { font-size:12px;padding:0 2px; }
+  .barra-acoes-venda .venda-gravada-responsavel select { width:96px;min-width:96px; }
+}
+/* Mesmo reposicionamento temporário para sugestões habituais e oportunidades. */
+@media(min-width:761px) {
+  body.sugestoes-venda-abertas .grade-itens col:first-child { width:30% !important; }
+  body.sugestoes-venda-abertas .grade-itens col:nth-child(2) { width:8% !important; }
+  body.sugestoes-venda-abertas .grade-itens col:nth-child(5) { width:38% !important; }
+}
+@media(max-width:980px) { .acoes-recomendacoes-venda { grid-column:1 / -1; } .acoes-recomendacoes-venda button { flex:1 1 150px; } }
 .atalhos-venda {
     position: fixed;
     top: 96px;
@@ -2654,9 +2677,12 @@ td:first-child {
             <button type="button" id="btnAdicionarItemVenda" class="acao-venda-btn adicionar-item">Adicionar Item</button>
             <button type="button" id="btnLimparItens" class="acao-venda-btn secundaria">Limpar Itens</button>
             <button type="button" id="btnGravarVenda" class="acao-venda-btn primaria">Gravar Venda</button>
-            <button type="button" id="btnVisualizarVenda" class="acao-venda-btn secundaria">Visualizar Venda</button>
-            <button type="button" id="btnConsultarVendas" class="acao-venda-btn secundaria">Consultar Vendas</button>
-            <button type="button" id="btnSugestoesProdutosVenda" class="acao-venda-btn secundaria" aria-haspopup="dialog">Sugestões de produtos</button>
+            <button type="button" id="btnVisualizarVenda" class="acao-venda-btn secundaria" title="Visualizar Venda" aria-label="Visualizar Venda">Visualizar</button>
+            <button type="button" id="btnConsultarVendas" class="acao-venda-btn secundaria" title="Consultar Vendas" aria-label="Consultar Vendas">Consultar</button>
+            <span class="acoes-recomendacoes-venda">
+            <button type="button" id="btnSugestoesProdutosVenda" class="acao-venda-btn secundaria" title="Sugestões de produtos" aria-label="Sugestões de produtos" aria-haspopup="dialog">Sugestões</button>
+            <button type="button" id="btnOportunidadesComerciaisVenda" class="acao-venda-btn" style="background:#783EB0;color:#fff;border-color:#783EB0" title="Oportunidades comerciais" aria-label="Oportunidades comerciais" aria-haspopup="dialog">Oportunidades</button>
+            </span>
             </div>
             <div id="vendaGravadaBloco" class="venda-gravada-bloco acoes-venda-grupo" aria-label="Acoes de separacao">
                 <label class="venda-gravada-responsavel" for="responsavelSeparacaoVendaGravada">
@@ -6538,6 +6564,34 @@ function adicionarItemVendaAtual() {
 
 // O recurso e suas consultas só são carregados após o clique do operador.
 const btnSugestoesProdutosVenda = document.getElementById('btnSugestoesProdutosVenda');
+const btnOportunidadesComerciaisVenda = document.getElementById('btnOportunidadesComerciaisVenda');
+let destinoRecomendacoesVenda='';
+let painelOportunidadesVenda=null,carregandoOportunidadesVenda=false;
+btnOportunidadesComerciaisVenda.addEventListener('click',()=>{
+    if(!clienteId.value)return mostrarToastVenda('Selecione um cliente para consultar oportunidades.');
+    if(!tipoVenda.value||tipoPagamentoConsumoProprioVenda(tipoVenda.value))return mostrarToastVenda('Selecione a condição de pagamento da venda.');
+    if(window.salesOffline.active)return mostrarToastVenda('Oportunidades disponíveis com conexão ao sistema.');
+    destinoRecomendacoesVenda='oportunidades';
+    if(painelOportunidadesVenda){janelaSugestoesVenda?.fechar();return painelOportunidadesVenda.abrir();}
+    if(carregandoOportunidadesVenda)return;
+    carregandoOportunidadesVenda=true;
+    const chaveAbertura=JSON.stringify([clienteId.value,tipoVenda.value]),script=document.createElement('script');
+    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-quantidades-validas";
+    script.onload=()=>{
+        carregandoOportunidadesVenda=false;
+        painelOportunidadesVenda=window.criarOportunidadesComerciais({
+            botao:btnOportunidadesComerciaisVenda,
+            contexto:()=>({cliente:clienteId.value,pagamento:tipoVenda.value}),
+            url:ctx=>{const u=new URL("{% url 'estoque:vendas' %}",location.origin);u.searchParams.set('sugestoes_produtos','1');u.searchParams.set('cliente_id',ctx.cliente);u.searchParams.set('tipo_pagamento',ctx.pagamento);return u;},
+            itens:()=>Array.from(tabelaBody.children).map(r=>({id:r.dataset.produtoId,ref:r,quantidade:r.dataset.quantidade,preco:r.dataset.precoUnitario,total:r.dataset.valorTotal})),
+            adicionar:adicionarSugestaoProdutoNaVenda,tabela:tabelaBody,
+            camposContexto:[clienteId,clienteBusca,clienteSugestoesBox,tipoVenda]
+        });
+        if(destinoRecomendacoesVenda==='oportunidades'&&chaveAbertura===JSON.stringify([clienteId.value,tipoVenda.value])){janelaSugestoesVenda?.fechar();painelOportunidadesVenda.abrir();}
+    };
+    script.onerror=()=>{carregandoOportunidadesVenda=false;script.remove();mostrarToastVenda('Oportunidades indisponíveis agora. Continue o lançamento normal.');};
+    document.head.append(script);
+});
 let janelaSugestoesVenda = null, carregandoJanelaSugestoesVenda = false;
 btnSugestoesProdutosVenda.addEventListener('click', () => {
     if (!clienteId.value) return mostrarToastVenda('Selecione um cliente para consultar sugestões.');
@@ -6545,12 +6599,14 @@ btnSugestoesProdutosVenda.addEventListener('click', () => {
         return mostrarToastVenda('Selecione a condição de pagamento da venda.');
     }
     if (window.salesOffline.active) return mostrarToastVenda('Sugestões disponíveis com conexão ao sistema.');
+    destinoRecomendacoesVenda='habituais';
+    painelOportunidadesVenda?.fechar();
     if (janelaSugestoesVenda) return janelaSugestoesVenda.abrir();
     if (carregandoJanelaSugestoesVenda) return;
     carregandoJanelaSugestoesVenda = true;
     const clienteAbertura = clienteId.value, pagamentoAbertura = tipoVenda.value;
     const script = document.createElement('script');
-    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=20261202-ver-mais";
+    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=motor-comercial-acabamento-20261206";
     script.onload = () => {
         carregandoJanelaSugestoesVenda = false;
         janelaSugestoesVenda = window.criarSugestoesVenda({
@@ -6563,7 +6619,7 @@ btnSugestoesProdutosVenda.addEventListener('click', () => {
             camposContexto: [clienteId, clienteBusca, clienteSugestoesBox, tipoVenda],
             tabela: tabelaBody,
         });
-        if (clienteId.value === clienteAbertura && tipoVenda.value === pagamentoAbertura) janelaSugestoesVenda.abrir();
+        if (destinoRecomendacoesVenda==='habituais'&&clienteId.value === clienteAbertura && tipoVenda.value === pagamentoAbertura) janelaSugestoesVenda.abrir();
     };
     script.onerror = () => {
         carregandoJanelaSugestoesVenda = false;

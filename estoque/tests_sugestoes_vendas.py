@@ -122,6 +122,7 @@ from django.conf import settings
 
 
 class SugestoesVendasBrowserTests(PostgreSQLIsoladoTests, StaticLiveServerTestCase):
+    reset_sequences = True  # O fixture usa cliente #31 e cria outro cliente automático.
     nota = dados_recomendacoes.RecomendacoesClientesTests.nota
 
     def setUp(self):

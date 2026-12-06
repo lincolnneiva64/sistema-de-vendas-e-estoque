@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
@@ -952,6 +953,10 @@
 
         .tabela-itens tbody tr:hover {
             background: #f4fff7;
+        }
+        .tabela-itens tbody tr.item-recem-incluido {
+            outline: 2px solid currentColor;
+            outline-offset: -2px;
         }
 
         .tabela-itens .itens-col-produto {
@@ -2003,6 +2008,24 @@
 
 .sugestao-precos { display: block; white-space: normal; margin-top: 4px; line-height: 1.4; }
 #sugestoes-condicao { min-height: 40px; font: inherit; max-width: 100%; }
+.sugestao-qtd-controle [data-sugestao-passo] { min-width:32px;min-height:36px;border:1px solid #9fb4d3;border-radius:6px;background:#fff;color:#153b80;font:inherit;font-weight:700;cursor:pointer; }
+.sugestao-qtd-controle { gap:4px;align-items:center; }
+#sugestoes-cliente-tbody .sugestao-qtd-controle-simples { gap:3px !important;justify-content:center !important; }
+#sugestoes-cliente-tbody .sugestao-qtd-controle-simples .sugestao-qtd-input { flex:0 0 44px;width:44px !important;max-width:44px !important;min-width:0;min-height:36px !important;margin:0 !important;padding:4px;font-size:15px !important;box-sizing:border-box; }
+#sugestoes-cliente-tbody [data-sugestao-passo] { flex:0 0 28px;min-width:28px;width:28px;min-height:36px;padding:0; }
+#sugestoes-cliente-tbody .sugestao-acoes-linha-simples { display:flex !important;gap:4px !important;justify-content:center; }
+#sugestoes-cliente-tbody .sugestao-acoes-linha-simples button { flex:1 1 0;min-height:34px !important;padding:5px !important;font-size:12px !important;line-height:1.2 !important; }
+@media(min-width:769px) {
+  .sugestoes-cliente-tabela .sugestoes-col-qtd-pedido { width:126px; }
+  .sugestoes-cliente-tabela .sugestoes-col-acao { width:142px; }
+}
+@media(max-width:768px) {
+  .sugestoes-cliente-tabela .sugestao-qtd-controle-simples .sugestao-qtd-input { width:72px !important;max-width:72px !important;margin-inline:0 !important; }
+  .sugestao-qtd-controle [data-sugestao-passo] { min-width:40px;min-height:44px; }
+  #sugestoes-cliente-tbody [data-sugestao-passo] { flex-basis:40px;width:40px;min-width:40px;min-height:44px; }
+  #sugestoes-cliente-tbody .sugestao-qtd-controle-simples .sugestao-qtd-input { min-height:44px !important; }
+  #sugestoes-cliente-tbody .sugestao-acoes-linha-simples button { min-height:44px !important;font-size:14px !important; }
+}
 </style>
 <link rel="stylesheet" href="/static/estoque/form-fields.css?v=1">
 </head>
@@ -2165,13 +2188,14 @@
 
             <section class="pedido-card sugestoes-cliente-card" id="sugestoes-cliente-card">
                 <div class="pedido-card-title">
-                    <span>Produtos comprados recentemente por este cliente</span>
+                    <span id="titulo-recomendacoes-cliente">Produtos comprados recentemente por este cliente</span>
                     <span class="status-chip">Ultimas compras</span>
                 </div>
 
                 <div class="sugestoes-cliente-acoes">
                     <div class="sugestoes-modo-controles" aria-label="Modo de lancamento do pedido">
-                        <button type="button" class="btn-sugestoes-modo ativo" id="btn-sugestoes-usar">Usar sugestoes</button>
+                        <button type="button" class="btn-sugestoes-modo ativo" id="btn-sugestoes-usar">Sugestões de produtos</button>
+                        <button type="button" class="btn-sugestoes-modo" id="btn-oportunidades-cliente" style="background:#783EB0;color:#fff;border-color:#783EB0" aria-haspopup="dialog">Oportunidades comerciais</button>
                         <button type="button" class="btn-sugestoes-modo" id="btn-sugestoes-sem">Pedido sem sugestao</button>
                     </div>
                     <div class="sugestoes-lista-controles">
@@ -2184,6 +2208,11 @@
                     </div>
                 </div>
 
+                <div id="filtros-oportunidades-pedido" class="sugestoes-cliente-acoes" style="display:none" hidden>
+                    <label>Categoria <select id="categoria-oportunidades-pedido"><option value="">Todas</option></select></label>
+                    <label>Família <select id="familia-oportunidades-pedido"><option value="">Todas</option></select></label>
+                </div>
+                <p id="contagem-oportunidades-pedido" role="status" hidden></p>
                 <div id="sugestoes-cliente-vazio" class="sugestoes-cliente-vazio">
                     Selecione um cliente para consultar sugestoes pelas ultimas compras.
                 </div>
@@ -2396,6 +2425,10 @@
         const sugestoesClienteTbody = document.getElementById("sugestoes-cliente-tbody");
         const btnSugestoesToggle = document.getElementById("btn-sugestoes-toggle");
         const btnSugestoesUsar = document.getElementById("btn-sugestoes-usar");
+        const btnOportunidadesCliente=document.getElementById('btn-oportunidades-cliente');
+        const categoriaOportunidades=document.getElementById('categoria-oportunidades-pedido');
+        const familiaOportunidades=document.getElementById('familia-oportunidades-pedido');
+        const contagemOportunidades=document.getElementById('contagem-oportunidades-pedido');
         const btnSugestoesSem = document.getElementById("btn-sugestoes-sem");
         const btnSugestoesLimpar = document.getElementById("btn-sugestoes-limpar");
         const produtoBusca = document.getElementById("produto-busca");
@@ -2433,6 +2466,7 @@
         sugestoesCondicao.addEventListener("change", carregarSugestoesCliente);
         let sugestoesClienteExpandida = false;
         let sugestoesClienteAtivas = true;
+        let modoOportunidades=false,totalOportunidades=0,janelaOportunidades='';
         let manterTelaNasSugestoes = false;
         let operadorPedidoConfirmado = false;
         let salvamentoEmAndamento = false;
@@ -2597,7 +2631,7 @@
             sugestoesClienteTbody.innerHTML = "";
             const incluidos = new Set(itens.map(item => String(item.produto_id)));
             const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id)));
-            const sugestoesVisiveis = sugestoesClienteExpandida
+            const sugestoesVisiveis = modoOportunidades || sugestoesClienteExpandida
                 ? pendentes : pendentes.slice(0, limiteSugestoesCliente);
 
             sugestoesVisiveis.forEach((sugestao, index) => {
@@ -2608,18 +2642,21 @@
                 tr.dataset.sugestaoLabel = `Sugestao ${index + 1}`;
                 tr.innerHTML = `
                     <td class="sugestoes-col-produto" data-label="Produto"><span class="sugestao-produto">${escaparHtml(sugestao.produto)}</span>
+                        ${sugestao.tipo_oportunidade?`<small class="sugestao-precos">${escaparHtml(sugestao.categoria)}${sugestao.familia_nome?' › '+escaparHtml(sugestao.familia_nome):''} · ${escaparHtml(sugestao.motivo)}</small>`:''}
                         <small class="sugestao-precos">${escaparHtml(sugestao.relacao_embalagem || "")}</small>
                         ${(sugestao.precos_exibicao || []).map(texto => `<small class="sugestao-precos">${escaparHtml(texto)}</small>`).join("")}</td>
-                    <td class="sugestoes-col-qtd" data-label="Ultima qtd">${escaparHtml(sugestao.quantidade)} ${escaparHtml(sugestao.unidade)}</td>
+                    <td class="sugestoes-col-qtd" data-label="${sugestao.tipo_oportunidade?'Qtd inicial':'Ultima qtd'}">${escaparHtml(sugestao.quantidade)} ${escaparHtml(sugestao.unidade)}</td>
                     <td class="sugestoes-col-preco" data-label="Preço atual">${escaparHtml(sugestao.preco)} / ${escaparHtml(sugestao.unidade)}
-                        <small class="sugestao-precos">Histórico: ${escaparHtml(sugestao.preco_historico)} / ${escaparHtml(sugestao.unidade_historica)}</small></td>
+                        <small class="sugestao-precos">${sugestao.tipo_oportunidade?'Preço atual; quantidade inicial sugerida':`Histórico: ${escaparHtml(sugestao.preco_historico)} / ${escaparHtml(sugestao.unidade_historica)}`}</small></td>
                     <td class="sugestoes-col-data" data-label="Ultima compra">${escaparHtml(sugestao.data)}</td>
                     <td class="sugestoes-col-vezes" data-label="Vezes">${escaparHtml(sugestao.frequencia)}</td>
                     <td class="sugestoes-col-estoque" data-label="Estoque atual">${escaparHtml(formatarEstoqueSugestao(sugestao.estoque))} ${escaparHtml(sugestao.estoque_unidade)}
                         <small class="sugestao-precos">${sugestao.atende_estoque ? "Atende à quantidade sugerida agora" : "Confirmar estoque e entrega futura"}</small></td>
                     <td class="sugestoes-col-qtd-pedido" data-label="Qtd pedido">
                         <span class="sugestao-qtd-controle sugestao-qtd-controle-simples">
+                            <button type="button" data-sugestao-passo="-1" aria-label="Diminuir quantidade">−</button>
                             <input type="text" class="sugestao-qtd-input" value="${escaparHtml(sugestao.quantidade)}" inputmode="decimal" enterkeyhint="done" autocomplete="off" data-suggestion-quantity data-sugestao-qtd="${produtoSugestaoId}" aria-label="Quantidade do pedido para ${escaparHtml(sugestao.produto)}">
+                            <button type="button" data-sugestao-passo="1" aria-label="Aumentar quantidade">+</button>
                         </span>
                     </td>
                     <td class="sugestoes-col-acao" data-label="Acao">
@@ -2632,7 +2669,12 @@
                 sugestoesClienteTbody.appendChild(tr);
             });
 
-            if (pendentes.length > limiteSugestoesCliente) {
+            if (modoOportunidades) {
+                contagemOportunidades.hidden=false;
+                contagemOportunidades.textContent=`${sugestoesClienteLista.length} de ${totalOportunidades} oportunidades carregadas · ${pendentes.length} disponíveis nesta seleção — fora das dez últimas compras.`;
+                btnSugestoesToggle.style.display=totalOportunidades>sugestoesClienteLista.length?'inline-flex':'none';
+                btnSugestoesToggle.textContent='Ver mais oportunidades';
+            } else if (pendentes.length > limiteSugestoesCliente) {
                 btnSugestoesToggle.style.display = "inline-flex";
                 btnSugestoesToggle.textContent = sugestoesClienteExpandida ? "Mostrar menos" : "Ver mais sugestoes";
             } else {
@@ -2643,7 +2685,13 @@
         }
 
         function atualizarModoSugestoesCliente() {
-            btnSugestoesUsar.classList.toggle("ativo", sugestoesClienteAtivas);
+            btnSugestoesUsar.classList.toggle("ativo", sugestoesClienteAtivas && !modoOportunidades);
+            btnOportunidadesCliente.classList.toggle('ativo',sugestoesClienteAtivas && modoOportunidades);
+            document.getElementById('titulo-recomendacoes-cliente').textContent=modoOportunidades?'Oportunidades comerciais — produtos diferentes':'Produtos comprados recentemente por este cliente';
+            sugestoesClienteWrap.querySelector('th.sugestoes-col-qtd').textContent=modoOportunidades?'Qtd inicial':'Ultima qtd';
+            document.getElementById('filtros-oportunidades-pedido').style.display=modoOportunidades?'flex':'none';
+            document.getElementById('filtros-oportunidades-pedido').hidden=!modoOportunidades;
+            contagemOportunidades.hidden=!modoOportunidades;
             btnSugestoesSem.classList.toggle("ativo", !sugestoesClienteAtivas);
         }
 
@@ -2677,8 +2725,10 @@
             renderizarSugestoesCliente();
         }
 
-        function carregarSugestoesCliente() {
+        function carregarSugestoesCliente(expandir=false) {
+            expandir=expandir===true;
             const clienteId = clientePedido.value;
+            const anteriores=expandir?sugestoesClienteLista.slice():[];
             if (sugestoesAbort) sugestoesAbort.abort();
             sugestoesClienteRequisicao += 1;
             const requisicaoAtual = sugestoesClienteRequisicao;
@@ -2697,6 +2747,11 @@
             const url = new URL(sugestoesClienteUrl, window.location.origin);
             url.searchParams.set("sugestoes_cliente_id", clienteId);
             url.searchParams.set("condicao", sugestoesCondicao.value);
+            if (modoOportunidades) {
+                url.searchParams.set('oportunidades','1');url.searchParams.set('inicio',String(anteriores.length));
+                url.searchParams.set('janela',expandir?janelaOportunidades:'');
+                url.searchParams.set('categoria',categoriaOportunidades.value);url.searchParams.set('familia',familiaOportunidades.value);
+            }
             sugestoesAbort = new AbortController();
             const controle = sugestoesAbort;
             const prazo = window.setTimeout(() => controle.abort(), 4000);
@@ -2709,6 +2764,7 @@
                 }
             })
                 .then((response) => {
+                    if(response.redirected)throw new Error('sessao');
                     if (!response.ok) {
                         throw new Error(`HTTP ${response.status}`);
                     }
@@ -2716,11 +2772,21 @@
                 })
                 .then((data) => {
                     if (requisicaoAtual !== sugestoesClienteRequisicao) return;
-                    mostrarSugestoesCliente(data.sugestoes || []);
+                    if (modoOportunidades) {
+                        totalOportunidades=data.total||0;janelaOportunidades=data.janela||'';
+                        const preencher=(select,opcoes)=>{const valor=select.value,rotulo=select.selectedOptions[0]?.text||valor;if(valor&&!opcoes.some(o=>o.id===valor))opcoes.push({id:valor,nome:rotulo});select.replaceChildren(new Option('Todas',''),...opcoes.map(o=>new Option(o.nome,o.id)));select.value=valor;};
+                        preencher(categoriaOportunidades,(data.categorias||[]).map(c=>({id:c,nome:c})));
+                        preencher(familiaOportunidades,data.familias||[]);
+                    }
+                    mostrarSugestoesCliente(expandir && !data.reiniciado?[...anteriores,...(data.sugestoes||[])]:data.sugestoes||[]);
                 })
-                .catch(() => {
+                .catch((erro) => {
                     if (requisicaoAtual !== sugestoesClienteRequisicao) return;
-                    mostrarSugestoesCliente([], "Sugestões indisponíveis agora. Continue lançando os produtos.");
+                    mostrarSugestoesCliente([],erro.name==='AbortError'
+                        ? 'O carregamento das sugestões excedeu o tempo de espera. Tente novamente; o pedido foi preservado.'
+                        : erro.message==='sessao' ? 'A sessão precisa ser verificada. Entre novamente para consultar sugestões.'
+                        : erro.name==='SyntaxError' ? 'A consulta de sugestões não retornou dados válidos. O pedido foi preservado.'
+                        : 'Sugestões indisponíveis agora. Continue lançando os produtos.');
                 }).finally(() => window.clearTimeout(prazo));
         }
 
@@ -2813,8 +2879,33 @@
             if (opcoes.rolar === false) return;
             manterTelaNasSugestoes = false;
             atualizarEspacoRodape();
+            const linhaDestacada=opcoes.destacar?tbodyItens.querySelector(`[data-index="${index}"]`):null;
+            if(linhaDestacada){
+                tbodyItens.querySelectorAll('.item-recem-incluido').forEach(linha=>linha.classList.remove('item-recem-incluido'));
+                linhaDestacada.classList.add('item-recem-incluido');
+            }
             const rolarParaItem = () => {
+                if(opcoes.podeVisualizar&&!opcoes.podeVisualizar())return;
                 const linha = tbodyItens.querySelector(`[data-index="${index}"]`);
+                if(opcoes.painel && linha){
+                    // Mesma rolagem mínima da venda, incluindo a área que fica livre do painel.
+                    let nome=linha.querySelector('.item-produto')||linha;
+                    if(tabelaWrap.scrollHeight>tabelaWrap.clientHeight && getComputedStyle(tabelaWrap).overflowY!=='visible'){
+                        const area=tabelaWrap.getBoundingClientRect(),r=linha.getBoundingClientRect();
+                        const cabecalho=tabelaWrap.querySelector('thead');
+                        const topo=area.top+(cabecalho?.getBoundingClientRect().height||0)+6;
+                        if(r.bottom>area.bottom-8)tabelaWrap.scrollTop+=r.bottom-area.bottom+8;
+                        if(nome.getBoundingClientRect().top<topo)tabelaWrap.scrollTop+=nome.getBoundingClientRect().top-topo;
+                    }
+                    const r=nome.getBoundingClientRect(),painel=opcoes.painel.getBoundingClientRect();
+                    const encobreNome=r.right>painel.left && r.left<painel.right;
+                    const topo=12,fim=encobreNome?painel.top-12:window.innerHeight-(rodapePedido?.getBoundingClientRect().height||0)-12;
+                    const qtd=linha.querySelector('[data-campo-item="quantidade"]')?.getBoundingClientRect();
+                    const base=qtd && qtd.bottom-r.top<=fim-topo?qtd.bottom:r.bottom;
+                    const delta=base>fim?base-fim:r.top<topo?r.top-topo:0;
+                    if(Math.abs(delta)>1)window.scrollBy({top:delta,behavior:'instant'});
+                    return;
+                }
                 if (tabelaWrap && tabelaWrap.scrollHeight > tabelaWrap.clientHeight) {
                     const ultimaLinha = tabelaWrap.querySelector("tbody tr:last-child");
                     tabelaWrap.scrollTop = tabelaWrap.scrollHeight;
@@ -2834,8 +2925,11 @@
                 window.setTimeout(rolarParaItem, 300);
             });
 
-            if (opcoes.retornarLancamento === false) return;
+            if (opcoes.retornarLancamento === false && !opcoes.retornarAoPainel && !opcoes.destacar) return;
             window.setTimeout(() => {
+                linhaDestacada?.classList.remove('item-recem-incluido');
+                if(opcoes.retornarAoPainel){opcoes.retornarAoPainel();return;}
+                if(opcoes.retornarLancamento===false)return;
                 manterTelaNasSugestoes = false;
                 manterLancamentoVisivel();
                 window.setTimeout(() => {
@@ -2844,9 +2938,9 @@
             }, 4000);
         }
 
-        function adicionarSugestaoAoPedido(produtoId, origem) {
+        function adicionarSugestaoAoPedido(produtoId, origem, sugestaoDireta=null, quantidadeDireta=null) {
             const index = indiceSugestaoPorProdutoId(produtoId);
-            const sugestao = sugestoesClienteLista[index];
+            const sugestao = sugestaoDireta || sugestoesClienteLista[index];
             if (!sugestao) return;
 
             const produtoIdReal = String(sugestao.produto_id || produtoId || "").trim();
@@ -2854,7 +2948,7 @@
             const inputQtd = linhaSugestao
                 ? linhaSugestao.querySelector("[data-suggestion-quantity]")
                 : sugestoesClienteTbody.querySelector(`[data-sugestao-qtd="${produtoIdReal}"]`);
-            const quantidade = numeroDaSugestao(inputQtd ? inputQtd.value : sugestao.quantidade);
+            const quantidade = numeroDaSugestao(quantidadeDireta ?? (inputQtd ? inputQtd.value : sugestao.quantidade));
             if (!sugestao.pode_adicionar) return;
             const precoUnitario = numeroDaSugestao(sugestao.preco_valor);
             const produto = produtos.find((item) => String(item.id) === produtoIdReal) || {
@@ -2905,9 +2999,8 @@
             mostrarMensagem("sucesso", Number.isFinite(estoque) && quantidade <= estoque
                 ? "Sugestão adicionada ao pedido."
                 : "Sugestão adicionada. Confirme o estoque para a entrega futura.");
-            mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
-
-
+            if(!sugestaoDireta)mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
+            return itens[indexAdicionado];
         }
 
         function mostrarMensagem(tipo, texto) {
@@ -2980,14 +3073,16 @@
             document.body.style.setProperty("--rodape-pedido-altura", `${altura}px`);
         }
 
-        function manterSugestoesClienteVisiveis() {
+        function manterSugestoesClienteVisiveis(alvo = null) {
             if (!operadorPedidoConfirmado) return;
             atualizarEspacoRodape();
             manterTelaNasSugestoes = true;
-            sugestoesClienteCard.scrollIntoView({ behavior: "auto", block: "start" });
+            const destino=alvo || sugestoesClienteCard;
+            const bloco=alvo?'center':'start';
+            destino.scrollIntoView({ behavior: "auto", block: bloco });
             window.setTimeout(() => {
-                if (manterTelaNasSugestoes) {
-                    sugestoesClienteCard.scrollIntoView({ behavior: "auto", block: "start" });
+                if (manterTelaNasSugestoes && (!alvo || document.activeElement===alvo)) {
+                    destino.scrollIntoView({ behavior: "auto", block: bloco });
                 }
             }, 120);
         }
@@ -3873,16 +3968,47 @@
         btnAdicionar.addEventListener("click", adicionarItem);
 
         btnSugestoesToggle.addEventListener("click", () => {
+            if (modoOportunidades) return carregarSugestoesCliente(true);
             sugestoesClienteExpandida = !sugestoesClienteExpandida;
             renderizarSugestoesCliente();
             manterSugestoesClienteVisiveis();
         });
 
         btnSugestoesUsar.addEventListener("click", () => {
+            modoOportunidades=false;
             sugestoesClienteAtivas = true;
             atualizarModoSugestoesCliente();
             carregarSugestoesCliente();
         });
+        let painelOportunidadesPedido=null,carregandoOportunidadesPedido=false;
+        btnOportunidadesCliente.addEventListener('click',()=>{
+            if(!clientePedido.value){mostrarMensagem('erro','Selecione um cliente para consultar oportunidades.');return;}
+            if(painelOportunidadesPedido)return painelOportunidadesPedido.abrir();
+            if(carregandoOportunidadesPedido)return;
+            carregandoOportunidadesPedido=true;
+            const chaveAbertura=JSON.stringify([clientePedido.value,sugestoesCondicao.value]),script=document.createElement('script');
+            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-quantidades-validas";
+            script.onload=()=>{
+                carregandoOportunidadesPedido=false;
+                painelOportunidadesPedido=window.criarOportunidadesComerciais({
+                    botao:btnOportunidadesCliente,
+                    contexto:()=>({cliente:clientePedido.value,pagamento:sugestoesCondicao.value}),
+                    url:ctx=>{const u=new URL(sugestoesClienteUrl,location.origin);u.searchParams.set('sugestoes_cliente_id',ctx.cliente);u.searchParams.set('condicao',ctx.pagamento);return u;},
+                    itens:()=>itens.map(i=>({id:i.produto_id,ref:i,quantidade:i.quantidade,preco:i.preco_unitario,total:i.valor_total})),
+                    adicionar:(s,q)=>adicionarSugestaoAoPedido(s.produto_id,null,s,q)||mensagemTela.textContent||'Não foi possível adicionar este produto.',
+                    mostrarItem:(item,retomar,podeVisualizar)=>mostrarItemPedidoAdicionado(itens.indexOf(item),{
+                        retornarLancamento:false,retornarAoPainel:pedidoModoEdicao?retomar:null,podeVisualizar,
+                        destacar:true,painel:document.getElementById('oportunidadesComerciais')
+                    }),
+                    tabela:tbodyItens,camposContexto:[clientePedido,sugestoesCondicao]
+                });
+                if(chaveAbertura===JSON.stringify([clientePedido.value,sugestoesCondicao.value]))painelOportunidadesPedido.abrir();
+            };
+            script.onerror=()=>{carregandoOportunidadesPedido=false;script.remove();mostrarMensagem('erro','Oportunidades indisponíveis agora. Continue o lançamento normal.');};
+            document.head.append(script);
+        });
+        categoriaOportunidades.addEventListener('change',()=>{familiaOportunidades.value='';carregarSugestoesCliente();});
+        familiaOportunidades.addEventListener('change',()=>carregarSugestoesCliente());
 
         function marcarPedidoSemSugestao() {
             sugestoesClienteAtivas = false;
@@ -3993,6 +4119,13 @@
         });
 
         sugestoesClienteTbody.addEventListener("click", (event) => {
+            const passo=event.target.closest('[data-sugestao-passo]');
+            if(passo){
+                const input=passo.closest('[data-suggestion-card]').querySelector('[data-suggestion-quantity]');
+                input.value=formatarQuantidadeSugestao(Math.max(1,(numeroDaSugestao(input.value)||1)+Number(passo.dataset.sugestaoPasso)));
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+                passo.focus({preventScroll:true});return;
+            }
             const cardSugestao = event.target.closest("[data-suggestion-card]");
             if (!cardSugestao || !sugestoesClienteTbody.contains(cardSugestao)) return;
 
@@ -4174,7 +4307,19 @@
             operadorPedidoConfirmado = true;
             operadorPedido.dispatchEvent(new Event("change", { bubbles: true }));
             fecharModalOperadorMobile();
-            window.setTimeout(() => operadorMobileTrigger?.focus({ preventScroll: true }), 0);
+            window.setTimeout(focarAposOperadorPedido, 0);
+        }
+
+        function focarAposOperadorPedido() {
+            operadorPedidoConfirmado = true;
+            if(sugestoesClienteAtivas){
+                const quantidadeSugestao=sugestoesClienteTbody.querySelector('[data-suggestion-quantity]:not(:disabled)');
+                const alvo=quantidadeSugestao || btnSugestoesUsar;
+                focarCampoPedido(alvo);
+                manterSugestoesClienteVisiveis(alvo);
+                return;
+            }
+            focarCampoPedido(produtoBusca);
         }
 
         function renderizarOperadoresMobile() {
@@ -4203,11 +4348,14 @@
         function avancarComEnter(origem, destino, antesDeAvancar) {
             if (!origem || !destino) return;
             origem.addEventListener("keydown", (event) => {
-                if (event.key !== "Enter") return;
+                if (event.key !== "Enter" && !(origem === operadorPedido && event.key === 'Tab' && !event.shiftKey)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (antesDeAvancar && !antesDeAvancar()) return;
-                if (origem === operadorPedido) operadorPedidoConfirmado = true;
+                if (origem === operadorPedido) {
+                    window.setTimeout(focarAposOperadorPedido, 0);
+                    return;
+                }
                 const destinoReal = destino === clientePedido && campoClienteDigitavelVisivel()
                     ? clienteBusca
                     : (destino === operadorPedido && operadorMobileAtivo() ? operadorMobileTrigger : destino);
@@ -4236,7 +4384,14 @@
             fecharModalOperadorMobile();
             operadorMobileTrigger?.focus({ preventScroll: true });
         });
-        operadorPedido.addEventListener("change", atualizarOperadorMobileTexto);
+        let operadorEscolhaPorPonteiro=false;
+        operadorPedido.addEventListener('pointerdown',()=>{operadorEscolhaPorPonteiro=true;});
+        operadorPedido.addEventListener('keydown',()=>{operadorEscolhaPorPonteiro=false;});
+        operadorPedido.addEventListener("change",()=>{
+            atualizarOperadorMobileTexto();
+            if(operadorEscolhaPorPonteiro&&!operadorMobileAtivo())window.setTimeout(focarAposOperadorPedido,0);
+            operadorEscolhaPorPonteiro=false;
+        });
 
         const modalConfirmacaoSaida = document.getElementById("modal-confirmacao-saida");
         const btnModalContinuar = document.getElementById("modal-continuar-editando");

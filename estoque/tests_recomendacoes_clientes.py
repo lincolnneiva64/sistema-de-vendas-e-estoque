@@ -2,13 +2,14 @@
 from datetime import date, timedelta
 from decimal import Decimal as D
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from .models import Cliente, Produto, Venda, ItemVenda, Pedido, ItemPedido, GrupoProdutoVinculado, MembroGrupoProduto
 from .services.recomendacoes_clientes import recomendar_produtos_cliente, apresentacoes_produto
 from .tests_relatorios import PostgreSQLIsoladoTests
 
 
+@override_settings(ESTOQUE_FISICO_INDIVISIVEL_HABILITADO=False)
 class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
     def setUp(self):
         self.cliente = Cliente.objects.create(pk=31, nome='Márcio Oliveira (teste)')
@@ -30,7 +31,7 @@ class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
         return recomendar_produtos_cliente(31, hoje=self.hoje, **kwargs)
 
     def test_regressao_marcio_unidade_preco_historico_e_atual(self):
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(1):
             s = self.sugestoes()[0]
         self.assertEqual((s['quantidade'],s['unidade'],s['preco_valor']),('2','UN','9.00'))
         self.assertEqual(s['preco_historico'],'R$ 8,50')
@@ -130,7 +131,7 @@ class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
         self.nota(self.produto,'UN',2,'8.50')
         grupo=GrupoProdutoVinculado.objects.create(nome='Grupo teste',precos_regularizados=True)
         MembroGrupoProduto.objects.create(grupo=grupo,produto=self.produto)
-        with self.assertNumQueries(2):s=self.sugestoes()[0]
+        with self.assertNumQueries(1):s=self.sugestoes()[0]
         self.assertEqual(s['preco_valor'],'9.00')
         self.produto.refresh_from_db()
         self.assertEqual(self.produto.preco_venda_2,D(99))
@@ -139,9 +140,9 @@ class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
         self.venda.delete()
         outro=Produto.objects.create(nome='Outro',unidade_venda_1='UN',preco_vista=5,preco_prazo=6)
         for i in range(8):self.nota(outro,'UN',1,4,dias=i)
-        with self.assertNumQueries(2):s=self.sugestoes()
+        with self.assertNumQueries(1):s=self.sugestoes()
         self.assertEqual(len(s),1)
-        self.assertEqual(s[0]['frequencia'],6)
+        self.assertEqual(s[0]['frequencia'],8)
         self.assertEqual(recomendar_produtos_cliente(999999,hoje=self.hoje),[])
 
     def test_criacao_edicao_endpoints_e_historico_preservado(self):
@@ -183,7 +184,7 @@ class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
         self.produto.refresh_from_db()
         self.assertEqual(self.produto.quantidade,D(3))
 
-    def test_volume_mantem_duas_consultas_e_registra_tempo(self):
+    def test_volume_mantem_uma_consulta_e_registra_tempo(self):
         from time import perf_counter
         from statistics import median
         medidas=[]
@@ -196,10 +197,10 @@ class RecomendacoesClientesTests(PostgreSQLIsoladoTests, TestCase):
             tempos=[]
             for _ in range(3):
                 inicio=perf_counter()
-                with self.assertNumQueries(2):resultado=self.sugestoes()
+                with self.assertNumQueries(1):resultado=self.sugestoes()
                 tempos.append((perf_counter()-inicio)*1000)
             self.assertEqual(len(resultado),volume)
-            medidas.append(dict(produtos=volume,consultas=2,mediana_ms=round(median(tempos),2)))
+            medidas.append(dict(produtos=volume,consultas=1,mediana_ms=round(median(tempos),2)))
         print('RECOMENDACOES_DESEMPENHO',medidas)
 
 

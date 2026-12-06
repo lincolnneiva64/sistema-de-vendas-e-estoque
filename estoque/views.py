@@ -16949,6 +16949,8 @@ def _sugestoes_produtos_venda(request):
     if not pagamento or _tipo_pagamento_consumo_proprio_texto(pagamento):
         return JsonResponse({'mensagem': 'Selecione a condição de pagamento da venda.'}, status=400)
     condicao = 'prazo' if _tipo_pagamento_a_prazo_texto(pagamento) else 'vista'
+    if request.GET.get('oportunidades') == '1':
+        return _resposta_oportunidades_comerciais(request,int(cliente_id),condicao,'venda')
     sugestoes = recomendar_produtos_cliente(int(cliente_id), condicao=condicao,
         contexto='venda', produtos_incluidos=request.GET.getlist('produto_incluido'))
     return JsonResponse({'cliente_id': cliente_id, 'condicao': condicao, 'sugestoes': sugestoes})
@@ -22567,9 +22569,12 @@ def _quantidade_estoque_para_unidade_base(produto, quantidade, unidade=None, val
     )
 
 
-def _estoque_disponivel_na_unidade(produto, unidade=None):
+_CONTROLE_FISICO_NAO_INFORMADO = object()
+
+
+def _estoque_disponivel_na_unidade(produto, unidade=None, *, controle_fisico=_CONTROLE_FISICO_NAO_INFORMADO):
     from estoque.services.estoque_fisico import controle
-    fisico = controle(produto.pk)
+    fisico = controle(produto.pk) if controle_fisico is _CONTROLE_FISICO_NAO_INFORMADO else controle_fisico
     if fisico and fisico.saldo is not None and str(unidade or '').strip().upper() == fisico.unidade:
         return Decimal(fisico.saldo)
     estoque_base = Decimal(produto.quantidade or 0)
@@ -28221,9 +28226,28 @@ def _resposta_sugestoes_pedido(request, cliente_id):
     condicao = request.GET.get("condicao", "vista")
     if condicao not in ("vista", "prazo"):
         return JsonResponse({"sugestoes": [], "mensagem": "Condição inválida."}, status=400)
+    if request.GET.get('oportunidades') == '1':
+        return _resposta_oportunidades_comerciais(request,cliente_id,condicao,'pedido')
     incluidos = request.GET.getlist("produto_incluido")
     return JsonResponse({"sugestoes": _sugestoes_ultimas_compras_cliente(
         cliente_id, condicao=condicao, contexto="pedido", produtos_incluidos=incluidos)})
+
+
+def _resposta_oportunidades_comerciais(request, cliente_id, condicao, contexto):
+    from .services.recomendacoes_clientes import oportunidades_produtos_cliente
+    try:
+        inicio=int(request.GET.get('inicio','0'))
+        if not 0<=inicio<=50000:raise ValueError('Página inválida.')
+        dados=oportunidades_produtos_cliente(cliente_id,condicao=condicao,contexto=contexto,
+            produtos_incluidos=request.GET.getlist('produto_incluido'),inicio=inicio,
+            completo=request.GET.get('completo') == '1',
+            janela=request.GET.get('janela','')[:64],categoria=request.GET.get('categoria','')[:60],
+            familia=request.GET.get('familia','')[:60])
+    except ValueError:
+        return JsonResponse({'mensagem':'Não foi possível consultar essa página de oportunidades.'},status=400)
+    resposta=JsonResponse(dict(cliente_id=str(cliente_id),condicao=condicao,**dados))
+    resposta['Cache-Control']='no-store, private'
+    return resposta
 
 def pedido_criar(request):
     """Criar novo pedido."""

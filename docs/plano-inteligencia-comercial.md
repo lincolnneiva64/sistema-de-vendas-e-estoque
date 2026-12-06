@@ -53,9 +53,9 @@ recomendações operacionais atuais:
 
 | Estratégia | Critério e evidências | Transição e origem |
 | --- | --- | --- |
-| Manutenção de vendas | Reutilizar `recomendar_produtos_cliente`, que seleciona no código as últimas seis **notas comerciais válidas** do cliente até a data de referência, ordenadas por data e ID; não são seis itens nem seis dias. | Preservar os filtros comerciais, apresentações, preços e disponibilidade já utilizados em Vendas e Pedidos. |
+| Manutenção de vendas | Reutilizar `recomendar_produtos_cliente`: a versão anteriormente publicada consulta seis **notas comerciais válidas**; a implementação local amplia para dez, ordenadas por data e ID. Não são dez itens nem dez dias. | Preservar os filtros comerciais, apresentações, preços e disponibilidade já utilizados em Vendas e Pedidos, sem deixar uma lacuna entre a sétima e a décima nota. |
 | Expansão de vendas | Produtos nunca comprados pelo cliente, comprovando isso no histórico comercial mais amplo, e elegíveis por categoria Principal, Complementar ou vínculo específico. | Identificar visualmente essas três origens. A primeira compra válida retira o caráter inédito para esse cliente e passa a alimentar o histórico conforme suas regras; a associação global permanece para os demais clientes. |
-| Recuperação de vendas | Produtos antes comprados que deixaram de ser adquiridos ou tiveram redução relevante de frequência/quantidade, considerando o histórico mais amplo. | Desaparecer das últimas seis notas não transforma o produto em oportunidade inédita. |
+| Recuperação de vendas | Produtos antes comprados, ausentes das dez últimas notas válidas, cuja frequência e intervalo habitual sustentem uma oportunidade de retomada. | A ausência na janela recente não comprova abandono nem transforma o produto em oportunidade inédita. |
 
 Priorizar poucas oportunidades relevantes, com **Ver mais**, considerando estoque,
 preço atualizado, histórico, frequência, margem confiável e competitividade.
@@ -66,6 +66,168 @@ rotas e ofertas pelo WhatsApp, preservando a velocidade operacional. Monitorar
 futuramente conversão e ampliação do mix conforme as regras de atribuição já
 documentadas neste plano. A configuração administrativa desta entrega não altera
 as sugestões atualmente utilizadas nem implementa essas estratégias.
+
+## Histórico individual como filtro obrigatório — 06/12/2026
+
+Implementação local autorizada em 06/12/2026, pendente de validação operacional e
+publicação autorizada. A janela só muda em produção após a publicação. Nenhuma
+associação comercial foi convertida, removida ou criada pelo motor.
+
+### Elegibilidade e classificação
+
+- Qualquer produto presente em pelo menos uma das dez últimas vendas comerciais
+  válidas do cliente fica excluído de **todas** as oportunidades desse cliente.
+  A regra prevalece sobre categorias, famílias, afinidades, inclusões individuais
+  e qualquer combinação de segmentos. Aplicá-la no serviço antes de ordenar,
+  paginar, agrupar por categoria ou disponibilizar “Ver mais oportunidades”.
+- Selecionar notas distintas, por `data_venda DESC, id DESC`, até a data de
+  referência. Com menos de dez vendas, utilizar todas as válidas disponíveis.
+  Reutilizar `vendas_comerciais()` para excluir cancelamentos e consumo próprio;
+  impedir também que notas sem itens positivos ocupem a janela.
+  Não alterar a definição de relatórios financeiros para implementar esse filtro.
+- Identificar a compra por `produto_id`, independentemente de UN/PCT/CX ou outra
+  apresentação. A máscara de produtos recentes não pode ser derivada somente
+  da lista final de sugestões: ela omite produtos por motivos de preço,
+  apresentação ou disponibilidade, que não apagam a compra realizada.
+- **Recuperação:** há compra válida anterior, não há compra nas dez notas recentes
+  e existe evidência de recorrência/intervalo que justifique a retomada.
+  Produto ocasional ou com poucas observações não deve ser rotulado como
+  abandonado. Preservar evidências e indicar insuficiência quando necessário.
+- **Ampliação do mix:** produto elegível pelas configurações dos segmentos e
+  sem compra localizada em todo o histórico comercial válido disponível.
+  Informar a cobertura: ausência no banco não comprova ausência em períodos
+  anteriores ao histórico disponível, nem em itens sem produto identificado.
+- Recuperação justificada pelo histórico pode existir fora da afinidade do
+  segmento, conforme a diretriz anterior. Não alterar inclusões/exclusões
+  administrativas; o filtro por histórico é transitório e específico do cliente.
+- Unificar segmentos por ID do produto. Categorias e famílias organizam a
+  apresentação de um conjunto já filtrado, sem duplicar ou reincluir produtos.
+  Produtos inativos, excluídos, sem estoque utilizável ou sem preço/apresentação
+  válidos não devem ser oferecidos imediatamente. Preservar a distinção existente
+  entre venda imediata e pedido futuro nas sugestões habituais.
+
+### Integração local
+
+#### Painéis separados e abordagem compacta — 06/12/2026
+
+Vendas e Pedidos possuem acessos independentes: **Sugestões de produtos** mantém
+os produtos habituais; **Oportunidades comerciais**, em roxo `#783EB0`, abre
+diretamente seu painel, sem abas internas. O componente de oportunidades é
+compartilhado, carregado apenas após o clique, e utiliza os mesmos serviços de
+leitura e os fluxos normais de inclusão dos módulos.
+
+Uma única resposta sob demanda traz o conjunto elegível, já filtrado pelas dez
+notas. Categorias expansíveis mostram cinco produtos inicialmente e permitem
+expandir localmente. Quantidades, dispensas, avanço para a próxima categoria e
+contadores não consultam o banco. Preços e estoque são uma fotografia dessa
+consulta; reabrir, mudar a condição de pagamento ou atualizar explicitamente
+renova a leitura. A finalização continua com todas as validações habituais.
+
+A quantidade inicial das oportunidades respeita o valor comercialmente válido
+retornado pelo motor, inclusive frações. Saldos inferiores a uma embalagem não
+excluem o produto quando as validações normais admitem uma quantidade vendável
+representável em três casas decimais. Não se presumem conversões pelo nome.
+Permanecem para revisão cadastral, sem correção automática, o Saco Timb #501 e
+as 26 embalagens sem conversão suficiente documentadas na auditoria da Marcila.
+
+Incluir adiciona somente à operação em elaboração. Remover ou reduzir a zero
+dispensa somente a oportunidade na abordagem atual, sem alterar associações ou
+histórico. Os contadores distinguem restantes, incluídas e dispensadas; o valor
+adicional considera os itens efetivamente presentes na operação, acompanhando
+alterações e retiradas. O contorno roxo acompanha o próximo produto; ao concluir
+uma categoria ela se recolhe e a próxima disponível se abre.
+
+Acabamento operacional: barra de ações de Vendas em uma linha no desktop, com
+rótulos compactos e nomes completos nos tooltips; painel de oportunidades mais
+estreito, cards compactos e foco protegido do cabeçalho fixo. O reposicionamento
+temporário da quantidade da nota é compartilhado pelos dois painéis. Pedidos
+reutilizam `mostrarItemPedidoAdicionado`. No Novo Pedido, a lista acompanha as
+inclusões pelas oportunidades e permanece na posição alcançada, sem retorno
+automático da página; os quatro segundos se aplicam somente ao destaque da
+linha. Rolagem manual, categoria e foco no próximo produto são preservados.
+Os demais fluxos mantêm o comportamento previamente aprovado.
+
+Leituras operacionais otimizadas em 06/12/2026: sugestões habituais selecionam
+as dez notas e seus itens em uma única consulta, trazendo apenas os campos
+necessários à apresentação comercial (mais uma leitura agrupada dos controles
+físicos quando habilitados). Oportunidades consultam somente os IDs da máscara
+recente; categorias, afinidades e exceções são lidas em uma operação agrupada,
+mantendo a interpretação em `produtos_efetivos`. Não usar cache de preços/estoque
+nem ampliar timeouts como solução de desempenho. Erros de tempo excedido,
+sessão e resposta inválida devem ser distintos de indisponibilidade genérica.
+
+1. No serviço `estoque/services/recomendacoes_clientes.py`, extrair uma leitura
+   compartilhada das notas recentes e dos IDs comprados. Centralizar o limite
+   em dez notas para sugestões habituais e oportunidades, mantendo o contrato
+   atual de `recomendar_produtos_cliente` e a apresentação compacta.
+2. Reutilizar `associacoes_comerciais.produtos_efetivos()` para a união dos
+   segmentos e suas exceções. Combinar esse catálogo com os candidatos do
+   histórico para recuperação; aplicar a máscara recente em todas as origens.
+3. Consultar histórico amplo de modo agrupado por produto: existência de compra,
+   primeira/última data e frequência. Buscar somente uma amostra limitada de
+   datas distintas por produto para avaliar intervalos, sem carregar todos os
+   itens históricos no Python nem executar consultas por produto.
+4. Acrescentar uma função de oportunidades no mesmo serviço, reutilizando
+   apresentações, conversões, preços e disponibilidade. Não chamar o relatório
+   completo de carteira durante o lançamento: `inteligencia_clientes` contém
+   leituras úteis de frequência por cliente, não um classificador pronto de
+   reposição por produto. Reutilizar critérios/evidências onde compatíveis.
+5. Priorizar poucos resultados e oferecer “Ver mais oportunidades”. Preservar os
+   limites visuais atuais das sugestões e o fluxo normal de inclusão. Carregar
+   oportunidades somente sob demanda, sem consultas na abertura das telas,
+   a cada quantidade digitada ou dentro da transação de gravação.
+6. Recalcular a cada consulta e renovar resultados após uma venda concluída
+   localmente. Ao reabrir/atualizar, considerar também compras concluídas em
+   outros terminais. Não criar flags permanentes de “já comprado”, cache de
+   preços/estoques ou consultas repetitivas em segundo plano. Descartar respostas
+   de clientes anteriores e preservar a operação se as recomendações falharem.
+
+### Desempenho, riscos e validação proposta
+
+- O caminho habitual usa duas consultas agrupadas; com o controle físico ativo,
+  uma consulta adicional busca todos os perfis envolvidos, substituindo as
+  consultas individuais anteriores. A ampliação para dez notas aumenta o volume
+  de itens lidos, preservando a exibição compacta.
+- O caminho completo de oportunidades deve buscar aproximadamente 8–10 consultas
+  agrupadas no serviço, conforme o reaproveitamento dos dados: janela/itens,
+  segmentos/configurações, catálogo e histórico/frequência. A contagem depende do
+  histórico e do controle físico, sem incluir autenticação/infraestrutura HTTP
+  nem BEGIN/SET/COMMIT da fotografia de leitura. Medir antes/depois no mesmo
+  cenário e conferir planos antes de propor índices; nenhuma migration prevista.
+- Avaliar intervalos por datas distintas, sem tratar duas notas no mesmo dia
+  como reposições em dias diferentes. Critério inicial conservador: pelo menos
+  três datas distintas e tempo sem compra superior a 1,5 vez a mediana dos
+  intervalos das seis últimas datas disponíveis. Limites centralizados no serviço;
+  não inventar abandono para garantir quantidade de ofertas.
+- Cadastros diferentes do mesmo artigo não podem ser unificados por nome ou
+  grupo de preços vinculados: esses grupos não comprovam identidade comercial.
+  UN/PCT do mesmo ID já têm identidade segura; outros casos exigem mapeamento
+  comprovado. Itens históricos com `produto_id` ausente exigem ressalva.
+- Uma nova venda entre consultas pode alterar a janela. Definir leitura coerente
+  por requisição e renovar a elegibilidade antes de apresentar resultados antigos;
+  nunca levar esse processamento para dentro da gravação da venda/pedido.
+- Validar 0/1/9/10/11 vendas, canceladas/consumo próprio/notas vazias, desempate
+  na mesma data, produtos somente nas notas 7–10, várias apresentações do mesmo
+  ID, múltiplos segmentos, histórico ocasional/recorrente, estoque indisponível,
+  nova compra concluída, paginação/categorias e ausência de alterações cadastrais.
+  Gravações de teste somente em PostgreSQL descartável; validação manual futura
+  no sistema completo habitual da porta 8000, após autorização de implementação.
+
+### Interface operacional local — 06/12/2026
+
+- Vendas: o botão existente abre a janela compartilhada, com opções distintas
+  “Sugestões habituais” e “Oportunidades comerciais”. A segunda usa seis cards
+  iniciais, filtros por categoria/família e “Ver mais oportunidades” sob demanda.
+- Pedidos (criação e edição): nova opção no painel existente de sugestões, com
+  os mesmos filtros e motor. Inclusão usa o fluxo normal do pedido.
+- Cada nova página consulta novamente a máscara recente e o catálogo elegível.
+  Se histórico, estoque, preços ou elegibilidade mudarem, o servidor reinicia a
+  paginação e o navegador substitui os resultados anteriores,
+  impedindo que uma compra concluída permaneça nas expansões seguintes.
+- Quantidades, inclusão/retirada, preços e permissões continuam utilizando os
+  mecanismos existentes. Não há gravação de associações ou movimentos pelo motor.
+- Evidências locais e medições comparativas: `artifacts/motor-comercial-20261206/`,
+  fora do versionamento. Tempos do banco descartável não representam latência Neon.
 
 ## Relevância e competitividade das futuras oportunidades — 05/12/2026
 

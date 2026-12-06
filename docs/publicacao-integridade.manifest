@@ -1,10 +1,16 @@
 {
-  "published_commit": "6b5a814a2840ccd1e84842b1e12dcd645c2f40ad",
+  "published_commit": "6e79ffbb3266996de7aeaced96f2f03c273f75dd",
   "reviewed_changes": {
-    "estoque/templates/estoque/cadastrar_produto.html": "0b55847b3fe3a113f41af7891bfd55350115473702dca2ff9412fa090b11b9b0",
-    "estoque/templates/estoque/home.html": "4f3086351d1a831ae0cb5ed3b18a36fb8ae792f029824cbca32b381bae9020a1",
-    "estoque/tests.py": "671dd50085bd5660536e6d7b198c3a0b6e4c3a817d0036bba4f22603f7ea5ba8",
-    "estoque/tests_produtos_retorno_foco.py": "393d0115eb2c2f1725df42b6f61392d5902c060f0cc00be08659944174ace017",
-    "estoque/views.py": "6ad89896eb7cd3c6d787f254b938aea5b80e3a301a4a21bfa90f12745b593a68"
+    "estoque/services/recomendacoes_clientes.py": "ca0f911a5072c441f117fd842be0173b910ae15c24013fd4af1c59fcec5db395",
+    "estoque/templates/estoque/pedido_criar.html": "7efff554028ee04c12c4adb22807215556a25793f4aa0bc38dfb81ab69ab7b2e",
+    "estoque/templates/estoque/vendas_layout_teste.html": "7ad6b7a079eedaa3fcd1c21efc6cd62a62f7fa5a85773b3af97fae12f3961f63",
+    "estoque/tests_recomendacoes_clientes.py": "7be8df35aec4e6814ff1d91108dc1b0a18c49d2e065f99e9ace3fa792daa6051",
+    "estoque/tests_sugestoes_vendas.py": "11a7661482dedaadd4770aff2ef3108199cdbc5cba3b6fdb34baa01d03f508e3",
+    "estoque/views.py": "56f687661f0cddd18fc7603a86d5bc01cb8129b0997e13634bcf982225f86b03",
+    "static/estoque/sugestoes-venda.js": "b533807fbd72287d0930b91a3d1e54642cb4556155af00e286dee1804e95f46e",
+    "static/estoque/oportunidades-comerciais.js": "80b0fe8d94f4b338994ce1b08155466bc8279c195df45f9054d07d82fe16a1c1",
+    "estoque/tests_motor_comercial_browser.py": "2dfdb76044a62fba2d9c48f6ac7d510064e80b5cf13e76b1f9c84d79283c9429",
+    "estoque/tests_motor_comercial_desempenho.py": "255ab1a85487a6e099c2e44cb46e60508433a5530b9d91b35ceb661aec6a4d80",
+    "estoque/tests_motor_oportunidades.py": "55f325f96845553021551602bf6546bb97d3e9a85193689b33a319c41834fa71"
   }
 }
