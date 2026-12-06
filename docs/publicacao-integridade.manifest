@@ -1,16 +1,21 @@
 {
-  "published_commit": "6e79ffbb3266996de7aeaced96f2f03c273f75dd",
+  "published_commit": "c5dc662bfb5198dbe45d912924e92b85799306ca",
   "reviewed_changes": {
-    "estoque/services/recomendacoes_clientes.py": "ca0f911a5072c441f117fd842be0173b910ae15c24013fd4af1c59fcec5db395",
-    "estoque/templates/estoque/pedido_criar.html": "7efff554028ee04c12c4adb22807215556a25793f4aa0bc38dfb81ab69ab7b2e",
-    "estoque/templates/estoque/vendas_layout_teste.html": "7ad6b7a079eedaa3fcd1c21efc6cd62a62f7fa5a85773b3af97fae12f3961f63",
-    "estoque/tests_recomendacoes_clientes.py": "7be8df35aec4e6814ff1d91108dc1b0a18c49d2e065f99e9ace3fa792daa6051",
-    "estoque/tests_sugestoes_vendas.py": "11a7661482dedaadd4770aff2ef3108199cdbc5cba3b6fdb34baa01d03f508e3",
-    "estoque/views.py": "56f687661f0cddd18fc7603a86d5bc01cb8129b0997e13634bcf982225f86b03",
-    "static/estoque/sugestoes-venda.js": "b533807fbd72287d0930b91a3d1e54642cb4556155af00e286dee1804e95f46e",
-    "static/estoque/oportunidades-comerciais.js": "80b0fe8d94f4b338994ce1b08155466bc8279c195df45f9054d07d82fe16a1c1",
-    "estoque/tests_motor_comercial_browser.py": "2dfdb76044a62fba2d9c48f6ac7d510064e80b5cf13e76b1f9c84d79283c9429",
-    "estoque/tests_motor_comercial_desempenho.py": "255ab1a85487a6e099c2e44cb46e60508433a5530b9d91b35ceb661aec6a4d80",
-    "estoque/tests_motor_oportunidades.py": "55f325f96845553021551602bf6546bb97d3e9a85193689b33a319c41834fa71"
+    "estoque/models.py": "50f1f251c1f1af1e7593a33c007efd34439c3c1f9cd984d34806f377453dc0c2",
+    "estoque/services/recomendacoes_clientes.py": "fee7d8f226fabe03aa17bacd70113a79e370fcdb616df01e759d315e8a6f184e",
+    "estoque/templates/estoque/pedido_criar.html": "4cf00a5f4058f6c803a007c89eec5cd1b9f447f3f8eca0f2e58ad7a68a9e54d1",
+    "estoque/templates/estoque/vendas_layout_teste.html": "0a9e0a0e17679da1b7cb1349d516847acedc9e2556c5a7b7edbd8e99653e2d04",
+    "estoque/urls.py": "798e68ebc4faa0496e273d8f39714f7eac842de938f72f968318a3e34ec28c6a",
+    "estoque/views.py": "2ceca0d2c275a0e50ce4f32a3ef8e0e2fd772fbb7a5f4480fdc1c5ec922425c2",
+    "sistema/settings.py": "50e895fb127c662819439d7a72fd0581318c3ce8dc9110e34e9019b4ad58d70e",
+    "static/estoque/oportunidades-comerciais.js": "775d49b26ec1a6508e568de475931e06257345cadc705f174676b7b0ae36c4f3",
+    "estoque/management/commands/aplicar_preferencias_comerciais.py": "c0a8ea904148a36a41d956ed111e6c3a1595375542518b6c84283e153389d572",
+    "estoque/migrations/0142_preferencias_comerciais.py": "ee11d64831904c45023fa0eb4ab23084dbfa8e96ce468ee1e959fe3aee849061",
+    "estoque/services/preferencias_comerciais.py": "2aa5286fd9719bfdf29d808d7192961bf001dfc6591b1d04f1e53da833bf7d4a",
+    "estoque/tests_auditoria_preferencias_final.py": "b2a223baf792d065223e9dfb88d5954b52d5be5cc9c09f9f7998d677b8ee0ce8",
+    "estoque/tests_preferencias_browser.py": "f1be8b345464c41e62ce6a135f74dde1457443459cc4a1fe14eec1f7ac664dd0",
+    "estoque/tests_preferencias_comerciais.py": "fe81a70990d22f6efac764c90fa455104c6f6b17bf9d7d57d51574e863546bff",
+    "estoque/tests_preferencias_desempenho.py": "33bf6e78846851affe79ec275b9c638683db355fb33b60d8088c7b7f696f6b9c",
+    "estoque/views_preferencias_comerciais.py": "e44dffaf916f69733dda8610fb3c2af61fd9f15ef8b3d6b88905ee9e5a16cada"
   }
 }

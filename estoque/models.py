@@ -357,6 +357,51 @@ class ExcecaoProdutoSegmento(models.Model):
         verbose_name = 'exceção comercial por produto'
 
 
+class PreferenciaComercialCliente(models.Model):
+    # FKs de compatibilidade com escritores antigos são tratadas na migration.
+    cliente = models.ForeignKey('Cliente', on_delete=models.DO_NOTHING)
+    produto = models.ForeignKey(Produto, on_delete=models.DO_NOTHING)
+    estado = models.CharField(max_length=16, choices=[('suspenso','Suspenso'),('nao_oferecer','Não oferecer'),('liberado','Liberado')])
+    expira_em = models.DateTimeField(null=True, blank=True)
+    motivo = models.CharField(max_length=240, blank=True)
+    origem_decisao = models.CharField(max_length=16, choices=[('cliente','Cliente'),('operador','Operador')])
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.DO_NOTHING)
+    versao = models.PositiveIntegerField(default=1)
+    atualizado_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        permissions = [('gerenciar_preferenciascomerciais','Pode registrar e reativar preferências comerciais')]
+        constraints = [models.UniqueConstraint(fields=['cliente','produto'],name='preferencia_cliente_produto_unica'),
+            models.CheckConstraint(condition=(Q(estado='suspenso',expira_em__isnull=False)|Q(estado__in=['nao_oferecer','liberado'],expira_em__isnull=True)),name='preferencia_estado_prazo_valido'),
+            models.CheckConstraint(condition=Q(origem_decisao__in=['cliente','operador']),name='preferencia_origem_valida'),
+            models.CheckConstraint(condition=Q(versao__gte=1),name='preferencia_versao_positiva')]
+
+
+class EventoPreferenciaComercial(models.Model):
+    cliente = models.ForeignKey('Cliente', null=True, on_delete=models.DO_NOTHING)
+    produto = models.ForeignKey(Produto, null=True, on_delete=models.DO_NOTHING)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.DO_NOTHING)
+    cliente_referencia = models.PositiveBigIntegerField()
+    produto_referencia = models.PositiveBigIntegerField()
+    autor = models.CharField(max_length=150)
+    operador = models.ForeignKey('Funcionario', null=True, on_delete=models.DO_NOTHING)
+    operador_nome = models.CharField(max_length=150, blank=True)
+    solicitacao = models.UUIDField()
+    assinatura = models.CharField(max_length=64)
+    acao = models.CharField(max_length=16)
+    contexto = models.CharField(max_length=8, choices=[('venda','Venda'),('pedido','Pedido')])
+    motivo = models.CharField(max_length=240, blank=True)
+    origem_decisao = models.CharField(max_length=16)
+    antes = models.JSONField()
+    depois = models.JSONField()
+    familia = models.JSONField(default=dict)
+    criado_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ('view',)
+        constraints = [models.UniqueConstraint(fields=['solicitacao','cliente_referencia','produto_referencia'],name='preferencia_evento_reenvio_unico')]
+
+
 class Cliente(models.Model):
     codigo_legado = models.CharField(
         max_length=20,

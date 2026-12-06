@@ -1977,7 +1977,7 @@ td:first-child {
             </select>
             <select id="operadorVenda" title="Operador">
     {% for operador in operadores_venda %}
-        <option value="{{ operador.nome }}" {% if forloop.first %}selected{% endif %}>{{ operador.nome }}</option>
+        <option value="{{ operador.nome }}" data-operador-id="{{ operador.id }}" {% if forloop.first %}selected{% endif %}>{{ operador.nome }}</option>
     {% empty %}
         <option value="">Operador</option>
     {% endfor %}
@@ -6576,11 +6576,13 @@ btnOportunidadesComerciaisVenda.addEventListener('click',()=>{
     if(carregandoOportunidadesVenda)return;
     carregandoOportunidadesVenda=true;
     const chaveAbertura=JSON.stringify([clienteId.value,tipoVenda.value]),script=document.createElement('script');
-    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-quantidades-validas";
+    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-preferencias-visual";
     script.onload=()=>{
         carregandoOportunidadesVenda=false;
         painelOportunidadesVenda=window.criarOportunidadesComerciais({
             botao:btnOportunidadesComerciaisVenda,
+            contextoOperacao:'venda',operador:()=>operadorVenda.selectedOptions[0]?.dataset.operadorId,
+            clienteNome:()=>clienteBusca.value,
             contexto:()=>({cliente:clienteId.value,pagamento:tipoVenda.value}),
             url:ctx=>{const u=new URL("{% url 'estoque:vendas' %}",location.origin);u.searchParams.set('sugestoes_produtos','1');u.searchParams.set('cliente_id',ctx.cliente);u.searchParams.set('tipo_pagamento',ctx.pagamento);return u;},
             itens:()=>Array.from(tabelaBody.children).map(r=>({id:r.dataset.produtoId,ref:r,quantidade:r.dataset.quantidade,preco:r.dataset.precoUnitario,total:r.dataset.valorTotal})),

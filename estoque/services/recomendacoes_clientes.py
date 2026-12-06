@@ -242,6 +242,7 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
         raise ValueError('Condição ou contexto inválido.')
     hoje=hoje or timezone.localdate()
     notas,recentes,sem_identificacao=_mascara_recente(cliente_id,hoje)
+    from . import preferencias_comerciais as preferencias
     inicio=max(0,int(inicio))
     limite=max(1,min(24,int(limite)))
     historico_base=ItemVenda.objects.filter(venda__in=_vendas_cliente(cliente_id,hoje),quantidade__gt=0,produto_id__isnull=False)
@@ -250,9 +251,12 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     cats,cfg=_configuracao_oportunidades(cliente_id)
     efetivos=associacoes.produtos_efetivos(cfg,configuracoes=cfg,categorias=cats)
     excluidos=recentes|{int(pk) for pk in produtos_incluidos if str(pk).isdigit() and len(str(pk))<=18}
-    candidatos=list(Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0)
+    consulta_candidatos=Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0)
+    consulta_candidatos=preferencias.filtrar_candidatos(consulta_candidatos,cliente_id)
+    candidatos=list(consulta_candidatos
         .filter(Q(pk__in=efetivos.values('pk'))|Q(pk__in=list(historico)))
         .exclude(pk__in=excluidos).order_by('pk'))
+    versoes_preferencias={str(p.pk):p._preferencia_versao for p in candidatos if getattr(p,'_preferencia_versao',0)}
     perfis=_perfis_fisicos({p.pk for p in candidatos})
     recuperar=[p.pk for p in candidatos if p.pk in historico]
     datas={}
@@ -329,4 +333,5 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     if reiniciado:inicio=0
     return dict(sugestoes=filtradas if completo else filtradas[inicio:inicio+limite],total=len(filtradas),inicio=inicio,janela=assinatura,
         reiniciado=reiniciado,categorias=categorias,familias=[dict(id=k,nome=n) for k,n in familias_disponiveis],
-        notas_consideradas=len(notas),historico_sem_identificacao=sem_identificacao)
+        notas_consideradas=len(notas),historico_sem_identificacao=sem_identificacao,
+        preferencias_habilitadas=preferencias.habilitado(),preferencias_versoes=versoes_preferencias)

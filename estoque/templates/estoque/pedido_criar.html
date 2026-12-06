@@ -3987,11 +3987,13 @@
             if(carregandoOportunidadesPedido)return;
             carregandoOportunidadesPedido=true;
             const chaveAbertura=JSON.stringify([clientePedido.value,sugestoesCondicao.value]),script=document.createElement('script');
-            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-quantidades-validas";
+            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-preferencias-visual";
             script.onload=()=>{
                 carregandoOportunidadesPedido=false;
                 painelOportunidadesPedido=window.criarOportunidadesComerciais({
                     botao:btnOportunidadesCliente,
+                    contextoOperacao:'pedido',operador:()=>document.getElementById('operador').value,
+                    clienteNome:()=>clientePedido.selectedOptions[0]?.textContent,
                     contexto:()=>({cliente:clientePedido.value,pagamento:sugestoesCondicao.value}),
                     url:ctx=>{const u=new URL(sugestoesClienteUrl,location.origin);u.searchParams.set('sugestoes_cliente_id',ctx.cliente);u.searchParams.set('condicao',ctx.pagamento);return u;},
                     itens:()=>itens.map(i=>({id:i.produto_id,ref:i,quantidade:i.quantidade,preco:i.preco_unitario,total:i.valor_total})),

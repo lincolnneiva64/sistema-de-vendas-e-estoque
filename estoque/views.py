@@ -28245,6 +28245,11 @@ def _resposta_oportunidades_comerciais(request, cliente_id, condicao, contexto):
             familia=request.GET.get('familia','')[:60])
     except ValueError:
         return JsonResponse({'mensagem':'Não foi possível consultar essa página de oportunidades.'},status=400)
+    if dados.get('preferencias_habilitadas'):
+        from .services import preferencias_comerciais as preferencias
+        dados['preferencias_pode_gerenciar']=request.user.has_perm(preferencias.EDITAR)
+        dados['preferencias_pode_consultar']=dados['preferencias_pode_gerenciar'] or request.user.has_perm(preferencias.VER)
+        dados['preferencias_url']=reverse('estoque:preferencias_comerciais',kwargs={'cliente_id':cliente_id})
     resposta=JsonResponse(dict(cliente_id=str(cliente_id),condicao=condicao,**dados))
     resposta['Cache-Control']='no-store, private'
     return resposta

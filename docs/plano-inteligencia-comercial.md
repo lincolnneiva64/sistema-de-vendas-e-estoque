@@ -1,5 +1,438 @@
 # Plano mestre — Inteligência comercial no sistema Django
 
+## Inteligência Comercial Adaptativa — proposta de 06/12/2026
+
+**Situação:** migration 0142 aplicada no Neon em 06/12/2026, após autorização
+específica e backup recuperável; funcionalidade habilitada somente no notebook
+para validação operacional. Base publicada e validada em
+produção, conforme confirmação do proprietário:
+`c5dc662bfb5198dbe45d912924e92b85799306ca`. A implementação foi autorizada após
+aprovação do diagnóstico; a publicação do código ainda depende de autorização
+específica. O layout operacional aprovado permanece
+como base. A captação de demandas continua somente planejada.
+
+### Aplicação autorizada da 0142 — 06/12/2026
+
+Backup novo restaurado em PostgreSQL descartável: 110 tabelas e gatilhos
+coincidentes com a fotografia de origem. A aplicação usou exclusivamente o
+comando restrito e o hash normalizado revisado, sem `post_migrate` geral.
+Conferidos: duas tabelas vazias, 11 índices, 17 restrições (sete FKs válidas),
+um novo gatilho de auditoria, dois content types e seis permissões. Nenhum acesso
+foi concedido a usuários/grupos. Registros, associações, metadados anteriores e
+gatilhos de estoque foram preservados; nenhuma migration ficou pendente.
+
+`PREFERENCIAS_COMERCIAIS_HABILITADAS=True` foi persistido somente no `.env` do
+notebook, mantendo ajustes de inventário e estoque físico habilitados. Somente
+o servidor habitual da porta 8000 foi reiniciado. Usuário habitual possui a
+permissão necessária; não houve criação automática de preferências ou eventos.
+Render/desktop permanecem sem ativação/código novo e não respeitam futuras
+preferências enquanto não forem atualizados; a validação atual é local.
+
+Medição no Neon, cliente #701, três pares alternados na mesma fotografia somente
+leitura: Vendas à vista 0,7861 → 0,7918 s; a prazo 0,7873 → 0,7984 s; Pedidos à
+vista 0,7877 → 0,7878 s; a prazo 0,7844 → 0,7884 s. Cinco consultas de negócio
+antes/depois. Inclui helper JSON, não transporte HTTP, middleware ou renderização.
+Mesmos produtos/preços entre módulos, com tabelas de preferências/eventos vazias.
+Evidências privadas em `artifacts/ativacao-preferencias-20261206/`; backup em
+`db_backups/antes-0142-20261206T211334Z/`. Nenhum commit, push ou deploy realizado.
+
+### Refinamento visual local — 06/12/2026
+
+Seção dos cards renomeada para **Preços e apresentação**, com tipografia maior,
+texto escuro, conversão e preços principais em negrito; embalagem, equivalente
+unitário e avulso continuam distintos, à vista e a prazo. Classificação,
+ampliação/recuperação e evidências históricas permanecem no motor, mas deixam de
+ser apresentadas nessa seção operacional.
+
+Formulários com título destacado, produto em negrito, cliente abaixo, prazo largo,
+seletor de família em largura total e confirmação/cancelamento lado a lado.
+Não há campos Motivo ou Decisão do operador. Novas decisões dessa interface são
+auditadas automaticamente como origem **operador**, com motivo vazio, nunca como
+recusa expressa do cliente. Auditoria histórica e motivos anteriores são
+preservados. Regras, banco e migration 0142 não foram alterados. Testes de
+gravação somente no PostgreSQL descartável; evidências em
+`artifacts/preferencias-visual-20261206/`.
+
+### Auditoria funcional final — 06/12/2026, publicação autorizada
+
+Layout congelado, sem refinamentos adicionais. Na rodada final foram aprovados
+**16 testes específicos em 53,449 s**, com todas as gravações em PostgreSQL
+descartável. Cobertura: persistência após recarregar, compartilhamento entre
+Vendas/Pedidos, expiração no motor dos dois módulos (inclusive instante exato),
+reativação individual, exclusão parcial/total de família, isolamento de clientes,
+concorrência, reenvio, permissões/CSRF, rollback e atualização dos contadores.
+Uma seleção familiar que contém produto já ausente por compra recente não reduz
+indevidamente a contagem. Produto restrito foi lançado manualmente em rascunho,
+sem gravar venda/pedido, alterar estoque ou remover a preferência. Sugestões
+habituais e máscara das dez compras foram preservadas.
+
+Também aprovados os **106 testes habituais em 74,326 s**, `pip check` e Django
+check com RuntimeWarning tratado como erro. As evidências anteriores de motor,
+migration e interface permanecem preservadas; as contagens de rodadas têm
+sobreposição e não devem ser somadas como testes únicos. Preflight do comando
+versionado `publicar_cancelamento --plan` no Neon, somente leitura: nenhuma
+migration pendente e build liberado. Nenhuma nova migration foi aplicada ou
+preferência de teste criada no Neon. Evidências finais:
+`artifacts/auditoria-final-preferencias-20261206/`.
+
+O gate de regressão não aprova um novo SHA de publicação: revisão final do diff,
+manifesto e integridade da candidata limpa/versionada seguem o procedimento
+habitual, somente com autorização de commit/publicação. Não atualizar hashes
+automaticamente para contornar essa barreira. Nenhum commit/push/deploy ocorreu.
+
+Publicação do pacote completo autorizada após a auditoria final, incluindo os
+refinamentos visuais aprovados. Preparação restrita aos arquivos da etapa;
+migration 0142 apenas versionada, sem reaplicação no Neon. Ativação de Render e
+desktop permanece uma ação posterior ao push, conforme o procedimento abaixo.
+
+### Habilitação após a publicação — Render e desktop
+
+1. Publicar o pacote completo com o arquivo da 0142, sem reaplicá-la. Conferir
+   o novo SHA no remoto e no Render Live. O preflight local já reconhece a 0142
+   aplicada; não ampliar a lista de migrations autorizadas para permitir outras.
+   Evitar redeploy de código antigo que desconheça a 0142 registrada no Neon.
+2. **Render:** após estar no código compatível, definir somente
+   `PREFERENCIAS_COMERCIAIS_HABILITADAS=True` em Environment. Salvar a alteração
+   e acompanhar o reinício/deploy da mesma versão até Live. Preservar as demais
+   variáveis, build/start, estoque físico, ajustes e configurações existentes.
+   Isso é procedimento futuro; não houve acesso ou alteração remota nesta auditoria.
+3. **Desktop:** na pasta oficial existente, conferir o Git. Se houver alterações,
+   parar e preservá-las. Com pasta limpa, seguir `docs/git-publicacao.md`:
+
+   ```powershell
+   git status --short --branch
+   git switch preparacao/publicacao-marco-zero
+   git pull --ff-only origin preparacao/publicacao-marco-zero
+   git rev-parse HEAD
+   ```
+
+   Conferir o mesmo SHA publicado e incluir/atualizar somente
+   `PREFERENCIAS_COMERCIAIS_HABILITADAS=True` no `.env` local, sem expor seu
+   conteúdo ou alterar as outras configurações. Reiniciar apenas o servidor
+   habitual e atualizar o navegador. Não executar `migrate` nem recriar tabelas.
+4. Permissão de edição/reativação:
+   `estoque.gerenciar_preferenciascomerciais`; consulta pode usar
+   `estoque.view_preferenciacomercialcliente`. O usuário habitual já teve seu
+   acesso confirmado na ativação local; outros usuários/grupos só devem receber
+   acesso se autorizados. Nenhuma permissão foi atribuída automaticamente.
+5. As preferências reais já registradas estão no Neon compartilhado: não precisam
+   de cópia, carga ou nova classificação. Após habilitar, conferir a mesma
+   preferência em Vendas/Pedidos sem alterá-la como teste. A validação deverá
+   incluir os contadores e a disponibilidade do lançamento manual, sem finalizar
+   operações reais para comprovação técnica.
+
+Até a publicação/habilitação, a configuração do notebook permanece ativa, mas
+os demais ambientes não devem ser considerados adaptativos. A auditoria local
+não confirmou acesso direto ao desktop nem as variáveis efetivas do painel
+Render; sua conferência será parte da ativação autorizada.
+
+### Entrega local preparada — preferências e recusas individuais
+
+- Ações **Suspender oferta** (âmbar) e **Não oferecer mais** (vermelho) diretamente
+  visíveis em uma linha compacta, sem menus, preservando Remover/Incluir e os
+  detalhes de preços. Confirmação mostra cliente/produto, prazo quando aplicável,
+  motivo opcional e origem declarada (cliente/operador).
+- Gestão no cabeçalho do próprio painel, com pesquisa, páginas e reativação.
+  Lotes familiares exigem conferir/selecionar os produtos atuais. Restrições mais
+  fortes são preservadas e auditadas como preservação, inclusive no reenvio do lote.
+- Estado atual em `PreferenciaComercialCliente`, eventos em
+  `EventoPreferenciaComercial`. Migration **0142_preferencias_comerciais** cria
+  somente as duas tabelas, suas constraints/FKs, uma função e um trigger de
+  imutabilidade dos eventos. As FKs no banco permitem exclusões legítimas pelo
+  código anterior, preservando IDs/autoria histórica dos eventos.
+- Metadados criados apenas para os dois modelos: dois content types e seis
+  permissões (incluindo a permissão específica de gerenciar preferências).
+  Não alterar metadados antigos, grupos, usuários ou conceder permissões.
+- `PREFERENCIAS_COMERCIAIS_HABILITADAS` inicia **False**. Com isso, a aplicação
+  não consulta tabelas ainda ausentes no Neon nem exibe as ações persistentes.
+  Não houve edição do `.env` operacional, aplicação no Neon ou carga inicial.
+- O serviço usa associação filtrada por cliente na consulta de candidatos,
+  aproveitando a unicidade cliente/produto para ler estado/versão e filtrar sem
+  nova ida ao banco. Mantém sugestões habituais, dez notas, preços e estoque.
+- Gravações têm permissão, CSRF, transação curta, lock por cliente sem bloquear
+  inserções por FK, versão esperada e UUID idempotente. Sucesso só após resposta;
+  confirmação perdida admite o mesmo reenvio sem duplicar eventos. Falha de
+  auditoria reverte o estado; respostas antigas não alteram o novo cliente.
+- Enter nos campos da confirmação não lança produtos. Atualizações iniciadas
+  antes de salvar não podem recolocar oportunidade recém-suspensa. Não registrar
+  automaticamente oferta, recusa ou venda a partir de dispensa/abandono.
+
+### Procedimento restrito para futura aplicação da 0142
+
+**Não executar agora.** Antes da aplicação autorizada: confirmar backup atual
+recuperável e procedimento de restauração, revisar o diff e o hash normalizado
+LF da 0142, verificar compatibilidade e que somente ela está pendente. Nenhum
+comando abaixo concede a autorização que falta.
+
+```powershell
+venv\Scripts\python.exe -B manage.py aplicar_preferencias_comerciais
+venv\Scripts\python.exe -B manage.py aplicar_preferencias_comerciais --aplicar --sha256 HASH_REVISADO_DA_0142
+```
+
+SHA-256 da 0142 preparada, normalizando CRLF para LF:
+`ee11d64831904c45023fa0eb4ab23084dbfa8e96ce468ee1e959fe3aee849061`.
+Se o arquivo mudar, revisar novamente; não renovar o hash para contornar recusa.
+
+O primeiro comando é somente leitura. O segundo exige autorização específica e
+o SHA-256 revisado, recusa qualquer outra migration/dependência pendente, usa o
+mesmo advisory lock do procedimento existente e aplica somente a 0142 em uma
+transação. Não usa `--fake` nem emite `post_migrate` geral. Confere tabelas vazias;
+reexecução após sucesso não reaplica. Não habilita configuração nem concede acesso.
+
+Após aplicação: conferir FKs, constraints, trigger, metadados/permissões e
+preservação dos dados; autorizar responsáveis e habilitar a configuração local
+para validar no sistema completo da porta 8000, reiniciando somente sua instância
+habitual. Render/desktop anteriores permanecem compatíveis com tabelas vazias,
+mas **não respeitam preferências** enquanto não receberem o código novo. Tratar
+esse alcance explicitamente durante a validação local, antes de uso geral.
+Não executar ajustes de dados, relatórios demonstrativos ou novas cargas.
+
+Contingência: com tabelas ainda vazias, reversão foi ensaiada no banco isolado.
+Com decisões existentes, a reversão é bloqueada para não apagar estado/auditoria.
+Não desligar a flag após uso como se fosse contingência transparente: isso
+retiraria a filtragem. Preservar as decisões e o código compatível; se necessário,
+interromper oportunidades temporariamente e manter o lançamento manual.
+
+### Diagnóstico da arquitetura existente
+
+- `static/estoque/oportunidades-comerciais.js` já é compartilhado entre Vendas e
+  Pedidos. `dispensar()` somente acrescenta o ID a um `Set` local, atualiza os
+  contadores e avança o atendimento. Não existe gravação de recusa. Reduzir a
+  quantidade a zero usa esse mesmo caminho local e deve continuar assim.
+- O estado local continua ao atualizar/reabrir o painel enquanto mantida a
+  instância do mesmo cliente; troca de cliente limpa as dispensas. Uma nova
+  página não conhece essas decisões. Isso não é preferência persistente.
+- `estoque/services/recomendacoes_clientes.py` centraliza sugestões habituais,
+  máscara das dez notas, associações, recuperação, ampliação, apresentações,
+  preços e saldo. O filtro persistente deve entrar nesse serviço, antes da
+  ordenação, categorias/famílias e paginação, inclusive com `completo=1`.
+- `estoque/views.py` já entrega oportunidades aos dois módulos pelo helper
+  `_resposta_oportunidades_comerciais`. Os templates de Vendas/Pedidos adaptam
+  o mesmo painel ao lançamento normal; nenhum mecanismo paralelo é necessário.
+- `ExcecaoProdutoSegmento` configura associações por segmento, não por cliente;
+  não deve receber recusas individuais. Não foi localizada estrutura existente
+  de preferência/recusa por cliente e produto nos modelos examinados.
+- As associações usam transação, token de versão e `django.contrib.admin.LogEntry`
+  com antes/depois. Reaproveitar esses padrões. `EventoVenda` é específico de
+  notas; não serve de armazenamento para uma decisão anterior à existência da
+  venda ou tomada em um pedido. O log administrativo também não deve virar
+  tabela consultada pelo motor a cada atendimento.
+
+### Regras da primeira etapa proposta
+
+| Ação explícita | Alcance | Persistência e duração |
+| --- | --- | --- |
+| Remover deste atendimento | Somente oportunidade local do cliente atual | Sem nova escrita, preservando o comportamento existente |
+| Suspender por 15, 30, 60 ou 90 dias | Cliente + produto, em qualquer segmento e apresentação | Até o instante de expiração informado |
+| Não oferecer mais | Cliente + produto, em qualquer segmento e apresentação | Sem prazo; reversível pelo operador autorizado |
+| Reativar | Retira somente a restrição individual escolhida | Não força o produto a voltar às oportunidades |
+
+A suspensão é global **nas oportunidades daquele cliente**, incluindo
+recuperação e ampliação em Vendas/Pedidos. Não modifica sugestões habituais,
+cadastros, associações comerciais, outros clientes ou venda manual. Nesta etapa,
+não ampliar silenciosamente a filtragem às sugestões habituais.
+
+Manter a identidade por `produto_id`, sem distinguir UN/PCT/CX do mesmo produto
+nem presumir que outros IDs com nomes parecidos sejam o mesmo artigo. Combinar
+múltiplos segmentos sem duplicar produtos e aplicar todas as exclusões antes de
+“Ver mais”. Uma compra manual não cancela automaticamente uma preferência.
+
+A máscara das dez compras e as demais elegibilidades continuam obrigatórias.
+Reativar ou expirar uma suspensão não supera compra recente, inatividade,
+exclusão cadastral, associação aplicável, preço/apresentação inválidos ou falta
+de quantidade vendável. A operação manual preserva suas próprias validações.
+
+Ausência de compra, card exibido, clique em Remover local, quantidade zerada,
+fechamento de painel e abandono de operação **não comprovam recusa do cliente**.
+Registrar motivo e origem da decisão persistente, distinguindo manifestação
+declarada do cliente de decisão comercial do operador. Não treinar prioridades
+ou criar bloqueios automaticamente com esses sinais ambíguos.
+
+### Estrutura de dados — migration aditiva preparada
+
+Implementação local: duas tabelas pequenas e específicas, sem alterar vendas, pedidos,
+financeiro, estoque, segmentos ou associações existentes.
+
+| Estrutura proposta | Conteúdo e finalidade |
+| --- | --- |
+| `PreferenciaComercialCliente` | Uma linha por cliente/produto, com estado `suspenso`, `nao_oferecer` ou `liberado`, `expira_em`, motivo/origem da decisão, responsável, datas e versão. Ausência de linha significa nenhuma restrição individual. Estado atual evita percorrer eventos históricos no motor. |
+| `EventoPreferenciaComercial` | Histórico de suspender, substituir preferência e reativar: cliente/produto, usuário autenticado, operador de atendimento quando identificado, data do servidor, motivo, origem Vendas/Pedidos e estado antes/depois. ID próprio do evento e UUID da solicitação permitem identificar reenvios e futura correlação com abordagens. Eventos não são sobrescritos pela alteração do estado atual. |
+
+A segunda tabela é justificada pela trilha consultável de decisões/reversões;
+não criar simultaneamente outra cópia dessa mesma auditoria no `LogEntry`.
+Reutilizar o padrão de autoria/transação existente, sem transformar eventos em
+fonte de estado corrente. Registrar somente decisões explícitas nesta entrega;
+não implementar agora o restante da telemetria comercial.
+
+Garantias a preparar na migration e no serviço:
+
+- Unicidade de `(cliente, produto)`; índice único atende à consulta por cliente e
+  ao teste de existência por produto. Avaliar outro índice somente com plano e
+  volume demonstrando necessidade, sem criar índices preventivos redundantes.
+- Constraint de estado/data: somente suspensão exige expiração; `nao_oferecer`
+  e `liberado` não têm expiração. Prazos permitidos validados no servidor, não
+  aceitos livremente do navegador. Datas timezone-aware, armazenadas em UTC;
+  proposta: N dias a partir da confirmação no servidor, com data/hora local
+  visíveis e expiração quando `agora >= expira_em`.
+- Suspensão vencida deixa de filtrar pela própria consulta. Não precisa de tarefa
+  agendada, escrita durante GET ou limpeza de histórico. Reativação grava estado
+  liberado e evento; não apaga decisões anteriores.
+- Estado atual e evento gravados em uma transação curta; bloqueio/versionamento
+  para concorrência e unicidade de `(solicitacao_uuid, cliente, produto)` nos
+  eventos impedem duplo envio, inclusive em lotes com vários produtos. Conferir
+  o conteúdo da solicitação ao reutilizar UUID; um conflito não pode sobrescrever
+  silenciosamente a decisão de outro operador.
+- Autor vem de `request.user`; operador selecionado é validado pelo servidor,
+  nunca aceito como substituto da autenticação. Prever permissão específica para
+  gravar/reverter preferências; não conceder acesso automaticamente a grupos ou
+  usuários existentes. Remoção local mantém as permissões atuais do atendimento.
+- Definir FKs e ações **no PostgreSQL**, considerando também código antigo que
+  desconhece as tabelas novas. Preferências correntes podem acompanhar exclusão
+  legítima do cliente/produto; eventos devem preservar referências históricas
+  mínimas quando uma FK for anulada. Não introduzir bloqueios novos a exclusões
+  legítimas nem enfraquecer as proteções existentes de vendas/dívidas/histórico.
+  Preservar autoria auditável também se uma conta de usuário for removida.
+
+A migration aditiva 0142 está preparada e foi ensaiada em banco isolado; não
+foi aplicada ao Neon compartilhado. As tabelas iniciam vazias:
+ninguém recebe preferência, suspensão ou classificação automaticamente. Preparar
+aplicação/reversão em PostgreSQL descartável, compatibilidade com a versão
+publicada e metadados/permissões novos pelo procedimento já existente. Não
+executar a migration no Neon sem autorização específica e recuperação validada.
+Reversão após uso deve preservar/exportar decisões e auditoria; remover as
+tabelas com dados não constitui contingência segura.
+
+Sequência futura: testar o pacote/migration, obter autorização específica para
+o Neon, criar tabelas vazias, publicar código compatível e alinhar notebook,
+desktop e Render antes de habilitar decisões persistentes. Código antigo pode
+funcionar com tabelas vazias, mas não respeita preferências já registradas.
+Após uso, contingência deve preservar o filtro e a consulta das decisões; se
+isso não for seguro, suspender temporariamente as oportunidades, mantendo venda
+manual e demais operações, em vez de voltar silenciosamente a oferecer tudo.
+
+### Interface — ampliar ações sem reconstruir o painel
+
+- Preservar o clique rápido de **Remover** e a posição de **Incluir**. Manter
+  **Suspender oferta** e **Não oferecer mais** diretamente visíveis, em linha
+  compacta âmbar/vermelha, sem menus ou setas. Não impor confirmação extra a toda
+  remoção local. Suspensão apresenta os quatro prazos; ações persistentes
+  deixam explícitos cliente, produto, alcance e motivo antes de confirmar.
+- Mostrar “Salvando...” e impedir reenvio enquanto aguarda a resposta. Somente
+  após sucesso efetivo remover o card/atualizar contadores e avançar o foco. Em
+  erro, manter os dados e permitir tentar novamente; venda/pedido ficam livres.
+- Dentro do próprio painel, disponibilizar **Produtos suspensos / Não oferecer**,
+  carregado somente quando aberto, com pesquisa/paginação, prazo, motivo, autoria
+  e Reativar. Pode mostrar restrições de produtos agora indisponíveis, sem
+  transformá-los em ofertas operacionais.
+- Após reativação, consultar a elegibilidade pelo mesmo serviço centralizado,
+  usando preços e saldo atuais, antes de recolocar uma oportunidade. Se ela não
+  for elegível, confirmar a reativação e explicar por que não voltou à lista;
+  nunca reutilizar cegamente um card antigo.
+- Preservar scroll, categoria, foco, quantidades, itens lançados e contadores.
+  Diferenciar dispensa local de restrição salva, sem contar gravação falhada
+  como recusa. Respostas de outro cliente não podem alterar o painel atual.
+- Sem conexão, não simular preferência salva nem enfileirar decisões silenciosas:
+  explicar a indisponibilidade e manter remoção local e lançamento normal.
+
+### Família inteira — viabilidade e limite seguro
+
+As 18 famílias atuais existem apenas no mapa versionado de IDs de Descartáveis,
+em `familias_comerciais.py`. Não há entidade de família com identidade persistente
+nem cobertura automática de outras categorias. `Família a revisar` é grupo de
+pendência, não uma família comercial a bloquear. Não inferir famílias por nomes.
+
+É viável reutilizar esse mapa para uma **ação em lote sobre os produtos atuais**:
+resolver IDs e categoria no servidor, apresentar quantidade/relação para
+conferência e gravar preferências individuais somente para aquele cliente.
+Auditar a chave/versão da família, os IDs alcançados e o mesmo UUID de lote.
+Produtos já sujeitos a restrição mais forte não devem ter sua proteção reduzida
+silenciosamente. A reversão em lote só pode desfazer decisões ainda pertencentes
+àquele lote/versão, sem apagar alterações posteriores de outro operador.
+
+Recomendação para a primeira implementação: produtos individuais como núcleo;
+ação familiar, se aprovada, como lote explícito com fotografia dos produtos,
+sem uma terceira estrutura. Produtos futuros da família não serão bloqueados
+automaticamente. Se o objetivo passar a ser uma regra familiar dinâmica que
+inclua novos produtos, propor antes cadastro estável de famílias e suas
+associações; não persistir apenas um rótulo visual como se fosse chave cadastral.
+Nenhuma ação familiar deve bloquear uma categoria completa por aproximação.
+
+### Integração e desempenho
+
+- Serviço pequeno de preferências em `estoque/services`, reutilizado pelo motor
+  e endpoints de gravação/listagem/reativação autenticados. Não colocar escritas
+  em `_leitura_coerente()` nem nas transações de finalização de vendas/pedidos.
+- Excluir preferências ativas na própria consulta de candidatos por associação
+  filtrada de cliente/produto e validade temporal, antes de calcular margens e
+  intervalos. A unicidade cliente/produto impede multiplicação dos resultados.
+  Nos testes isolados, preservou cinco consultas de negócio com 0, 100 e 500
+  preferências, sem leitura adicional por produto. Tempos locais não comprovam
+  latência no Neon; medições reais da etapa habilitada dependem da autorização
+  da migration e da ativação no ambiente compartilhado.
+- A fotografia agrupada de versões permanece usada nas decisões e prévias
+  familiares explícitas. Ela não acrescenta uma consulta no carregamento normal
+  das oportunidades. Autenticação/permissões HTTP não integram a contagem do
+  serviço, e não são removidas para ganhar velocidade.
+- Zero consulta de preferências na abertura normal de Vendas/Pedidos. Quantidade,
+  expansão, avanço e remoção local continuam no navegador. Leitura da gestão
+  somente ao abrir; uma requisição explícita por decisão/lote persistente.
+- Estado compartilhado entre módulos/terminais após salvar e na próxima consulta
+  do painel. Sem polling por produto ou promessa de atualização instantânea em
+  outras telas já abertas. Preservar a fotografia consistente, sem cache de
+  preço, saldo ou preferências que mantenha suspensões expiradas indevidamente.
+
+### Arquivos envolvidos e validação antes de liberar
+
+Implementação local envolve `estoque/models.py`, a migration aditiva 0142,
+`estoque/services/recomendacoes_clientes.py`, novo serviço focado de preferências,
+views/rotas de preferências e `static/estoque/oportunidades-comerciais.js`.
+`pedido_criar.html` e `vendas_layout_teste.html` apenas adaptarão endpoints e
+contexto do operador conforme necessário; associações/famílias existentes não
+serão regravadas. Reutilizar os testes do motor e navegador e acrescentar os de
+preferências/migration, sem modificar asserções para acomodar regressões.
+
+Validações executadas em banco isolado e a conferir operacionalmente após
+autorização no sistema local completo:
+
+1. Remoção local e quantidade zero sem escrita; nenhuma recusa inferida de abandono.
+2. Suspensões 15/30/60/90, fronteira exata de expiração, prazo indeterminado,
+   reversão e nova suspensão; isolamento entre clientes, segmentos e apresentações.
+3. Máscara das dez notas em qualquer categoria/família/página e em `completo=1`;
+   sugestões habituais e venda manual preservadas. Reativação não fura elegibilidade.
+4. Autenticação, permissões, CSRF, autoria, motivo, reenvio, concorrência, rollback
+   se falhar a auditoria, cliente trocado durante resposta e falha de rede.
+5. Mesmo estado em Vendas/Pedidos; desktop e celular, foco/scroll, feedback e
+   itens já lançados preservados. Nenhuma consulta ao alterar quantidade/expandir.
+6. Lote de família, se autorizado: limites por categoria/cliente, IDs sem
+   duplicidade, produto não mapeado, reversão seletiva e decisões posteriores.
+7. Migration aplicada/revertida somente em PostgreSQL descartável, compatibilidade
+   com código anterior, exclusões legítimas e preservação das proteções históricas.
+8. Tempos/SQL antes e depois, mesmos clientes Marcila #701 e Márcio #31, mais
+   volume crescente de preferências; medir oportunidade e escrita separadamente
+   da abertura da tela. Gate habitual antes de publicação autorizada.
+
+### Medição comercial futura e segunda etapa: captação de demandas
+
+Eventos de preferência não são, por si, ofertas comprovadas ou recusas comerciais.
+Futuramente, correlacionar abordagem/cliente/produto, responsável, canal, data,
+tipo de oportunidade e decisão declarada. **Incluir** significa inclusão no
+rascunho, não venda efetiva. Conversão só pode ser apurada por operação finalizada
+e válida, considerando cancelamentos/devoluções e evitando atribuição duplicada.
+Manter as janelas de 30/60/90 dias e a distinção já aprovada entre compra posterior
+associada a oferta e crescimento incremental demonstrado. Não implementar agora
+captura automática de ofertas, pontuação aprendida ou relatórios de conversão.
+
+**Segunda etapa, somente registrada:** captar pedidos não atendidos de clientes,
+inclusive produtos ainda não cadastrados, com cliente, solicitante/operador,
+descrição, apresentação, quantidade/frequência quando informadas, data/canal e
+vínculo opcional a produto existente. Consolidar necessidades sem perder as
+origens e sem unificar produtos distintos apenas por nome; encaminhar para
+pesquisa de fornecedores, cotação, análise de margem/capital e eventual compra
+experimental autorizada. Separar demanda real registrada de hipótese de mercado.
+Não criar estoque, produto, pedido de compra, integração externa ou aquisição
+automática a partir desses registros. Estruturas e interface dessa segunda etapa
+serão propostas e autorizadas separadamente.
+
 ## Organização visual por famílias comerciais — 05/12/2026
 
 Na administração, apresentar o segmento efetivamente carregado em destaque e

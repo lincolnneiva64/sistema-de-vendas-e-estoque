@@ -6,10 +6,12 @@ from . import views_relatorios
 from . import views_carteira_clientes
 from . import views_vencimento_conta
 from . import views_associacoes_comerciais
+from . import views_preferencias_comerciais
 
 app_name = "estoque"
 
 urlpatterns = [
+    path('clientes/<int:cliente_id>/preferencias-comerciais/', views_preferencias_comerciais.preferencias, name='preferencias_comerciais'),
     path('administracao/associacoes-comerciais/', views_associacoes_comerciais.administrar, name='associacoes_comerciais'),
     path("relatorios/clientes/", views_carteira_clientes.carteira, name="relatorios_clientes"),
     path("relatorios/classes-produtos/", views_relatorios.classes_produtos, name="relatorios_classes_produtos"),
