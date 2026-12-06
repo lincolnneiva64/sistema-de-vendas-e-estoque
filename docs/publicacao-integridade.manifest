@@ -1,15 +1,10 @@
 {
-  "published_commit": "6d5933a6cb20d0d3b69924271d4f2730401aa6ae",
+  "published_commit": "6b5a814a2840ccd1e84842b1e12dcd645c2f40ad",
   "reviewed_changes": {
-    "docs/plano-inteligencia-comercial.md": "d8266f88728e046d1034cdf0a66a6c8562a436ce2802953de31f2d356cefc7bf",
-    "estoque/services/associacoes_comerciais.py": "af755938cd17e31b5989424c77032e9db0deb0a83a02c072e01cfe1a1ebec8a1",
-    "estoque/static/estoque/js/associacoes_grupos.js": "45176fcbddceba3641c1011d463d0af9b4139b263c1d116c26e68e7e8a757da7",
-    "estoque/templates/estoque/associacoes_comerciais.html": "be58208257047ae59f4b0a31042b2600057e14c76e2d47c2d7241aa37d993e87",
-    "estoque/templates/estoque/associacoes_grupos.html": "01e67680db5281158c1df7125c4e1033bd7f77b06a73bf92a853ede074da4466",
-    "estoque/tests_associacoes_categorias_unicas.py": "fd43b1dc81f5650eb934a9551df8a3d8df6faa139f3adfb1feb295bd03ab5571",
-    "estoque/tests_associacoes_comerciais_acoes.py": "8cd9dad669e967008b48dd20c1580515f0fb2756c6d870dd2d022c786197e28b",
-    "estoque/tests_associacoes_comerciais_especificos.py": "d80859f6893cbf195677e202f196998de700c87debce8cffc64701fce11215c5",
-    "estoque/tests_associacoes_comerciais_ux.py": "9108a8da7db6a30123492ad47c671f67783416891bb513e7f417800acd3bf961",
-    "estoque/views_associacoes_comerciais.py": "643d62c1ab931955dc12120531ed1f8614aa8eecc3299fab593e5d340be0896f"
+    "estoque/templates/estoque/cadastrar_produto.html": "0b55847b3fe3a113f41af7891bfd55350115473702dca2ff9412fa090b11b9b0",
+    "estoque/templates/estoque/home.html": "4f3086351d1a831ae0cb5ed3b18a36fb8ae792f029824cbca32b381bae9020a1",
+    "estoque/tests.py": "671dd50085bd5660536e6d7b198c3a0b6e4c3a817d0036bba4f22603f7ea5ba8",
+    "estoque/tests_produtos_retorno_foco.py": "393d0115eb2c2f1725df42b6f61392d5902c060f0cc00be08659944174ace017",
+    "estoque/views.py": "6ad89896eb7cd3c6d787f254b938aea5b80e3a301a4a21bfa90f12745b593a68"
   }
 }

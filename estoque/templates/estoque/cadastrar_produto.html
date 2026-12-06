@@ -2458,7 +2458,11 @@ document.addEventListener("DOMContentLoaded", function () {
     return;
   }
 
-  const destino = "/?produto_destacado=" + encodeURIComponent(produtoId);
+  const retorno = document.querySelector('input[name="next"]')?.value || "/";
+  const destino = new URL(retorno, window.location.origin);
+  destino.searchParams.delete('produto_destacado');
+  destino.searchParams.set('foco_produto', produtoId);
+  destino.hash = 'produto-' + produtoId;
 
   function ehCancelar(el) {
     const txt = (el.textContent || el.value || "").trim().toLowerCase();
@@ -2471,13 +2475,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     if (el.tagName.toLowerCase() === "a") {
-      el.setAttribute("href", destino);
+      el.setAttribute("href", destino.href);
       return;
     }
 
     el.addEventListener("click", function (ev) {
       ev.preventDefault();
-      window.location.href = destino;
+      window.location.href = destino.href;
     });
   });
 })();

@@ -15297,14 +15297,16 @@ def _url_next_segura_request(request):
 
 def _url_produtos_com_foco(retorno_url, foco_produto):
     foco_produto = str(foco_produto or "").strip()
-    if not foco_produto.isdigit():
-        return retorno_url
-
     partes = urlsplit(retorno_url)
     query = parse_qs(partes.query, keep_blank_values=True)
-    query["foco_produto"] = [foco_produto]
+    query.pop("produto_destacado", None)
+    query.pop("foco_produto", None)
+    fragmento = "" if partes.fragment.startswith("produto-") else partes.fragment
+    if foco_produto.isdigit():
+        query["foco_produto"] = [foco_produto]
+        fragmento = f"produto-{foco_produto}"
     nova_query = urlencode(query, doseq=True)
-    return urlunsplit((partes.scheme, partes.netloc, partes.path, nova_query, f"produto-{foco_produto}"))
+    return urlunsplit((partes.scheme, partes.netloc, partes.path, nova_query, fragmento))
 
 
 def _url_adicionar_query_params(url, params):
@@ -16019,7 +16021,7 @@ def produto_editar(request, pk):
             try:
                 produto = salvar_formulario_produto(form, operador=request.user if request.user.is_authenticated else None)
                 messages.success(request, 'Cadastro salvo. Reajustes aplicados somente aos integrantes confirmados.' if form.grupo_precos else 'Cadastro salvo.')
-                return redirect(f"{reverse('estoque:home')}?produto_destacado={produto.id}")
+                return redirect(_url_produtos_com_foco(retorno_url or reverse('estoque:home'), produto.pk))
             except ValidationError as exc:
                 form.add_error(None, exc)
     else:
@@ -16040,7 +16042,6 @@ def produto_alternar_ativo(request, pk):
     elif acao == "reativar":
         Produto.objects.filter(pk=produto.pk).update(ativo=True)
         messages.success(request, f'Produto "{produto.nome}" reativado com sucesso.')
-        retorno_url = _url_adicionar_query_params(retorno_url, {"ativos": None})
 
     return redirect(_url_produtos_com_foco(retorno_url, request.POST.get("foco_produto")))
 

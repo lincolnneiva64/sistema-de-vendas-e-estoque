@@ -8856,7 +8856,9 @@ class ProdutoAtivacaoTests(TestCase):
             follow=True,
         )
 
-        self.assertIn(produto.pk, [item.pk for item in resposta_reativar.context["produtos"]])
+        self.assertNotIn(produto.pk, [item.pk for item in resposta_reativar.context["produtos"]])
+        self.assertTrue(Produto.objects.get(pk=produto.pk).ativo)
+        self.assertEqual(resposta_reativar.context['request'].GET.get('ativos'),'0')
 
     def test_desativar_preserva_aba_filtros_e_foco_no_redirect(self):
         produto = self.criar_produto("Produto Foco Atual")
@@ -8882,7 +8884,7 @@ class ProdutoAtivacaoTests(TestCase):
             secure=True,
         )
 
-        self.assertEqual(resposta["Location"], f"{reverse('estoque:home')}?q=Reativar&f=normal&foco_produto={proximo.pk}#produto-{proximo.pk}")
+        self.assertEqual(resposta["Location"], f"{reverse('estoque:home')}?ativos=0&q=Reativar&f=normal&foco_produto={proximo.pk}#produto-{proximo.pk}")
 
     def test_exclusao_individual_preserva_foco_e_contexto(self):
         produto = self.criar_produto("Produto Excluir Atual")

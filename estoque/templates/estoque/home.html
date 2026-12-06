@@ -2173,6 +2173,35 @@ document.addEventListener("DOMContentLoaded", function() {
 
   const busca = document.getElementById("buscarProduto");
   const linhas = document.querySelectorAll("tbody tr");
+  // Foco é um recibo de navegação, não um filtro persistente da consulta.
+  const urlRetornoProdutos = new URL(window.location.href);
+  const hashRetornoProduto = urlRetornoProdutos.hash.match(/^#produto-(\d+)$/);
+  const focoRecebidoProduto = urlRetornoProdutos.searchParams.get('foco_produto') ||
+    (hashRetornoProduto ? hashRetornoProduto[1] : urlRetornoProdutos.searchParams.get('produto_destacado'));
+  const focoRetornoProduto = /^\d+$/.test(focoRecebidoProduto || '') ? focoRecebidoProduto : '';
+  function limparFocoProduto(url) {
+    url.searchParams.delete('produto_destacado');url.searchParams.delete('foco_produto');
+    if (/^#produto-\d+$/.test(url.hash)) url.hash='';
+    return url;
+  }
+  limparFocoProduto(urlRetornoProdutos);
+  history.replaceState(history.state,'',urlRetornoProdutos.href);
+  const chaveRetornoProdutos='produtos-retorno-operacao';
+  let contextoRetornoProdutos=null;
+  try {
+    const salvo=JSON.parse(sessionStorage.getItem(chaveRetornoProdutos)||'null');
+    sessionStorage.removeItem(chaveRetornoProdutos);
+    if (salvo && salvo.consulta===urlRetornoProdutos.pathname+urlRetornoProdutos.search &&
+        String(salvo.foco)===focoRetornoProduto && Date.now()-salvo.quando<1800000) contextoRetornoProdutos=salvo;
+  } catch (_) {}
+  function guardarRetornoProduto(linha,foco) {
+    try {sessionStorage.setItem(chaveRetornoProdutos,JSON.stringify({
+      consulta:urlRetornoProdutos.pathname+urlRetornoProdutos.search,foco:String(foco),quando:Date.now(),
+      y:window.scrollY,topo:linha.getBoundingClientRect().top,busca:busca.value,
+      categoria:document.getElementById('filtroCategoriaProduto')?.value || '',
+      categoriaMobile:document.getElementById('filtroCategoriaProdutoMobile')?.value || ''
+    }));} catch (_) {}
+  }
 let produtoSelecionado = null;
 let nomeProdutoSelecionado = "";
 
@@ -2200,19 +2229,29 @@ linhas.forEach(function(linha) {
 document.querySelectorAll(".btn-editar-produto").forEach(function(botaoEditar) {
     botaoEditar.addEventListener("click", function(e) {
         e.stopPropagation();
+        const destino=new URL(botaoEditar.href,location.href);
+        const retorno=limparFocoProduto(new URL(destino.searchParams.get('next'),location.href));
+        retorno.hash='produto-'+botaoEditar.dataset.produtoId;
+        destino.searchParams.set('next',retorno.pathname+retorno.search+retorno.hash);
+        botaoEditar.href=destino.href;
+        guardarRetornoProduto(botaoEditar.closest('tr'),botaoEditar.dataset.produtoId);
     });
 });
 
 // Ao desativar, focar um produto vizinho que permanecera na lista.
 // Ao reativar, manter o foco no proprio produto reativado.
 document.querySelectorAll(".produto-status-form").forEach(function(formStatus) {
-    formStatus.addEventListener("submit", function() {
+    formStatus.addEventListener("submit", function(event) {
+        if (event.defaultPrevented) return;
         const acao = formStatus.querySelector('input[name="acao"]')?.value;
-        if (acao !== "desativar") return;
 
         const linhaAtual = formStatus.closest("tr.linha-produto");
         const inputFoco = formStatus.querySelector('input[name="foco_produto"]');
         if (!linhaAtual || !inputFoco) return;
+        inputFoco.value=linhaAtual.dataset.produtoId;
+        const next=formStatus.querySelector('[name=next]');
+        const destino=limparFocoProduto(new URL(next.value,location.href));
+        next.value=destino.pathname+destino.search+destino.hash;
 
         const linhasVisiveis = Array.from(document.querySelectorAll("tr.linha-produto"))
             .filter(function(linha) {
@@ -2231,9 +2270,11 @@ document.querySelectorAll(".produto-status-form").forEach(function(formStatus) {
             });
         }
 
-        if (linhaFoco?.dataset.produtoId) {
+        const desaparece=acao==='desativar' || new URL(location.href).searchParams.get('ativos')==='0';
+        if (desaparece && linhaFoco?.dataset.produtoId) {
             inputFoco.value = linhaFoco.dataset.produtoId;
         }
+        guardarRetornoProduto(linhaAtual,inputFoco.value);
     });
 });
 document.addEventListener("keydown", function (e) {
@@ -2293,6 +2334,12 @@ if (e.key === "Escape") {
   const filtroCategoriaProduto = document.getElementById("filtroCategoriaProduto");
   const filtroCategoriaProdutoMobile = document.getElementById("filtroCategoriaProdutoMobile");
   const contadorFiltroCategoria = document.getElementById("contadorFiltroCategoria");
+  if (contextoRetornoProdutos) {
+    busca.value=contextoRetornoProdutos.busca;
+    if (filtroCategoriaProduto) filtroCategoriaProduto.value=contextoRetornoProdutos.categoria;
+    if (filtroCategoriaProdutoMobile) filtroCategoriaProdutoMobile.value=contextoRetornoProdutos.categoriaMobile;
+    aplicarFiltrosProduto();
+  }
 
   function aplicarFiltrosProduto() {
     const termo = normalizarTexto(busca.value.trim());
@@ -2420,6 +2467,12 @@ if (e.key === "Escape") {
   inicializarCategoriasMobileBonitas();
 
   function centralizarProdutoDestacado(linhaDestacada) {
+    if (contextoRetornoProdutos) {
+      const restaurar=()=>window.scrollTo({top:window.scrollY+linhaDestacada.getBoundingClientRect().top-contextoRetornoProdutos.topo,behavior:'instant'});
+      restaurar();
+      if (document.readyState!=='complete') window.addEventListener('load',restaurar,{once:true});
+      return;
+    }
     requestAnimationFrame(function() {
       setTimeout(function() {
         linhaDestacada.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2428,12 +2481,10 @@ if (e.key === "Escape") {
   }
 
   // Destacar produto salvo/editado
-  const urlParams = new URLSearchParams(window.location.search);
-  const hashProduto = (window.location.hash || "").match(/^#produto-(\d+)$/);
-  const produtoDestacado = urlParams.get('produto_destacado') || (hashProduto ? hashProduto[1] : "");
+  const produtoDestacado = focoRetornoProduto;
   if (produtoDestacado) {
     const linhaDestacada = document.querySelector(`tr[data-produto-id="${produtoDestacado}"]`);
-    if (linhaDestacada) {
+    if (linhaDestacada && linhaDestacada.offsetParent!==null) {
       // Aplicar classe destaque
       linhaDestacada.classList.add('linha-destacada');
       // Scroll para a linha
@@ -2449,6 +2500,8 @@ if (e.key === "Escape") {
       setTimeout(function() {
         linhaDestacada.classList.remove('linha-destacada');
       }, 5000);
+    } else if (contextoRetornoProdutos) {
+      requestAnimationFrame(()=>window.scrollTo({top:contextoRetornoProdutos.y,behavior:'instant'}));
     }
   }
 
