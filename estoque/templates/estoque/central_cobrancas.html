@@ -1,7 +1,8 @@
 {% extends 'estoque/base.html' %}
-{% load horarios_documentos %}
+{% load horarios_documentos static %}
 {% block title %}Central de Cobranca{% endblock %}
 {% block content %}
+<script src="{% static 'estoque/whatsapp-chave-pix.js' %}?v=4" defer></script>
 <style>
   .cobrancas-page { color: #172033; padding: 18px 0 32px; }
   .cobrancas-shell { max-width: 1180px; margin: 0 auto; padding: 0 18px; }
@@ -483,6 +484,7 @@
                 </div>
               </div>
             {% endif %}
+            {% include "estoque/includes/envio_chave_pix.html" with destino_pix=cliente.whatsapp_url %}
             <div class="cobrancas-card-actions">
               {% if cliente.cliente_id or cliente.locacao_id %}
                 {% if cliente.whatsapp_url %}

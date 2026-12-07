@@ -19,6 +19,8 @@ from pathlib import Path
 from datetime import date, timedelta
 from types import SimpleNamespace
 from django.conf import settings
+from .services.pagamento_pix import dados_pix
+from .services.imagem_pagamento_pix import acrescentar_rodape_pix
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core import signing
@@ -334,11 +336,7 @@ def _preview_cobranca_locacao(locacao, hoje):
             "valor": _formatar_moeda(locacao.saldo_devedor),
         }],
         "total": _formatar_moeda(locacao.saldo_devedor),
-        "pix": {
-            "chave": COBRANCA_PIX_CHAVE,
-            "titular": COBRANCA_PIX_TITULAR,
-            "banco": COBRANCA_PIX_BANCO,
-        },
+        "pix": dados_pix(),
     }
 
 
@@ -15008,7 +15006,7 @@ def _resumo_cliente_venda(cliente, hoje=None):
         maior_atraso_dias,
         contas_preview,
     )
-    whatsapp_cobranca["visual_url"] = reverse("estoque:cliente_cobranca_imagem", kwargs={"cliente_id": cliente.id})
+    whatsapp_cobranca["visual_url"] = reverse("estoque:cliente_cobranca_imagem", kwargs={"cliente_id": cliente.id}) + "?pix_layout=verde-1"
     return {
         "id": cliente.id,
         "nome": cliente.nome,
@@ -15258,6 +15256,7 @@ def _clientes_pix_autocomplete_local(limite=500):
     return clientes
 
 
+@never_cache
 def cliente_cobranca_imagem(request, cliente_id):
     cliente = get_object_or_404(Cliente, pk=cliente_id)
     resumo = _resumo_cliente_venda(cliente)
@@ -15338,9 +15337,6 @@ def _formatar_data_cobranca(valor):
     return valor.strftime("%d/%m/%Y") if valor else ""
 
 
-COBRANCA_PIX_CHAVE = "91984111011"
-COBRANCA_PIX_TITULAR = "Lincoln A. Neiva"
-COBRANCA_PIX_BANCO = "Nubank"
 
 
 def _referencia_nota_cobranca(conta):
@@ -15385,11 +15381,6 @@ def _montar_mensagem_cobranca_central(cliente, contas, hoje):
         "────────────────",
         f"*Total em aberto: {_formatar_moeda(total)}*",
         "",
-        "*PAGAMENTO VIA PIX*",
-        f"Chave Pix: *{COBRANCA_PIX_CHAVE}*",
-        f"Titular: *{COBRANCA_PIX_TITULAR}*",
-        f"Banco: {COBRANCA_PIX_BANCO}",
-        "",
         "Após o pagamento, envie o comprovante para o nosso WhatsApp de atendimento para confirmarmos.",
         "",
         "Se preferir, entre em contato conosco para combinarmos a regularização. Obrigado.",
@@ -15404,11 +15395,7 @@ def _preview_cobranca_central(cliente, contas, hoje):
         "cliente_nome": (getattr(cliente, "nome", "") or "cliente").strip() or "cliente",
         "itens": itens,
         "total": _formatar_moeda(total),
-        "pix": {
-            "chave": COBRANCA_PIX_CHAVE,
-            "titular": COBRANCA_PIX_TITULAR,
-            "banco": COBRANCA_PIX_BANCO,
-        },
+        "pix": dados_pix(),
     }
 
 
@@ -24474,6 +24461,7 @@ def _montar_whatsapp_atualizacao_nota(request, venda):
 
     return {
         "tem_whatsapp": bool(numero_whatsapp),
+        "mensagem": mensagem_whatsapp,
         "url": (
             f"https://web.whatsapp.com/send?phone={numero_whatsapp}&text={quote(mensagem_whatsapp)}"
             if numero_whatsapp
@@ -26380,6 +26368,7 @@ def venda_whatsapp_pdf(request, pk):
     return response
 
 
+@never_cache
 def venda_whatsapp_imagem(request, pk):
     venda = get_object_or_404(
         Venda.objects.select_related("cliente").prefetch_related("itens__produto"),
@@ -26401,11 +26390,7 @@ def preparar_whatsapp_venda(request, pk):
     if bloqueio:
         return bloqueio
     whatsapp_atualizacao = _montar_whatsapp_atualizacao_nota(request, venda)
-    whatsapp_url = (
-        whatsapp_atualizacao["url"]
-        if whatsapp_atualizacao and whatsapp_atualizacao.get("tem_whatsapp")
-        else montar_link_whatsapp_venda(venda)
-    )
+    whatsapp_url = montar_link_whatsapp_venda(venda, mensagem="")
     return render(
         request,
         "estoque/preparar_whatsapp.html",
@@ -27040,6 +27025,7 @@ def _gerar_nota_whatsapp_imagem(venda):
             imagem_final.paste(pagina, ((largura - pagina.width) // 2, y))
             y += pagina.height + espaco
 
+    imagem_final = acrescentar_rodape_pix(imagem_final,_fonte_nota_whatsapp,_quebrar_texto)
     png = BytesIO()
     imagem_final.save(png, format="PNG")
     png.seek(0)
@@ -27190,6 +27176,7 @@ def _gerar_cobranca_cliente_imagem(cliente, financeiro, cobranca):
 
     draw.text((direita - _texto_largura(draw, "LA Neiva", fonte_rodape), altura - margem - 62), "LA Neiva", fill=azul, font=fonte_rodape)
 
+    imagem = acrescentar_rodape_pix(imagem,_fonte_nota_whatsapp,_quebrar_texto)
     png = BytesIO()
     imagem.save(png, format="PNG")
     png.seek(0)
@@ -27910,7 +27897,22 @@ def _pedido_parcial_inferido_da_venda(venda):
     return melhor_pedido
 
 
-def montar_link_whatsapp_venda(venda):
+def _mensagem_whatsapp_nota(venda):
+    linhas = []
+    contexto_pedido_parcial = _contexto_venda_pedido_parcial(venda)
+    if contexto_pedido_parcial:
+        linhas.extend(["", contexto_pedido_parcial["mensagem"]])
+        if contexto_pedido_parcial["itens_pendentes"]:
+            linhas.append("Itens pendentes:")
+            linhas.extend(
+                f"- {item_pendente}"
+                for item_pendente in contexto_pedido_parcial["itens_pendentes"]
+            )
+
+    return "\n".join(linhas)
+
+
+def montar_link_whatsapp_venda(venda, *, mensagem=None):
     cliente = venda.cliente
     if not cliente:
         return ""
@@ -27922,19 +27924,8 @@ def montar_link_whatsapp_venda(venda):
     if len(numero) in (10, 11):
         numero = "55" + numero
 
-    linhas = ["Segue nota em imagem."]
-    contexto_pedido_parcial = _contexto_venda_pedido_parcial(venda)
-    if contexto_pedido_parcial:
-        linhas.extend(["", contexto_pedido_parcial["mensagem"]])
-        if contexto_pedido_parcial["itens_pendentes"]:
-            linhas.append("Itens pendentes:")
-            linhas.extend(
-                f"- {item_pendente}"
-                for item_pendente in contexto_pedido_parcial["itens_pendentes"]
-            )
-
-    mensagem = "\n".join(linhas)
-    return f"https://web.whatsapp.com/send?phone={numero}&text={quote(mensagem)}"
+    mensagem = mensagem if mensagem is not None else _mensagem_whatsapp_nota(venda)
+    return f"https://web.whatsapp.com/send?phone={numero}" + (f"&text={quote(mensagem)}" if mensagem else "")
 
 
 def pedidos(request):

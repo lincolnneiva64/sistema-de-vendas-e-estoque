@@ -80,6 +80,15 @@ window.copyPixels=async blob=>{
                 self.assertIn('whatsapp',tab.evaluate('copyPosts[0]'))
                 self.assertEqual(len(tab.evaluate('copyOpens')),1)
                 self.assertIn('phone=5591988887777',tab.evaluate('copyOpens[0]'))
+                from urllib.parse import urlsplit,parse_qs
+                self.assertNotIn('text',parse_qs(urlsplit(tab.evaluate('copyOpens[0]')).query,keep_blank_values=True))
+                self.assertEqual(tab.evaluate("document.querySelector('[data-copiar-chave-pix]').textContent"),'Enviar chave Pix')
+                click('[data-copiar-chave-pix]')
+                tab.wait("document.querySelector('[data-chave-pix-status]').textContent.includes('Chave copiada.')")
+                self.assertEqual(parse_qs(urlsplit(tab.evaluate('copyOpens[1]')).query)['text'],['91984111011'])
+                self.assertEqual(len(tab.evaluate('copyOpens')),2)
+                self.assertEqual(tab.evaluate('(async()=>await navigator.clipboard.readText())()'),'91984111011')
+                self.assertEqual(len(tab.evaluate('copyPosts')),1)  # Chave não confirma envio nem altera financeiro.
                 for width, height in ((1366,768),(390,844),(320,700)):
                     tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=height,deviceScaleFactor=1,mobile=width<760))
                     self.assertTrue(tab.evaluate('document.documentElement.scrollWidth<=innerWidth'))
@@ -102,8 +111,10 @@ window.copyPixels=async blob=>{
                 output=Path(settings.BASE_DIR)/'artifacts/copia-vendas-nota-20261130'
                 output.mkdir(parents=True,exist_ok=True)
                 (output/'clipboard-real.json').write_text(json.dumps(pixels,indent=2),encoding='utf-8')
+                from estoque.views import _montar_whatsapp_cobranca_cliente
+                mensagem_cobranca=_montar_whatsapp_cobranca_cliente(self.c,[],[])
                 customer={'id':self.c.pk,'nome':self.c.nome,'whatsapp':self.c.whatsapp,'financeiro':{},
-                    'whatsapp_cobranca':{'numero':'5591988887777','url':'https://web.whatsapp.com/send?phone=5591988887777',
+                    'whatsapp_cobranca':{'numero':'5591988887777','url':mensagem_cobranca['url'],
                         'visual_url':reverse('estoque:cliente_cobranca_imagem',args=[self.c.pk]),
                         'contas':[{'titulo':f'Conta {i}','valor':'R$ 10,00'} for i in range(45)]}}
                 for width in (1366,390,320):
@@ -113,10 +124,18 @@ window.copyPixels=async blob=>{
                     for position in ('0','card.scrollHeight'):
                         tab.evaluate("(()=>{const card=document.querySelector('.cobranca-preview-card');card.scrollTop="+position+"})()")
                         self.assertTrue(tab.evaluate("(()=>{const b=document.getElementById('btnCopiarCobrancaLocalidades').getBoundingClientRect(),c=document.querySelector('.cobranca-preview-card').getBoundingClientRect();return b.width>c.width*.85&&b.top>=0&&b.bottom<=innerHeight&&document.documentElement.scrollWidth<=innerWidth})()"))
-                    if width==1366:
+                    if width in (1366,390,320):
                         click('#btnCopiarCobrancaLocalidades')
                         tab.wait("document.getElementById('copiaCobrancaLocalidadesStatus').textContent.startsWith('Imagem copiada.')",timeout=50)
                         self.assertEqual(len(tab.evaluate('copyOpens')),1)
+                        self.assertEqual(tab.evaluate('copyPosts'),[])
+                        texto_pix=parse_qs(urlsplit(tab.evaluate('copyOpens[0]')).query)['text'][0]
+                        self.assertNotIn('Facilite seu pagamento via Pix',texto_pix)
+                        self.assertNotIn('91984111011',texto_pix)
+                        click('#cobrancaPreviewOverlay [data-copiar-chave-pix]')
+                        tab.wait("document.querySelector('#cobrancaPreviewOverlay [data-chave-pix-status]').textContent.includes('Chave copiada.')")
+                        self.assertEqual(parse_qs(urlsplit(tab.evaluate('copyOpens[1]')).query)['text'],['91984111011'])
+                        self.assertEqual(tab.evaluate('(async()=>await navigator.clipboard.readText())()'),'91984111011')
                         self.assertEqual(tab.evaluate('copyPosts'),[])
             except Exception:
                 import base64

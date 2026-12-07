@@ -41,6 +41,14 @@ def _load_local_env():
 
 _load_local_env()
 
+# Informação de pagamento, compartilhada por notas e cobranças no WhatsApp.
+# Alterações futuras usam configuração de ambiente; não há integração bancária.
+PAGAMENTO_PIX = {
+    'chave': config('PIX_CHAVE', default='91984111011'),
+    'titular': config('PIX_FAVORECIDO', default='Lincoln A Neiva'),
+    'banco': config('PIX_BANCO', default='Nubank'),
+}
+
 
 def _clean_env_value(value):
     return str(value or "").strip()

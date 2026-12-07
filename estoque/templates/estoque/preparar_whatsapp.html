@@ -4,6 +4,7 @@
 {% block title %}Imagem para WhatsApp{% endblock %}
 
 {% block content %}
+<script src="{% static 'estoque/whatsapp-chave-pix.js' %}?v=5" defer></script>
 <style>
   .whatsapp-preparo-page {
     min-height: calc(100vh - 90px);
@@ -195,7 +196,7 @@
     background: #eff6ff;
   }
 
-  #btnCopiarNotaWhatsapp { width:100%; min-height:44px; cursor:pointer; }
+  #btnCopiarNotaWhatsapp { width:100%; min-height:44px; cursor:pointer; background:#15803d; border-color:#15803d; color:#fff; }
   #btnCopiarNotaWhatsapp:disabled { opacity:.6; cursor:default; }
   #btnCopiarNotaWhatsapp:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
   #copiaNotaWhatsappStatus { margin:10px 0; line-height:1.5; }
@@ -400,22 +401,24 @@
 
 
 
-        <div class="whatsapp-mensagem-cliente">
-          <h2 class="whatsapp-mensagem-cliente-titulo">{% if whatsapp_atualizacao %}Mensagem da atualização{% else %}Mensagem curta para o cliente{% endif %}</h2>
-          <textarea id="mensagemClienteWhatsapp" class="whatsapp-mensagem-cliente-texto" readonly style="width:100%; height:76px; min-height:76px; padding:8px; border:1px solid #86efac; border-radius:12px; font-size:15px; line-height:1.35; font-weight:800; box-sizing:border-box;">{% if whatsapp_atualizacao %}{{ whatsapp_atualizacao.texto_resumo }}{% else %}Olá, segue sua nota de venda.
-Total: R$ {{ venda.total|floatformat:2 }}
-Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</textarea>
-          <div id="mensagemClienteCopiada" class="whatsapp-mensagem-cliente-feedback">Mensagem opcional: copie o texto depois de enviar a imagem.</div>
-        </div>
-
         <p class="whatsapp-preparo-observacao">Copie a imagem, cole no WhatsApp com Ctrl+V e envie.</p>
 
         <button type="button" id="btnCopiarNotaWhatsapp" class="whatsapp-preparo-btn imagem"
-                data-imagem-url="{% url 'estoque:venda_whatsapp_imagem' venda.id %}"
+                data-imagem-url="{% url 'estoque:venda_whatsapp_imagem' venda.id %}?pix_layout=verde-1"
                 data-whatsapp-url="{{ whatsapp_url|default:'' }}">Copiar imagem e abrir WhatsApp</button>
         <p id="copiaNotaWhatsappStatus" role="status" aria-live="polite" hidden></p>
+        {% include "estoque/includes/envio_chave_pix.html" with destino_pix=whatsapp_url compacto=True %}
         <details class="whatsapp-preparo-observacao">
           <summary>Alternativa manual</summary>
+          <div class="whatsapp-preparo-acoes">
+          <a class="whatsapp-preparo-btn imagem" href="{% url 'estoque:venda_whatsapp_imagem' venda.id %}?pix_layout=verde-1" target="_blank" rel="noopener">Abrir imagem da nota</a>
+          {% if whatsapp_url %}
+            <a class="whatsapp-preparo-btn whatsapp" href="{{ whatsapp_url }}" target="_blank" rel="noopener" data-whatsapp-lembrete="true">Abrir conversa no WhatsApp</a>
+          {% else %}
+            <button type="button" id="btnAbrirModalWhatsapp" class="whatsapp-preparo-btn whatsapp">Abrir conversa no WhatsApp</button>
+          {% endif %}
+          <a class="whatsapp-preparo-btn pdf" href="{% url 'estoque:venda_whatsapp_pdf' venda.id %}" target="_blank" rel="noopener">Abrir PDF da nota</a>
+          </div>
           <p>Use "Abrir imagem da nota" e escolha "Copiar imagem" com o botão direito.
              Depois, use "Abrir conversa no WhatsApp", cole com Ctrl+V e envie.
              Também é possível salvar a imagem e anexá-la em Fotos e vídeos.</p>
@@ -423,17 +426,10 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
         <p class="whatsapp-preparo-observacao">Depois de enviar, volte para a nota e confirme o envio manualmente.</p>
 
         <div class="whatsapp-preparo-acoes whatsapp-preparo-acoes-principais">
-          <a class="whatsapp-preparo-btn imagem" href="{% url 'estoque:venda_whatsapp_imagem' venda.id %}" target="_blank" rel="noopener">Abrir imagem da nota</a>
-          {% if whatsapp_url %}
-            <a class="whatsapp-preparo-btn whatsapp" href="{{ whatsapp_url }}" target="_blank" rel="noopener" data-whatsapp-lembrete="true">Abrir conversa no WhatsApp</a>
-          {% else %}
-            <button type="button" id="btnAbrirModalWhatsapp" class="whatsapp-preparo-btn whatsapp">Abrir conversa no WhatsApp</button>
-          {% endif %}
           <button type="button" id="btnConfirmarWhatsapp" class="whatsapp-preparo-btn whatsapp whatsapp-pendente" data-confirmar-url="{% url 'estoque:confirmar_whatsapp' venda.id %}">{% if whatsapp_atualizacao %}Confirmar reenvio pelo WhatsApp{% else %}Confirmar WhatsApp{% endif %}</button>
         </div>
 
         <div class="whatsapp-preparo-acoes">
-          <a class="whatsapp-preparo-btn pdf" href="{% url 'estoque:venda_whatsapp_pdf' venda.id %}" target="_blank" rel="noopener">Abrir PDF da nota</a>
           <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:vendas' %}">Voltar para Vendas</a>
           <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:consultar_vendas' %}">Voltar para consulta</a>
           <a class="whatsapp-preparo-btn secundario" href="{% url 'estoque:venda_detalhe' venda.id %}">Voltar para a nota</a>
@@ -555,7 +551,7 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
     let digitos = String(numero || "").replace(/\D/g, "");
     if (digitos.length === 10 || digitos.length === 11) digitos = "55" + digitos;
     if (!/^55[1-9][0-9][0-9]{8,9}$/.test(digitos)) return "";
-    return "https://web.whatsapp.com/send?phone=" + digitos + "&text=" + encodeURIComponent("Segue nota em imagem.");
+    return "https://web.whatsapp.com/send?phone=" + digitos;
   }
 
   const destinatarioNota = document.getElementById("destinatarioWhatsappNota");
@@ -581,6 +577,8 @@ Vencimento: {{ venda.data_vencimento|date:"d/m/Y"|default:"-" }}.{% endif %}</te
   function atualizarDestinatarioNota(campo) {
     campo.value = formatarTelefone(campo.value);
     const url = montarUrlWhatsapp(campo.value);
+    const pix=document.querySelector("[data-envio-chave-pix]");
+    if(pix)window.WhatsappChavePix?.preparar(pix,url);
     [destinatarioNota, numeroManual].forEach((destino) => {
       if (!destino) return;
       destino.value = campo.value;

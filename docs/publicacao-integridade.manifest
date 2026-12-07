@@ -1,23 +1,19 @@
 {
-  "published_commit": "2073e685a3a54023aaf05ad7af665d35a25a6377",
+  "published_commit": "7152b11e216a72dabab45bdec353d64912093198",
   "reviewed_changes": {
-    "docs/plano-inteligencia-comercial.md": "da1850733417e5108f0d91927866d1dcdd3615a0c387118ba5e6c5eb9267c306",
-    "estoque/models.py": "78326d8b3fb5bd1548e2db7fa36f76b209e44edaea126afa12020c37582e2f41",
-    "estoque/services/recomendacoes_clientes.py": "42924b4b63d89d60715d5985c5ba1e7734c638b7defd01cbcae21922cd4a8f19",
-    "estoque/templates/estoque/home.html": "d6a0b4389668c10aa7e419916fbad47fda82a88e3cddf519778077bb3f5ba8f7",
-    "estoque/templates/estoque/pedido_criar.html": "733aa8d45150606e1cfdc315a438eddc374b053423ff1a4f234bab10a1a1886c",
-    "estoque/templates/estoque/vendas_layout_teste.html": "3bc428662d9cb5222832492a2ad01578e13114cf708c8f6aee8df062cff75911",
-    "estoque/tests_motor_oportunidades.py": "e79487ac1e6cc7582678dcc9d4b9067de9f4c1446f0c1b6ae7a3369f151eba91",
-    "estoque/urls.py": "85cb326542e3981248d5ef6875692524390f1752ceb374dada5d466a81a653c5",
-    "sistema/acesso.py": "ca21a68b1f96b5dbb610e5328da9b920f089fd79c709dc6b792ae4f6f656d58f",
-    "static/estoque/oportunidades-comerciais.js": "beada9a75fd1c3f6ad5100f8062b9e38351eacc4876af88f78dec7efed6210d5",
-    "estoque/migrations/0145_produtodestaque.py": "ed6e25ca8ecd8f538528b32b6912fab62cc0aa30512e3bae9185d2a7e52d8516",
-    "estoque/services/produtos_destaque.py": "44614d229148885cae0893aae25ebd79bbe40d6db8e457474be5eb3f5b2b25a8",
-    "estoque/views_produtos_destaque.py": "72c5e874a4c5938db97fc126a6c1d758b9c0d514b41c8abc0cb6ede9d20a4413",
-    "estoque/templates/estoque/produtos_destaque.html": "42383ca88de20091a274b376ed36b3e4bcc68cf7d3b2b3494d466546fc5da4bf",
-    "estoque/static/estoque/js/produtos_destaque.js": "e0f4b550239902d3dd3160ed05332711b701c016e6ed424816cbbf95f5ef12d1",
-    "estoque/tests_produtos_destaque.py": "5ef8deb28b68f9185f04124a2c38c14e7c3b7123ff22e5a86ab4fc156f0746af",
-    "estoque/tests_produtos_destaque_browser.py": "1bc874936f364f383a0c655b97ff1942dbb29324c70c4e968bbf18decae57e6a",
-    "estoque/tests_oportunidades_apresentacoes.py": "5edf79323d899a2f87616ab92e65e9acc9ee13762973307d2653a77999609c7a"
+    "estoque/templates/estoque/central_cobrancas.html": "1c70dbf9f97e13d86388415e61111e3a5740ddb766971563577bc098ffab7bf8",
+    "estoque/templates/estoque/includes/cobranca_cliente.html": "4f6b59a78302b371ee03abedc4fc73c22a7e7938acd59f8669f5e99657bdf76a",
+    "estoque/templates/estoque/preparar_whatsapp.html": "6679fe2bab964191b1efc08b1bb1e4935cd100f3a52bb1cf1d5fb33d49b58d93",
+    "estoque/tests.py": "1534a7edc373724a9bbcc0baa2144c582154857414662d2db8bb8b1dcb9662d0",
+    "estoque/tests_copia_vendas_nota.py": "641f50eb938629876636677b9eecf4aadba3665c243a67275396e4c77b3ebe27",
+    "estoque/views.py": "d04fe0cdf96a37260c3e0d0c2b09b27772515351cef7a358bc780bc9c4b17dcf",
+    "sistema/settings.py": "9919c9771606b1654542be71a8e2edc632b8728f5de452f9fb0060a4d2eef9ab",
+    "static/estoque/localidades-copia-cobranca.js": "5db8c15c45ee1e547dcfd3480973b711b2f92070b6c784c1b8f04daaefa93c45",
+    "estoque/services/imagem_pagamento_pix.py": "e1cd392eb0231e8d4703a9cd7930a616c2f22554b4da38b781acee35fec487b4",
+    "estoque/services/pagamento_pix.py": "f193da8cd5048dfd20df7f962f21b0e2f25f7d212d6fc920d5eb2fc793b2264a",
+    "estoque/templates/estoque/includes/envio_chave_pix.html": "c94aa66f79eea26536799b95500bbf54cc0bb15d84bc176ecf36faa69ec145ea",
+    "estoque/templatetags/pagamento_pix.py": "c579d2b45cd6620e6fbce5dd67631497cb1fe157d498fd04c4994370f5a07bb5",
+    "estoque/tests_whatsapp_pix.py": "2dc5bc8d50e94c05ceee671c897f10a8f4415378f1fd24f3e9d728bff3ecb04d",
+    "static/estoque/whatsapp-chave-pix.js": "0440e8e9d0fb997b9dc2a3f334f9f99d3305037f8098f807cd146357fe4263ca"
   }
 }

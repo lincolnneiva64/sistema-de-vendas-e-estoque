@@ -1,0 +1,13 @@
+{% load pagamento_pix %}{% configuracao_pix as pix %}
+<section class="envio-chave-pix{% if compacto %} envio-chave-pix-compacto{% endif %}" data-envio-chave-pix data-compacto="{{ compacto|yesno:'1,0' }}" data-chave="{{ pix.chave }}" data-whatsapp-url="{{ destino_pix|default:'' }}">
+  {% if not compacto %}
+  <strong>Envie a chave em uma mensagem separada</strong>
+  <p>Primeiro envie a imagem. Depois, use o botão abaixo e envie a chave preenchida no WhatsApp, sem colar novamente.</p>
+  {% endif %}
+  <div class="envio-chave-pix-acoes">
+    <input type="text" hidden readonly value="{{ pix.chave|chave_pix_visual }}" aria-label="Chave Pix para copiar" inputmode="numeric">
+    <button type="button" data-copiar-chave-pix>Enviar chave Pix</button>
+  </div>
+  <p data-chave-pix-status role="status" aria-live="polite" hidden></p>
+  <a data-chave-pix-manual href="#" target="_blank" rel="noopener" hidden>Abrir WhatsApp somente com a chave Pix</a>
+</section>

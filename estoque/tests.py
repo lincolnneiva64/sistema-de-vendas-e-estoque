@@ -29113,10 +29113,9 @@ class CentralCobrancasTests(TestCase):
         self.assertIn(f"Vencimento: {(hoje - timedelta(days=12)):%d/%m/%Y} — 12 dias em atraso", mensagem)
         self.assertIn("Valor em aberto: *R$ 25,50*", mensagem)
         self.assertIn("*Total em aberto: R$ 65,50*", mensagem)
-        self.assertIn("*PAGAMENTO VIA PIX*", mensagem)
-        self.assertIn("Chave Pix: *91984111011*", mensagem)
-        self.assertIn("Titular: *Lincoln A. Neiva*", mensagem)
-        self.assertIn("Banco: Nubank", mensagem)
+        self.assertNotIn("Facilite seu pagamento via Pix", mensagem)
+        self.assertNotIn("91984111011", mensagem)
+        self.assertNotIn("Favorecido:", mensagem)
         self.assertIn(
             "Após o pagamento, envie o comprovante para o nosso WhatsApp de atendimento para confirmarmos.",
             mensagem,
@@ -29125,12 +29124,14 @@ class CentralCobrancasTests(TestCase):
             "Se preferir, entre em contato conosco para combinarmos a regularização. Obrigado.",
             mensagem,
         )
-        self.assertNotIn(str(conta_futura.id), mensagem)
+        # O ID isolado pode ser parte da chave Pix ou de uma data. Verificar
+        # a identificação completa da nota futura, sem perder a proteção.
+        self.assertNotIn(f"• Nota nº {conta_futura.id}\n", mensagem)
         self.assertContains(resposta, "PEND&Ecirc;NCIAS EM ABERTO")
         self.assertContains(resposta, "Valor em aberto: <strong>R$ 25,50</strong>")
         self.assertContains(resposta, "PAGAMENTO VIA PIX")
         self.assertContains(resposta, "Chave Pix: <strong>91984111011</strong>")
-        self.assertContains(resposta, "Titular: <strong>Lincoln A. Neiva</strong>")
+        self.assertContains(resposta, "Titular: <strong>Lincoln A Neiva</strong>")
 
     def test_whatsapp_central_desktop_reutiliza_mesma_janela_sem_registrar_cobranca(self):
         cliente_um = self._criar_cliente_com_conta_vencida("Cliente WhatsApp Um", 5, valor="40.00")

@@ -26,6 +26,8 @@
   });
   function preparar(cliente) {
     const posicao = window.scrollY;
+    const pix=janela.querySelector("[data-envio-chave-pix]");
+    window.WhatsappChavePix?.preparar(pix,document.getElementById("btnAbrirWhatsappCobranca").disabled?"":cliente.whatsapp_cobranca?.url||"");
     copia.preparar({
       imagem: cliente.whatsapp_cobranca?.visual_url || '',
       whatsapp: document.getElementById('btnAbrirWhatsappCobranca').disabled

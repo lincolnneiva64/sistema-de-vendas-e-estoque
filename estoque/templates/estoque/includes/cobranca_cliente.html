@@ -37,9 +37,11 @@
             <button type="button" id="btnAbrirWhatsappCobranca" class="venda-cancelar-btn" aria-describedby="cobrancaSemWhatsappMotivo">Abrir WhatsApp</button>
             <button type="button" id="btnAbrirCobrancaVisual" class="venda-confirmar-btn">Abrir imagem da cobrança</button>
         </div>
+        {% include "estoque/includes/envio_chave_pix.html" %}
     </div>
 </div>
 
 <script src="{% static 'estoque/copia-imagem-whatsapp.js' %}?v=1"></script>
 <script src="{% static 'estoque/cobranca-cliente.js' %}?v=4"></script>
-<script src="{% static 'estoque/localidades-copia-cobranca.js' %}?v=2"></script>
+<script src="{% static 'estoque/whatsapp-chave-pix.js' %}?v=4"></script>
+<script src="{% static 'estoque/localidades-copia-cobranca.js' %}?v=3"></script>
