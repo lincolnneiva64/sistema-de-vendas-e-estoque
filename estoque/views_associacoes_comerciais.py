@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Case, When, Value, CharField, Q
+from django.contrib.postgres.aggregates import ArrayAgg
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
@@ -14,6 +15,8 @@ from urllib.parse import urlencode
 from .models import Categoria, Produto, SegmentoComercial, AssociacaoCategoriaSegmento
 from .services import associacoes_comerciais as servico
 from .services import familias_comerciais as familias
+from .services import revisoes_comerciais as revisoes
+from .services import contexto_associacoes as retomada
 
 
 @login_required(login_url='sistema_login')
@@ -23,15 +26,27 @@ def administrar(request):
     if not request.user.has_perm(servico.VER):
         raise PermissionDenied
     pode_configurar = request.user.has_perm(servico.EDITAR)
+    if request.method=='POST' and request.POST.get('operacao')=='contexto':
+        try:
+            sid=request.POST.get('segmento','')
+            if not sid.isdigit() or len(sid)>18: raise ValidationError('Segmento inválido.')
+            seg=get_object_or_404(SegmentoComercial,pk=sid)
+            salvo=retomada.salvar(request.user,seg,request.POST.get('grupo',''))
+            return JsonResponse({'ok':salvo,'local':not salvo})
+        except ValidationError as exc:
+            return JsonResponse({'ok':False,'erro':' '.join(exc.messages)},status=400)
     if request.method == 'POST' and not pode_configurar:
         raise PermissionDenied
     if not servico.schema_disponivel():
         return render(request,'estoque/associacoes_comerciais.html',{'indisponivel':True},status=503)
-    segmentos = list(SegmentoComercial.objects.order_by('nome','pk'))
+    if request.method=='GET' and request.GET.get('fragmento')!='1':
+        segmentos,contexto_usuario = retomada.segmentos_com_contexto(request.user)
+    else:
+        segmentos=list(SegmentoComercial.objects.order_by('nome','pk'));contexto_usuario={}
     escolhido = request.POST.get('segmento') if request.method == 'POST' else request.GET.get('segmento')
     if (escolhido and (not escolhido.isdigit() or len(escolhido)>18)) or (request.method=='POST' and not escolhido):
         return HttpResponseBadRequest('Selecione um segmento válido.')
-    segmento = get_object_or_404(SegmentoComercial, pk=escolhido) if escolhido else next((s for s in segmentos if s.ativo),None)
+    segmento = get_object_or_404(SegmentoComercial, pk=escolhido) if escolhido else next((s for s in segmentos if str(s.pk)==contexto_usuario.get('segmento') and s.ativo),None) or next((s for s in segmentos if s.ativo),None)
     if segmento is None:
         return render(request,'estoque/associacoes_comerciais.html',{'segmentos':segmentos})
     erro = ''
@@ -48,8 +63,11 @@ def administrar(request):
                     raise ValidationError('Alterações de vínculo inválidas.')
                 if len({int(k) for k in escolhas})!=len(escolhas):
                     raise ValidationError('Há identificadores duplicados nas alterações.')
+                revisao = None
+                if request.POST.get('confirmar_revisao')=='1':
+                    revisao = (int(request.POST.get('revisao_categoria','')),request.POST.get('revisao_familia',''),request.POST.get('revisao_assinatura',''))
                 salvo=servico.salvar_vinculos(segmento.pk,usuario=request.user,
-                    token=request.POST.get('versao',''),escolhas={int(k):v for k,v in escolhas.items()})
+                    token=request.POST.get('versao',''),escolhas={int(k):v for k,v in escolhas.items()},revisao=revisao)
             elif request.POST.get('operacao') in ('produtos','produtos_especificos'):
                 acao = request.POST.get('acao')
                 ids = [int(v) for v in request.POST.getlist('produto_ids')]
@@ -77,6 +95,8 @@ def administrar(request):
             alterou = servico.versao(salvo) != request.POST.get('versao','')
             texto = ('Associações de %s salvas. Lista e contagens atualizadas.' if alterou else
                      'A configuração de %s já estava salva. Nenhuma alteração foi necessária.') % segmento.nome
+            if request.POST.get('operacao')=='vinculos' and request.POST.get('confirmar_revisao')=='1':
+                texto = '✓ Grupo revisado e salvo em %s. Vínculos e contagens atualizados.' % segmento.nome
             if request.POST.get('operacao') in ('produtos','produtos_especificos'):
                 verbo = {'incluir':'vinculados','excluir':'desvinculados','restaurar':'com exceção individual removida'}[acao]
                 texto = '%s produto(s) %s em %s. Contagens atualizadas.' % (resultado['aplicados'],verbo,segmento.nome)
@@ -117,8 +137,10 @@ def administrar(request):
         When(pk__in=incluidos,then=Value('especifico')),
         When(categoria__in=[c.nome for c in categorias if c.ativa and afinidades.get(c.pk)=='principal'],then=Value('principal')),
         default=Value('complementar'),output_field=CharField()))
-        .values('categoria','origem_associacao','familia').annotate(total=Count('pk'),
+        .values('categoria','origem_associacao','familia').annotate(total=Count('pk'),ids=ArrayAgg('pk',order_by='pk'),
             vinculados=Count('pk',filter=Q(pk__in=efetivos.order_by().values('pk')))))
+    fotos_revisao = revisoes.fotografias(segmento,categorias,cfg,catalogo)
+    estados_revisao = revisoes.situacoes(segmento,fotos_revisao)
     grupos = [{**g,'total':g['vinculados']} for g in catalogo if g['vinculados']]
     total_efetivo = sum(g['total'] for g in grupos)
     resumo = []
@@ -162,9 +184,10 @@ def administrar(request):
         produtos = produtos.filter(pesquisa)
     familia_filtro = request.GET.get('familia','')
     if familia_filtro:
-        if familia_filtro not in familias.FAMILIAS and familia_filtro!='revisar':
+        categoria_familia = por_id[categoria_filtro].nome if categoria_filtro else familias.CATEGORIA
+        if familia_filtro not in familias.por_categoria(categoria_familia) and familia_filtro!='revisar':
             return HttpResponseBadRequest('Família inválida.')
-        produtos = familias.filtrar(produtos,familia_filtro)
+        produtos = familias.filtrar(produtos,familia_filtro,categoria_familia)
     paginador = Paginator(produtos.only('id','nome','codigo','categoria','ativo','excluido'),25)
     if modo=='associados' and not busca and not familia_filtro:
         paginador.count = sum(g['total'] for g in grupos
@@ -183,11 +206,12 @@ def administrar(request):
             'excecao':excecao[0] if excecao else '', 'justificativa':excecao[1] if excecao else '',
             **situacao,'disponivel':p.ativo and not p.excluido and segmento.ativo,
             'categoria_id':por_nome[p.categoria].pk if p.categoria in por_nome else '',
-            'familia_chave':next((ch for ch,(_,ids) in familias.FAMILIAS.items() if p.pk in ids),'revisar') if p.categoria==familias.CATEGORIA else '',
+            'familia_chave':next((ch for ch,(_,ids) in familias.por_categoria(p.categoria).items() if p.pk in ids),'revisar') if familias.por_categoria(p.categoria) else '',
             'marcado':str(p.pk) in request.POST.getlist('produto_ids')})
     params = {'segmento':segmento.pk,'mostrar':modo,'q':busca,'categoria':categoria_filtro,'afinidade':afinidade_filtro,
               'familia':familia_filtro,'navegacao':request.GET.get('navegacao','')}
     contexto = {
+        'contexto_usuario':contexto_usuario,'contexto_disponivel':retomada.disponivel(),
         'segmentos':segmentos,'segmento':segmento,'pode_configurar':pode_configurar,'erro':erro,
         'categorias':[{'objeto':c,'afinidade':request.POST.get('cat_'+str(c.pk),afinidades.get(c.pk,'sem')),
                       'salva':afinidades.get(c.pk,'sem')} for c in categorias],
@@ -207,6 +231,10 @@ def administrar(request):
                                    and request.GET.get('versao_vinculos')==servico.versao(cfg)),
         'url_especificos':'?'+urlencode({'segmento':segmento.pk,'mostrar':'especificos'})+'#produtosSegmento',
     }
+    foto_grupo = fotos_revisao.get((int(categoria_filtro),familia_filtro)) if categoria_filtro else None
+    contexto.update(revisoes_disponiveis=revisoes.disponivel(),
+        revisao_assinatura=servico.versao(foto_grupo) if foto_grupo else '',
+        grupo_revisado=estados_revisao.get((int(categoria_filtro),familia_filtro),False) if categoria_filtro else False)
     if request.method=='GET' and request.GET.get('fragmento')=='1':
         contexto['url_acao']=request.path+'?'+urlencode(params)
         return render(request,'estoque/associacoes_produtos_grupo.html',contexto)
@@ -219,8 +247,8 @@ def administrar(request):
         totais=[g for g in catalogo if g['categoria']==c.nome]
         afin=afinidades.get(c.pk,'sem')
         familias_cat=[]
-        if c.nome==familias.CATEGORIA:
-            for chave,(nome,_) in sorted(familias.FAMILIAS.items(),key=lambda item:item[1][0].casefold()):
+        if familias.por_categoria(c.nome):
+            for chave,(nome,_) in sorted(familias.por_categoria(c.nome).items(),key=lambda item:item[1][0].casefold()):
                 total=sum(g['total'] for g in totais if g['familia']==chave)
                 if total:
                     familias_cat.append({'chave':chave,'nome':nome,'total':total,
@@ -234,6 +262,14 @@ def administrar(request):
         agrupadas.append({'categoria':c,'afinidade':afin,'rotulo':rotulos[afin],
             'total':sum(g['total'] for g in totais),'vinculados':sum(g['total'] for g in grupos_cat),
             'familias':familias_cat,'url':url_grupo(categoria=c.pk)})
+        agrupadas[-1]['revisado'] = estados_revisao.get((c.pk,''),False)
+        agrupadas[-1]['familias_revisadas'] = bool(familias_cat) and all(estados_revisao.get((c.pk,f['chave']),False) for f in familias_cat)
+        agrupadas[-1]['assinatura_revisao'] = servico.versao(fotos_revisao[(c.pk,'')])
+        for familia in familias_cat:
+            familia['revisado'] = estados_revisao.get((c.pk,familia['chave']),False)
+            familia['assinatura_revisao'] = servico.versao(fotos_revisao[(c.pk,familia['chave'])])
+        agrupadas[-1]['familias_revisadas_qtd'] = sum(f['revisado'] for f in familias_cat)
+        agrupadas[-1]['familias_pendentes_qtd'] = len(familias_cat)-agrupadas[-1]['familias_revisadas_qtd']
     contexto.update(grupos_categorias=agrupadas,
         usar_grupos=True,
         url_grupo_especificos=url_grupo(mostrar='especificos'),url_grupo_busca=url_grupo(mostrar='buscar_especificos'),

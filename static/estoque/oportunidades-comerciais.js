@@ -16,6 +16,8 @@ window.criarOportunidadesComerciais = function (operacao) {
       .oportunidades-painel .oc-categoria>summary{display:flex;justify-content:space-between;gap:8px;cursor:pointer;font-weight:750;padding:7px 0;list-style:none;scroll-margin-top:4px}
       .oportunidades-painel .oc-categoria>summary:after{content:'⌄'}
       .oportunidades-painel .oc-categoria[open]>summary:after{content:'⌃'}
+      .oportunidades-painel .oc-prioritaria{border-color:#15803d}
+      .oportunidades-painel .oc-prioritaria>summary{color:#15803d}
       .oportunidades-painel article{border:2px solid #94a3b8;border-radius:8px;margin:0 0 6px;padding:8px;background:#fff;min-width:0;scroll-margin-top:4px}
       .oportunidades-painel article.oc-foco{border-color:#783EB0;box-shadow:inset 0 0 0 1px #783EB0}
       .oportunidades-painel h3{font-size:16px;font-weight:800;line-height:1.35;margin:0 0 4px;overflow-wrap:anywhere}
@@ -203,18 +205,23 @@ window.criarOportunidadesComerciais = function (operacao) {
         if(ancora.top<topo)painel.scrollTop+=ancora.top-topo;
         else if(r.bottom>fim)painel.scrollTop+=Math.min(r.bottom-fim,Math.max(0,ancora.top-topo));
     }
+    const caminho=s=>s.caminho_comercial?.length?s.caminho_comercial:[s.categoria];
+    const chaveGrupo=s=>JSON.stringify(caminho(s));
+    function abrirCaminho(s){const partes=caminho(s);partes.forEach((_,n)=>abertos.set(JSON.stringify(partes.slice(0,n+1)),true));}
     function avancar(categoria,id){
-        const antes=restantes(),indice=antes.findIndex(s=>String(s.produto_id)===id);
+        const antes=restantes(),indice=antes.findIndex(s=>String(s.produto_id)===id),origem=antes[indice];
         return () => {
-            const depois=restantes();let categoriaDestino=categoria;
-            if(!depois.some(s=>s.categoria===categoria)){
-                abertos.set(categoria,false);
-                const categorias=[...new Set(dados.map(s=>s.categoria))],pos=categorias.indexOf(categoria);
-                const proxima=categorias.slice(pos+1).find(c=>depois.some(s=>s.categoria===c))||depois[0]?.categoria;
-                if(proxima){abertos.set(proxima,true);categoriaDestino=proxima;}
+            const depois=restantes(),grupoOrigem=origem?chaveGrupo(origem):null;
+            if(origem){
+                const partes=caminho(origem);
+                partes.forEach((_,n)=>{const prefixo=partes.slice(0,n+1);
+                    if(!depois.some(s=>prefixo.every((p,i)=>caminho(s)[i]===p)))abertos.set(JSON.stringify(prefixo),false);
+                });
             }
-            const seguintes=antes.slice(indice+1).filter(s=>depois.some(d=>d.produto_id===s.produto_id)&&s.categoria===categoriaDestino);
-            foco=String((seguintes[0]||depois.find(s=>s.categoria===categoriaDestino))?.produto_id ?? '');
+            const seguintes=antes.slice(indice+1).filter(s=>depois.some(d=>d.produto_id===s.produto_id));
+            const alvoSeguinte=seguintes.find(s=>chaveGrupo(s)===grupoOrigem)||depois.find(s=>chaveGrupo(s)===grupoOrigem)||seguintes[0]||depois[0];
+            if(alvoSeguinte)abrirCaminho(alvoSeguinte);
+            foco=String(alvoSeguinte?.produto_id ?? '');
             renderizar();
             const alvo=grupos.querySelector(`article[data-produto-id="${foco}"]`);
             if(alvo){alvo.querySelector('input').focus({preventScroll:true});mostrarFoco(alvo);}
@@ -225,16 +232,28 @@ window.criarOportunidadesComerciais = function (operacao) {
         if(!painel.open||!contextoValido())return;
         ultimaTabela=assinaturaTabela();
         atualizarResumo();grupos.replaceChildren();
-        const lista=restantes(),categorias=[...new Set(dados.map(s=>s.categoria))];
+        const lista=restantes(),folhas=[...new Map(lista.map(s=>[chaveGrupo(s),caminho(s)])).entries()],nos=new Map();
         if(!lista.length){texto('p','Nenhuma oportunidade restante. As associações comerciais foram preservadas.',grupos);return;}
         if(!foco||!lista.some(s=>String(s.produto_id)===foco))foco=String(lista[0].produto_id);
-        for(const categoria of categorias){
-            const produtos=lista.filter(s=>s.categoria===categoria);
-            const grupo=document.createElement('details');grupo.className='oc-categoria';grupo.dataset.categoria=categoria;
-            grupo.open=abertos.has(categoria)?abertos.get(categoria):categoria===lista[0].categoria;
-            texto('summary',`${categoria} — ${produtos.length} ${produtos.length===1?'produto':'produtos'}`,grupo);
-            grupo.addEventListener('toggle',()=>{if(grupo.isConnected)abertos.set(categoria,grupo.open);});
-            const limite=limites.get(categoria)||5;
+        for(const [categoria,partes] of folhas){
+            let pai=grupos,grupo;
+            partes.forEach((nome,n)=>{
+                const prefixo=partes.slice(0,n+1),key=JSON.stringify(prefixo);
+                grupo=nos.get(key);
+                if(!grupo){
+                    grupo=document.createElement('details');grupo.className='oc-categoria';grupo.dataset.categoria=nome;grupo.dataset.grupo=key;
+                    grupo.classList.toggle('oc-prioritaria',n===0&&nome==='Sacos e sacolas');
+                    grupo.open=abertos.get(key)===true;
+                    const quantidade=lista.filter(s=>prefixo.every((p,i)=>caminho(s)[i]===p)).length;
+                    const sondagem=nome==='Sacos para lixo'&&lista.some(s=>chaveGrupo(s)===categoria&&s.sondagem_comercial);
+                    texto('summary',`${nome}${sondagem?' · sondagem comercial':''} — ${quantidade} ${quantidade===1?'produto':'produtos'}`,grupo);
+                    const atual=grupo;
+                    grupo.addEventListener('toggle',()=>{if(atual.isConnected)abertos.set(key,atual.open);});
+                    pai.append(grupo);nos.set(key,grupo);
+                }
+                pai=grupo;
+            });
+            const produtos=lista.filter(s=>chaveGrupo(s)===categoria),limite=limites.get(categoria)||5;
             for(const s of produtos.slice(0,limite)){
                 const id=String(s.produto_id),card=document.createElement('article');card.dataset.produtoId=id;
                 card.classList.toggle('oc-foco',foco===id);
@@ -300,7 +319,6 @@ window.criarOportunidadesComerciais = function (operacao) {
                 validar();grupo.append(card);
             }
             if(produtos.length>limite){const mais=botao(`Ver mais oportunidades (${produtos.length-limite})`,grupo);mais.dataset.mais=categoria;mais.addEventListener('click',()=>{limites.set(categoria,limite+5);abertos.set(categoria,true);renderizar();});}
-            grupos.append(grupo);
         }
     }
     async function carregar(){
@@ -347,5 +365,5 @@ window.criarOportunidadesComerciais = function (operacao) {
         cancelar();revisaoPreferencias++;areaPreferencias.hidden=true;grupos.hidden=false;acessoPreferencias.hidden=true;
         dados=[];grupos.replaceChildren();resumo.textContent='';status.textContent='Cliente alterado. Abra as oportunidades para o cliente selecionado.';
     }));
-    return {abrir(){if(!painel.open)painel.show();document.body.classList.add('sugestoes-venda-abertas');carregar();},fechar};
+    return {abrir(){if(!painel.open){abertos.clear();painel.show();}document.body.classList.add('sugestoes-venda-abertas');carregar();},fechar};
 };

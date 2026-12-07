@@ -10,7 +10,7 @@ class SincronizacaoVinculosJavaScriptTests(SimpleTestCase):
         script=(Path(__file__).parent/'static/estoque/js/associacoes_grupos.js').read_text(encoding='utf8')
         setup=r'''
 const source=SOURCE;
-const store=new Map(), key='associacoes-grupos-9-vinculos';
+const store=new Map(), key='associacoes-grupos-u1-9-vinculos';
 let saved=Array(6).fill(true), revision='v1', specific=false;
 let posts=0,lastPayload=null,lastReceipt='',navigation='';
 document.addEventListener('submit',e=>e.preventDefault(),true);
@@ -22,7 +22,7 @@ function fragment(){
 async function boot(options={}){
  if(options.memory!==undefined)store.set(key,JSON.stringify(options.memory));
  const n=saved.filter(Boolean).length;
- document.body.innerHTML=`<section id="gruposComerciais" data-segmento="9" data-versao="${revision}" data-recibo="${options.recibo||''}" data-versao-salva="${options.versaoSalva||''}"><details data-chave="familia-28-potes" data-url="http://fixture.local/admin/?q=Pote" open><summary>Potes <span class="contagem-vinculos" data-categoria="28" data-familia="potes" data-salvos="${n}" data-total="6"></span></summary><div class="conteudo-grupo"></div></details></section>`;
+ document.body.innerHTML=`<section id="gruposComerciais" data-usuario="1" data-segmento="9" data-versao="${revision}" data-recibo="${options.recibo||''}" data-versao-salva="${options.versaoSalva||''}"><details data-chave="familia-28-potes" data-url="http://fixture.local/admin/?q=Pote" open><summary>Potes <span class="contagem-vinculos" data-categoria="28" data-familia="potes" data-salvos="${n}" data-total="6"></span></summary><div class="conteudo-grupo"></div></details></section>`;
  const events={};
  const window={addEventListener:(name,fn)=>events[name]=fn,dispatchEvent:()=>true,scrollTo(){},scrollY:0};
  const sessionStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};

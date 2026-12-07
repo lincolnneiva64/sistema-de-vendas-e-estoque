@@ -1,5 +1,243 @@
 # Plano mestre — Inteligência comercial no sistema Django
 
+## Continuidade e revisão rápida — 07/12/2026
+
+Implementação local sobre a 0143 já aplicada, sem alterar sua migration, sem
+preencher revisões e sem mudar vínculos. Sem commit, push ou publicação.
+
+- Último segmento/contexto de trabalho separado por usuário. A retomada local
+  usa armazenamento persistente do navegador, sobrevivendo a novas sessões e
+  reinícios. O ponto de retorno é calculado pelas revisões válidas atuais do
+  banco: preferências de navegação e rascunhos nunca concluem grupos.
+- Após confirmação efetiva do servidor, recolher o grupo concluído, pulsar
+  seu indicador verde por três segundos e destacar/focar o próximo pendente,
+  sem expandir sua lista de produtos. Categorias com famílias permanecem
+  abertas enquanto houver famílias pendentes; a conclusão integral recolhe a
+  categoria e avança para outra. Preferência de movimento reduzido é respeitada.
+- Famílias revisadas mantêm fundo verde-claro; as pendentes ficam brancas com
+  indicador amarelo. O cabeçalho da categoria informa quantas famílias foram
+  revisadas. A família residual “Família a revisar” faz parte desse total:
+  produtos fora dos agrupamentos conhecidos não são ignorados nem confirmados.
+- “Marcar como revisado” disponível no cabeçalho recolhido. Reutiliza o mesmo
+  serviço, token, transação, permissão e auditoria da 0143, com escolhas vazias:
+  não altera vínculos. O atalho fica bloqueado se houver rascunhos no grupo ou
+  famílias ainda não conferidas. Falhas são apresentadas no cabeçalho mesmo
+  recolhido; falha de rede permite nova tentativa, conflito exige conferência.
+- Interação manual durante a gravação cancela o avanço automático. A posição
+  é restaurada pelo produto/cabeçalho que o operador estava lendo, e não só
+  pela coordenada de rolagem, pois recolher outro grupo pode alterar a altura.
+- Rascunhos, expansão e confirmações transitórias estão separados por usuário
+  e segmento. Rascunhos antigos sem identificação permanecem no navegador,
+  sem exclusão ou atribuição automática a outro usuário; eventual existência
+  é informada. Nunca são usados para marcar revisão ou gravar escolhas sozinhos.
+- Somente Descartáveis possui famílias hoje (18 agrupamentos auditados, além
+  do residual quando necessário). O registro existente foi organizado por
+  categoria, preservando IDs e regras atuais. Interface e fluxo de revisão
+  usam metadados de categoria/família, sem testar o nome Descartáveis. Testes
+  exercitam uma segunda categoria com famílias sem duplicar o comportamento.
+
+### Persistência compartilhada — 0144 aplicada em 07/12/2026
+
+Não existia perfil de navegação persistente por usuário no cadastro anterior.
+Sessões não atendem troca de login/computador; usar logs de auditoria como
+preferência mutável misturaria navegação com decisões comerciais. Por isso foi
+criada uma tabela pequena `ContextoAssociacoesUsuario`, uma linha por usuário,
+com último segmento, chave do grupo e atualização. **0144 aplicada no Neon após
+autorização específica**, sem preencher contextos ou revisões. Leitura compartilhada
+habilitada no notebook após reinício somente da instância habitual da porta 8000.
+Desktop e Render utilizarão o contexto quando receberem este código compatível;
+o banco já é compartilhado, sem necessidade de reaplicar a migration.
+
+- Migration aditiva, sem carga automática: PK do usuário, FK do segmento,
+  grupo e data. Nenhuma permissão nova; reutilizar acesso de consulta à página
+  para gravar somente o contexto do próprio usuário, com autenticação e CSRF.
+- Revisões continuam exclusivamente na estrutura da 0143. A tabela nova não
+  contém vínculos, escolhas de produtos ou flags de revisão.
+- Recuperar contexto junto à consulta existente de segmentos, com associação
+  filtrada pelo usuário: não acrescenta ida ao Neon na abertura. Atualizações
+  de contexto são assíncronas, agrupadas durante navegação rápida e enviadas
+  apenas quando mudam; digitar quantidades/marcações não consulta o banco.
+- A preferência compartilhada prevalece sobre cópia local antiga. Na primeira
+  ativação, se ainda não houver preferência compartilhada, a memória local do
+  próprio usuário pode iniciar seu contexto, sem copiar dados de outro usuário.
+- FKs no banco mantêm compatibilidade com exclusão legítima por código anterior:
+  usuário removido elimina só seu contexto; segmento removido deixa referência
+  nula, com retorno seguro a um segmento existente. Não muda proteções comerciais.
+- Aplicação/reversão testadas em PostgreSQL descartável. Reversão com contextos
+  gravados é bloqueada para preservar os dados até autorização específica.
+- Procedimento aplicado após autorização: backup recuperável atual, confirmar hash/plano da
+  0144 como única pendência, aplicação restrita sem `post_migrate` geral,
+  verificar tabela vazia, índices/FKs e permissões anteriores; reiniciar somente
+  o servidor habitual. Não reaplicar a 0143 nem preencher revisões/contextos em lote.
+
+Evidências técnicas e visuais desta etapa ficam em
+`artifacts/continuidade-revisoes-20261207/`, fora da publicação.
+
+Validação: 50 testes consolidados de integração/regressão aprovados, incluindo
+navegador real em 1366, 390 e 320 px, fechamento/reabertura, nova sessão, outro
+perfil de navegador, isolamento de rascunhos e preferências, revisão rápida,
+progresso integral e falhas. Checagens adicionais de rolagem manual e rascunhos
+passaram após os ajustes correspondentes, sem enfraquecer as verificações.
+Suíte habitual: 106/106 aprovados em PostgreSQL descartável. Os testes de
+gravação não utilizaram o Neon. A estrutura nova foi aplicada e revertida somente
+no banco descartável, inclusive com exclusão legítima pelos modelos anteriores.
+
+Leitura anterior à aplicação: somente a 0144 pendente; 0143 aplicada com hash
+original. Medição anterior da página: oito comandos SQL e mediana de 1,172 s em cinco
+execuções aquecidas (processamento/render Django, sem transporte/pintura do
+navegador). Mantidas as oito consultas da referência anterior de 1,218 s;
+não se afirma ganho estatístico. A consulta agrupada do contexto, quando a
+tabela estiver habilitada, também não acrescenta round trip, conforme teste
+isolado com e sem a tabela disponível. Não há consulta por família.
+
+SHA-256 normalizado LF da 0144 aplicada:
+`f1e482815992426938b80e9ccb0bf93ce3cf6772628a77c6c260cdb188581f53`.
+Após a aplicação autorizada, o compartilhamento entre notebook, desktop e
+Render requer o código compatível nesses ambientes, na futura publicação.
+Não executar a migration novamente em cada computador: o banco é compartilhado.
+
+Aplicação efetiva da 0144: backup novo
+`db_backups/antes-0144-20261207T074425Z/neon.dump`, restaurado em PostgreSQL
+descartável com 113 tabelas e gatilhos coincidentes. Executor restrito ao hash
+e plano exclusivos, mesma transação com comparação dos dados antes/depois,
+sem `post_migrate` geral. Nenhum registro anterior alterado: preservadas as
+153 associações, 261 exceções e quatro revisões existentes, além de preferências,
+usuários, permissões, gatilhos e todas as demais tabelas. Conferidos dois índices,
+PK do usuário e duas FKs válidas. Somente um content type e um registro de
+migration acrescentados; tabela inicialmente vazia, nenhum teste gravado no Neon.
+
+Conferência após ativação: registro único da 0144 e nenhuma migration pendente.
+Interface habilitada para o usuário habitual; cinco GETs autenticados por
+RequestFactory em transação somente leitura mantiveram oito comandos SQL,
+com mediana de 1,289 s de processamento/render Django. Não inclui transporte
+HTTP/pintura do navegador e não é apresentado como ganho de desempenho.
+Evidências privadas em `artifacts/ativacao-contexto-20261207/`. Testes existentes
+reaproveitados após conferir identidade dos fontes: isolamento entre usuários,
+troca de sessão/computador e preservação de rascunhos sem concluir revisões.
+Sem alterações funcionais novas, commit, push ou deploy nesta aplicação.
+
+## Revisão persistente de categorias e famílias — 07/12/2026
+
+**Migration 0143 aplicada ao Neon em 07/12/2026**, após autorização específica,
+backup novo restaurado e conferência do hash revisado. Funcionalidade habilitada
+no sistema completo local da porta 8000, aguardando validação visual e operacional.
+Nenhum vínculo comercial foi alterado e nenhum grupo foi marcado automaticamente.
+Commit, push e publicação desta etapa permanecem sem autorização.
+
+- Cada grupo mostra “✓ Revisado” (verde-claro/verde-escuro) ou “A revisar”
+  (amarelo-claro/texto escuro), sem substituir afinidades nem contagens.
+- Salvar um grupo confirma sua revisão na mesma transação dos vínculos. Sem
+  mudanças, a ação “Marcar como revisado” registra somente a conferência.
+  A confirmação abrange o grupo inteiro, inclusive páginas/filtros ocultos;
+  a interface explica esse alcance. Pesquisa não amplia os IDs alterados.
+- Uma tabela `RevisaoAssociacaoComercial` guarda segmento, categoria, chave da
+  família (vazia para categoria), responsável, data, assinatura e fotografia
+  dos IDs elegíveis, afinidade e exceções. Não contém preços nem estoque.
+- Entrada/saída de produtos ativos no grupo, mudança de categoria/família,
+  afinidade, exceções ou elegibilidade do segmento/categoria invalidam a
+  assinatura atual: o grupo volta a “A revisar”. Alterações de saldo/preço não
+  desfazem uma conferência comercial. Se a configuração retornar exatamente à
+  fotografia já conferida, a evidência continua válida para essa fotografia.
+- Uma família não conclui as demais. A última família confirmada conclui a
+  categoria somente se todas as famílias atuais estiverem conferidas, gravando
+  também a fotografia da categoria. Se uma família inteira deixar o catálogo,
+  a categoria pede confirmação da nova composição; as demais revisões válidas
+  permanecem preservadas. Não há revisão automática pelo número de vínculos.
+- Reutilizados permissão `configurar_associacoescomerciais`, bloqueio do
+  segmento, token de concorrência, CSRF, feedback de processamento, rascunhos,
+  paginação e auditoria `LogEntry`. Registros de revisão, inclusive os sem
+  mudança de vínculo, têm responsável/data e evento explícito de conferência.
+- IDs são agregados na consulta existente de contagens. Uma única consulta
+  adicional lê as assinaturas do segmento, independentemente de quantos grupos
+  existam. Nenhum carregamento foi acrescentado a Vendas/Pedidos ou ao motor.
+
+### Aproveitamento da auditoria anterior
+
+Leitura do Neon identificou 66 eventos de associações: 20 da carga automática
+`carga_inicial_v1`, 3 de configuração pela interface e 43 de checkboxes. Foram
+localizados vínculos alterados manualmente em 38 grupos do catálogo ativo,
+principalmente Açougue, Balneário e Bar. O detalhamento privado está em
+`artifacts/revisoes-comerciais-20261206/grupos-auditoria.csv`.
+
+Esses eventos comprovam alterações de produtos/categorias, mas não registram
+o escopo integral conferido nem salvamentos sem mudanças. Portanto, **nenhum
+grupo será convertido automaticamente em Revisado**. Configuração inicial e
+vínculo herdado nunca são usados como evidência de conferência. Todos os vínculos
+existentes ficam preservados; revisar novamente não exige refazer as escolhas.
+
+### Procedimento de implantação — aplicado após autorização
+
+1. Conferir backup recuperável atual e a versão compatível nos ambientes.
+2. Revisar o hash da 0143 e o plano completo, exigindo exclusivamente essa
+   pendência e a 0142 já aplicada. Aplicar com executor restrito à 0143, sem
+   `--fake` e sem emitir `post_migrate` geral para metadados antigos.
+3. A migration é aditiva: uma tabela inicialmente vazia, chave única por
+   segmento/categoria/família, três FKs, seus índices e um content type.
+   Não cria permissões nem altera usuários, grupos ou associações.
+   FKs no próprio PostgreSQL removem revisões em exclusões legítimas dos pais
+   (segmento/categoria) e preservam o registro com autoria nula se o usuário
+   for legitimamente removido, inclusive por código anterior.
+4. Conferir estrutura/quantidades e reiniciar somente o servidor habitual
+   da porta 8000. Antes da migration, a página informa a pendência e continua
+   permitindo o fluxo anterior de vínculos, sem simular revisão persistida.
+5. Reversão vazia é testada. Havendo revisões, reversão é bloqueada para evitar
+   perda; preservar/exportar e obter autorização antes de remover a tabela.
+   O código anterior continua compatível com a tabela adicional.
+
+Aplicação efetiva: backup `db_backups/antes-0143-20261207T055410Z/neon.dump`,
+restaurado em PostgreSQL descartável com 112 tabelas e gatilhos coincidentes.
+Conferidos cinco índices, PK, unicidade do grupo e três FKs válidas (duas CASCADE,
+uma SET NULL). Nenhuma permissão, usuário ou grupo foi alterado. Acrescentados
+somente um content type e um registro de migration; dados anteriores conferidos
+por hashes na mesma transação e integralmente preservados. Tabela inicialmente
+vazia; nenhum grupo recuperado automaticamente. Não reaplicar em outro computador,
+pois o Neon é compartilhado. Houve uma tentativa revertida antes do commit por
+releitura necessária do plano do verificador; a reversão foi confirmada, o
+verificador foi corrigido e há um único registro efetivo da 0143.
+
+Evidências privadas em `artifacts/ativacao-revisoes-20261207/`. Relação dos 38 grupos
+com evidências anteriores organizada por segmento/categoria/família em
+`grupos-evidencias.csv` e `grupos-evidencias.txt`: Açougue 15, Balneário 14 e Bar 9.
+Essas evidências continuam parciais e não foram usadas para preencher revisões.
+
+### Diagnóstico das preferências já publicadas
+
+Somente leitura: no notebook, a variável está efetivamente habilitada e as
+respostas de oportunidades de Vendas e Pedidos para a cliente 701 retornaram
+`preferencias_habilitadas=True`, acesso de gestão/consulta e a mesma URL de
+preferências. Nenhuma preferência de teste foi criada no Neon. Essa evidência
+é do ambiente local; não comprova o valor da variável no Render ou desktop.
+
+### Validação desta entrega
+
+- 25 testes focados aprovados, incluindo aplicação/reversão da migration,
+  permissões, compatibilidade das FKs com código anterior, auditoria atômica,
+  persistência, troca de segmento, grupo/categoria vazia sem mudanças,
+  todos/alguns/nenhum vínculo, pesquisas, composição alterada e famílias parciais.
+- Navegador real em PostgreSQL descartável: 1366, 390 e 320 px, sem extrapolar
+  a largura. Confirmados processamento, sucesso, estados e persistência após
+  recarga. Capturas privadas em `artifacts/revisoes-comerciais-20261206/`.
+- Suíte habitual de regressão: 106/106 aprovados. Não é aprovação de publicação
+  do candidato: commit, manifesto e gate de publicação aguardam autorização.
+- Neon, somente leitura, cinco execuções aquecidas no mesmo segmento: mediana
+  da view publicada 1,063 s e nova 1,056 s, sete comandos SQL em ambas enquanto
+  a 0143 está ausente. A comparação usa a view publicada com o template atual;
+  não representa carregamento completo no navegador nem ganho significativo.
+  Com a tabela instalada no banco isolado, são dez consultas contra nove sem
+  leitura de revisões; criar outras 20 categorias manteve as mesmas dez.
+- A consulta ao schema é feita uma vez por processo; após aplicar a migration
+  autorizada, reiniciar o servidor para atualizar essa detecção.
+- SHA-256 normalizado LF da 0143 preparada:
+  `10bbd6e533c63f730137ca3038dbf952d6ff13d8e99efdd7007bb691aa85c612`.
+  Consulta anterior à ativação: somente essa migration pendente, tabela ausente.
+  Após a aplicação: tabela presente, registro único da 0143 e nenhuma pendência.
+- Comparação efetiva antes/depois da ativação, mesma página/segmento e cinco
+  execuções aquecidas no Neon: 7 → 8 comandos SQL; medianas 1,065 s → 1,218 s
+  (+0,152 s, aproximadamente 14,3%). O custo é a única consulta agrupada de
+  revisões do segmento; não existe consulta por grupo. Inclui leitura e render
+  Django, sem medir transporte HTTP/pintura do navegador. Nenhuma otimização
+  adicional ou mudança funcional foi feita nesta aplicação.
+
 ## Inteligência Comercial Adaptativa — proposta de 06/12/2026
 
 **Situação:** migration 0142 aplicada no Neon em 06/12/2026, após autorização
@@ -1923,3 +2161,65 @@ formato; filtros, navegação, expansão, fechar e ausência de overflow verific
 Evidências em `artifacts/atencao-quedas-clareza-20261127/`.
 Servidor local na porta 8000 para aprovação visual. Nenhuma alteração de dados
 reais, migration, branch, worktree, commit, push ou deploy.
+
+## Prioridade comercial de Sacos e sacolas — 07/12/2026 a 06/06/2027
+
+Estratégia aprovada por seis meses: ampliar penetração na carteira atual,
+recuperar compradores quando houver ciclo individual demonstrado e aumentar a
+regularidade. Não é previsão de venda garantida nem autorização de compras,
+descontos ou mudanças nas associações comerciais. A prioridade encerra em
+07/06/2027, com datas centralizadas no serviço compartilhado.
+
+Vendas e Pedidos utilizam o mesmo motor. O painel apresenta primeiro **Sacos e
+sacolas**, com **Sacolas** e **Sacos**; em Sacos, reutiliza as famílias existentes.
+**Descartáveis** vem em seguida, sem repetir os produtos destacados. As categorias
+cadastrais permanecem intactas. Todos os grupos e subgrupos iniciam recolhidos,
+expandem individualmente, ocultam-se quando vazios e mantêm os recursos de cinco
+produtos, Ver mais, inclusão, dispensa, contadores, foco e rolagem existentes.
+
+A campanha mantém obrigatória a máscara das dez últimas vendas válidas por ID
+do produto, todas as preferências, suspensões, associações, estoque, preços,
+apresentações e frações válidas. Sugestões habituais não são alteradas: a versão
+local já usa dez notas, preservadas nesta entrega (não houve retorno a seis).
+
+A regularidade é verificada por família, reunindo apresentações e tamanhos:
+no mínimo três datas distintas, coeficiente de variação dos intervalos até 0,75
+e última compra dentro do maior entre 1,5 vez a mediana e mediana mais sete dias.
+São consideradas as seis datas mais recentes de cada família, em leitura
+agrupada e limitada, coerente com a janela de ciclos já utilizada pelo motor;
+não é uma repetição da auditoria completa nem uma marcação permanente do cliente.
+Uma família regular não gera automaticamente ofertas de outros tamanhos, mas
+não bloqueia famílias com outras finalidades. Produtos históricos são recuperação
+apenas com ciclo familiar observado e atraso acima desse limite. Compra isolada
+ou ausência de compra não comprovam abandono ou recusa.
+
+Sacos de lixo sem histórico recebem identificação de **sondagem comercial**.
+Para polpas/açaí/chopinho, lanche e farinha, o enquadramento depende de segmento
+pertinente, compra prévia da própria família ou inclusão individual configurada;
+a associação comercial continua necessária à expansão. Novos segmentos podem
+ter produtos específicos autorizados pela interface já existente, sem alterar
+o cadastro da categoria. Esses filtros não impedem venda manual nem mudam
+preferências. As finalidades específicas não são intercambiáveis entre si.
+
+O carregamento permanece somente sob demanda. Expandir, alterar quantidades,
+incluir, dispensar e avançar operam no navegador. Datas por produto e família
+compartilham uma consulta quando ambas são necessárias, sem N+1; compradores
+anteriores podem exigir uma leitura de ciclo que antes não era necessária.
+Não há novas consultas de oportunidades na abertura normal de Vendas/Pedidos.
+
+### Acompanhamento mensal da estratégia (planejamento, sem novo relatório)
+
+Conferir mensalmente faturamento, lucro bruto com cobertura explícita dos custos,
+margem bruta, penetração deduplicada, compradores regulares e atrasos por família
+e finalidade. Separar Mercadinho dos demais segmentos sem duplicar clientes
+multissegmentados. Comparar a base cadastrada e os compradores ativos, mantendo
+o denominador e a janela explícitos. Distinguir conquista de novo comprador,
+recuperação e ampliação para outra finalidade; outro tamanho não comprova nova
+necessidade atendida. Considerar despesas comerciais, estoque e capital de giro,
+sem confundir lucro bruto com líquido ou projeção com resultado realizado.
+
+As auditorias e projeções de 07/12 ficam em
+`artifacts/auditoria-sacos-sacolas-20261207/`, como evidências privadas, sem carga
+de dados. A entrega não cria categorias, tabelas, migrations, preferências,
+associações ou revisões e preserva as alterações locais anteriores. Gate final
+e publicação permanecem para depois da aprovação operacional do usuário.

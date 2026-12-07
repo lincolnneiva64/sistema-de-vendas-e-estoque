@@ -3987,7 +3987,7 @@
             if(carregandoOportunidadesPedido)return;
             carregandoOportunidadesPedido=true;
             const chaveAbertura=JSON.stringify([clientePedido.value,sugestoesCondicao.value]),script=document.createElement('script');
-            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261206-preferencias-visual";
+            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261207-prioridade-sacos";
             script.onload=()=>{
                 carregandoOportunidadesPedido=false;
                 painelOportunidadesPedido=window.criarOportunidadesComerciais({

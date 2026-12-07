@@ -26,20 +26,20 @@ class SalvamentoCentralBrowserTests(Base,StaticLiveServerTestCase):
                     for i,pk in enumerate((512,513,520,532,525,528))]
         self.salvar(afinidades={self.desc.pk:'principal',self.beb.pk:'complementar'})
         self.salvar(produto_ids=[p.pk for p in self.apoio],acao='excluir')
-        self.key='associacoes-grupos-'+str(self.bar.pk)
+        self.key='associacoes-grupos-u'+str(self.user.pk)+'-'+str(self.bar.pk)
         self.url_pagina=self.live_server_url+self.url+'?segmento='+str(self.bar.pk)
 
     def selecionar(self,familia):return '[data-chave="familia-%s-%s"]'%(self.desc.pk,familia)
 
     def abrir(self,tab,familia):
         sel=json.dumps(self.selecionar(familia))
-        tab.wait("document.readyState==='complete'&&!!document.getElementById('gruposComerciais')",timeout=30)
+        tab.wait("document.readyState==='complete'&&document.getElementById('gruposComerciais')?.dataset.navegacaoPronta==='1'",timeout=30)
         tab.evaluate("(()=>{let d=document.querySelector("+sel+");while(d){if(d.tagName==='DETAILS')d.open=true;d=d.parentElement;}})()")
         tab.wait("!!document.querySelector("+sel+"+' .vinculo-produto')",timeout=30)
         return 'document.querySelector('+sel+')'
 
     def observar(self,tab,*,falhar=False):
-        tab.evaluate("(()=>{window.fetchTesteBase ||= window.fetch;const original=window.fetchTesteBase;window.fetch=async(...args)=>{if(args[1]?.method==='POST'){sessionStorage.setItem('teste-posts',String(Number(sessionStorage.getItem('teste-posts')||0)+1));sessionStorage.setItem('teste-recibo',args[1].body.get('recibo_vinculos'));await new Promise(r=>setTimeout(r,400));"+
+        tab.evaluate("(()=>{window.fetchTesteBase ||= window.fetch;const original=window.fetchTesteBase;window.fetch=async(...args)=>{if(args[1]?.method==='POST'&&args[1].body?.get('operacao')==='vinculos'){sessionStorage.setItem('teste-posts',String(Number(sessionStorage.getItem('teste-posts')||0)+1));sessionStorage.setItem('teste-recibo',args[1].body.get('recibo_vinculos'));await new Promise(r=>setTimeout(r,400));"+
             ("throw TypeError('falha de rede simulada');" if falhar else '')+
             "const response=await original(...args);sessionStorage.setItem('teste-http',String(response.status));return response;}return original(...args);};})()")
 

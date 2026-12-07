@@ -1,0 +1,6 @@
+{% if revisoes_disponiveis and pode_configurar and g.familias_revisadas and not g.revisado %}
+<form method="post" action="{{ request.path }}?segmento={{ segmento.pk }}" class="grupo-produtos-form" data-versao="{{ versao }}" data-categoria="{{ g.categoria.pk }}" data-familia="" data-revisao-categoria="1">{% csrf_token %}
+<input type="hidden" name="segmento" value="{{ segmento.pk }}"><input type="hidden" name="versao" value="{{ versao }}"><input type="hidden" name="operacao" value="vinculos"><input type="hidden" name="vinculos" value="{}"><input type="hidden" name="recibo_vinculos" value=""><input type="hidden" name="confirmar_revisao" value="1"><input type="hidden" name="revisao_categoria" value="{{ g.categoria.pk }}"><input type="hidden" name="revisao_familia" value=""><input type="hidden" name="revisao_assinatura" value="{{ g.assinatura_revisao }}"><input type="hidden" name="revisao_salva" value="0">
+<p class="subtexto">Todas as famílias atuais foram revisadas. Confirme a nova composição da categoria.</p><button type="submit" class="botao vincular" data-salvar-vinculos>Marcar como revisado</button>
+</form>
+{% endif %}

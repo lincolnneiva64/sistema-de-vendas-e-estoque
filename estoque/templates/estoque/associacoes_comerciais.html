@@ -52,6 +52,20 @@
 .associacoes .botao.salvando::before{content:"";width:14px;height:14px;margin-right:7px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:associacoes-salvando .8s linear infinite}
 @keyframes associacoes-salvando{to{transform:rotate(360deg)}}
 .associacoes .erro-salvamento{margin:8px 0;scroll-margin-top:90px}
+.associacoes summary .estado-revisao{float:right;margin-left:10px;border-radius:12px;padding:3px 9px;font-size:12px;font-weight:750;white-space:nowrap;background:#FEF3C7;color:#713F12;border:1px solid #FCD34D}
+.associacoes summary .estado-revisao.revisado{background:#DCFCE7;color:#166534;border-color:#86EFAC}
+@media(max-width:650px){.associacoes summary .estado-revisao{float:none;display:inline-block;margin:5px 0 0 6px}}
+.associacoes .familia-comercial[data-tipo=familia][data-revisado="1"]{background:#f0fdf4;border-color:#86efac}
+.associacoes .familia-comercial[data-tipo=familia][data-revisado="0"]{background:#fff}
+.associacoes summary .revisao-rapida{float:right;min-height:30px;padding:4px 8px;margin-left:8px;border:1px solid #86efac;border-radius:7px;background:#fff;color:#166534;font:650 12px system-ui;cursor:pointer}
+.associacoes summary .revisao-rapida:disabled{background:#E5E7EB;color:#64748B;border-color:#cbd5e1;cursor:not-allowed}
+.associacoes summary .revisao-rapida.salvando{background:#15803D;color:#fff}
+.associacoes summary .progresso-familias{font-weight:750}
+.associacoes summary.revisao-proximo{outline:2px solid #2563EB;outline-offset:3px;border-radius:7px;scroll-margin-block:85px}
+.associacoes .estado-revisao.revisao-pulsando{animation:revisao-pulso 1s ease-in-out 3}
+@keyframes revisao-pulso{50%{box-shadow:0 0 0 5px #bbf7d0;filter:brightness(1.08)}}
+@media(prefers-reduced-motion:reduce){.associacoes .estado-revisao.revisao-pulsando{animation:none}}
+@media(max-width:650px){.associacoes summary .revisao-rapida{float:none;display:inline-flex;margin:5px 0 0 6px;max-width:100%}}
 </style>
 <main class="associacoes">
 <header><h1>Associações comerciais</h1><a class="botao" href="{% url 'estoque:home' %}">Voltar ao painel</a></header>
@@ -131,5 +145,5 @@
 })();
 </script>
 
-<script src="{% static 'estoque/js/associacoes_grupos.js' %}?v=categorias-unicas-1" defer></script>
+<script src="{% static 'estoque/js/associacoes_grupos.js' %}?v=continuidade-20261207" defer></script>
 {% endblock %}

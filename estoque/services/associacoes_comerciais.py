@@ -79,15 +79,20 @@ def produtos_efetivos(segmento_ids, *, configuracoes=None, categorias=None):
 
 @transaction.atomic
 def salvar(segmento_id, *, usuario, token, afinidades=None, produto_ids=(), acao=None,
-           justificativa='', origem='interface', _aplicabilidade=None, _tres_afinidades=False, _vinculos=None):
+           justificativa='', origem='interface', _aplicabilidade=None, _tres_afinidades=False, _vinculos=None, _revisao=None):
     if not usuario.is_active or not usuario.has_perm(EDITAR):
         raise PermissionDenied('Sem permissão para configurar associações comerciais.')
     segmento = SegmentoComercial.objects.select_for_update().get(pk=segmento_id)
     antes = estado(segmento.pk)
     if token != versao(antes):
         raise ValidationError('A configuração foi alterada por outro operador. Recarregue antes de salvar.',code='conflito')
+    grupo_revisado = None
+    if _revisao is not None:
+        from . import revisoes_comerciais as revisoes
+        grupo_revisado = revisoes.conferir_escopo(segmento,antes,*_revisao,_vinculos or {})
     if _vinculos is not None:
-        _aplicar_vinculos(segmento,antes,_vinculos)
+        if _vinculos or grupo_revisado is None:
+            _aplicar_vinculos(segmento,antes,_vinculos)
     elif afinidades is not None:
         if produto_ids or acao:
             raise ValidationError('Salve categorias e exceções em operações separadas.')
@@ -149,6 +154,8 @@ def salvar(segmento_id, *, usuario, token, afinidades=None, produto_ids=(), acao
         LogEntry.objects.log_actions(user_id=usuario.pk, queryset=[segmento], action_flag=CHANGE,
             change_message=json.dumps({'tipo':'associacoes_comerciais','origem':origem,
                 'antes':antes,'depois':depois}, ensure_ascii=False))
+    if grupo_revisado is not None:
+        revisoes.registrar(segmento,*grupo_revisado,depois,usuario)
     return depois
 
 
@@ -188,8 +195,8 @@ def _aplicar_vinculos(segmento, antes, escolhas):
             unique_fields=['segmento','produto'],update_fields=['acao','justificativa'])
 
 
-def salvar_vinculos(segmento_id, *, escolhas, usuario, token):
-    return salvar(segmento_id,usuario=usuario,token=token,_vinculos=escolhas,origem='checkboxes')
+def salvar_vinculos(segmento_id, *, escolhas, usuario, token, revisao=None):
+    return salvar(segmento_id,usuario=usuario,token=token,_vinculos=escolhas,origem='checkboxes',_revisao=revisao)
 
 
 def salvar_produtos_aplicaveis(segmento_id, *, especifico=False, **kwargs):

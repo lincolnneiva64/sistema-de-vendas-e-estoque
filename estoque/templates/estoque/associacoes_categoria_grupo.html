@@ -1,0 +1,16 @@
+<details class="{{ classe_grupo }}" data-tipo="categoria" data-categoria="{{ g.categoria.pk }}" data-familia="" data-revisado="{{ g.revisado|yesno:'1,0' }}" data-familias-pendentes="{{ g.familias_pendentes_qtd }}" data-assinatura="{{ g.assinatura_revisao }}" data-chave="cat-{{ g.categoria.pk }}" {% if not g.familias %}data-url="{{ g.url }}"{% endif %}>
+<summary {% if not secundaria %}class="afinidade-cor" data-afinidade="{{ g.afinidade }}"{% endif %}>{% if not secundaria %}{{ g.rotulo }} — {% endif %}{{ g.categoria.nome }}
+<span class="contagem-vinculos" data-categoria="{{ g.categoria.pk }}" data-salvos="{{ g.vinculados }}" data-total="{{ g.total }}">{{ g.vinculados }} de {{ g.total }} vinculados</span>
+{% if g.familias %}<span class="progresso-familias">{{ g.familias_revisadas_qtd }} de {{ g.familias|length }} famílias revisadas</span>{% endif %}
+{% include "estoque/associacoes_revisao.html" with revisado=g.revisado %}
+{% include "estoque/associacoes_atalho_revisao.html" with revisado=g.revisado assinatura=g.assinatura_revisao familias=g.familias familias_revisadas=g.familias_revisadas %}
+</summary>
+{% if g.familias %}<div class="familias-comerciais">
+{% for f in g.familias %}<details class="familia-comercial" data-tipo="familia" data-categoria="{{ g.categoria.pk }}" data-familia="{{ f.chave }}" data-revisado="{{ f.revisado|yesno:'1,0' }}" data-assinatura="{{ f.assinatura_revisao }}" data-chave="familia-{{ g.categoria.pk }}-{{ f.chave }}" data-url="{{ f.url }}">
+<summary>{{ f.nome }} <span class="contagem-vinculos" data-categoria="{{ g.categoria.pk }}" data-familia="{{ f.chave }}" data-salvos="{{ f.vinculados }}" data-total="{{ f.total }}">{{ f.vinculados }} de {{ f.total }} vinculados</span>
+{% include "estoque/associacoes_revisao.html" with revisado=f.revisado %}
+{% include "estoque/associacoes_atalho_revisao.html" with revisado=f.revisado assinatura=f.assinatura_revisao familias=False %}</summary>
+<div class="conteudo-grupo" aria-live="polite"></div></details>{% endfor %}
+{% include "estoque/associacoes_revisao_categoria.html" %}</div>
+{% else %}<div class="conteudo-grupo" aria-live="polite"></div>{% endif %}
+</details>

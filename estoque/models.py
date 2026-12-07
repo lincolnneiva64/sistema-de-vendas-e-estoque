@@ -357,6 +357,30 @@ class ExcecaoProdutoSegmento(models.Model):
         verbose_name = 'exceção comercial por produto'
 
 
+class RevisaoAssociacaoComercial(models.Model):
+    segmento = models.ForeignKey(SegmentoComercial, on_delete=models.DO_NOTHING)
+    categoria = models.ForeignKey(Categoria, on_delete=models.DO_NOTHING)
+    familia = models.CharField(max_length=48, blank=True, default='')
+    assinatura = models.CharField(max_length=64)
+    fotografia = models.JSONField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.DO_NOTHING)
+    revisado_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ()  # Reutiliza configurar_associacoescomerciais.
+        constraints = [models.UniqueConstraint(fields=['segmento','categoria','familia'], name='revisao_comercial_grupo_unica')]
+
+
+class ContextoAssociacoesUsuario(models.Model):
+    usuario = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.DO_NOTHING)
+    segmento = models.ForeignKey(SegmentoComercial, null=True, on_delete=models.DO_NOTHING)
+    grupo = models.CharField(max_length=96, blank=True, default='')
+    atualizado_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        default_permissions = ()
+
+
 class PreferenciaComercialCliente(models.Model):
     # FKs de compatibilidade com escritores antigos são tratadas na migration.
     cliente = models.ForeignKey('Cliente', on_delete=models.DO_NOTHING)

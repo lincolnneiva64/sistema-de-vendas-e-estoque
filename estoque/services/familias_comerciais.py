@@ -22,21 +22,33 @@ FAMILIAS = {
     'potes': ('Potes e tampas', [513,520,532,525,528,512]),
     'filmes': ('Filmes e papel-alumínio', [1130,471,474,550]),
     'protecao': ('Luvas, máscaras e toucas', [472,524,523]),
-    'lencos': ('Lenços e guardanapos', [557,558,517,511]),
+    'lencos': ('Lenços, guardanapos e papéis absorventes', [557,558,517,511,868]),
     'refeicoes': ('Embalagens para refeições e confeitaria', [560,545,473,544]),
     'apoio': ('Materiais de apoio', [526,442,514,509,510,883]),
 }
 
 
-def expressao():
-    return Case(*[When(categoria=CATEGORIA,pk__in=ids,then=Value(chave))
-                  for chave,(_,ids) in FAMILIAS.items()],default=Value('revisar'),output_field=CharField())
+# Uma só fonte para agrupamentos. O comportamento de revisão não depende
+# do nome Descartáveis; novas famílias podem reutilizar este registro.
+POR_CATEGORIA = {CATEGORIA:FAMILIAS}
 
 
-def filtrar(queryset, chave):
-    if chave in FAMILIAS:
-        return queryset.filter(categoria=CATEGORIA,pk__in=FAMILIAS[chave][1])
+def por_categoria(nome):
+    return POR_CATEGORIA.get(nome,{})
+
+
+def expressao(prefixo=''):
+    return Case(*[When(**{prefixo+'categoria':nome,prefixo+'pk__in':ids},then=Value(chave))
+                  for nome,grupos in POR_CATEGORIA.items()
+                  for chave,(_,ids) in grupos.items()],default=Value('revisar'),output_field=CharField())
+
+
+def filtrar(queryset, chave, categoria=None):
+    categoria=categoria or CATEGORIA
+    grupos=por_categoria(categoria)
+    if chave in grupos:
+        return queryset.filter(categoria=categoria,pk__in=grupos[chave][1])
     if chave=='revisar':
-        ids=[pk for _,produtos in FAMILIAS.values() for pk in produtos]
-        return queryset.filter(categoria=CATEGORIA).exclude(pk__in=ids)
+        ids=[pk for _,produtos in grupos.values() for pk in produtos]
+        return queryset.filter(categoria=categoria).exclude(pk__in=ids) if grupos else queryset.none()
     return queryset.none()

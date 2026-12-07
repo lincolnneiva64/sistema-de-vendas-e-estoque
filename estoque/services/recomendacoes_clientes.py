@@ -5,9 +5,10 @@ from django.utils import timezone
 from inventario.conversao import snapshot
 from .relatorios_produtos import vendas_comerciais
 from estoque.models import ItemVenda
-from django.db.models import Exists, OuterRef, Count, Min, Max, Q, F, Window, Value
-from django.db.models.functions import RowNumber
-from statistics import median
+from django.db.models import Exists, OuterRef, Count, Min, Max, Q, F, Window, Value, CharField
+from django.db.models.functions import RowNumber, Cast
+from statistics import median, pstdev, mean
+from datetime import date
 import hashlib
 import json
 from contextlib import contextmanager
@@ -20,6 +21,44 @@ LIMITE_NOTAS_RECENTES = 10
 MIN_DATAS_RECUPERACAO = 3
 FATOR_INTERVALO_RECUPERACAO = Decimal('1.5')
 LIMITE_DATAS_INTERVALO = 6
+PRIORIDADE_SACOS_INICIO = date(2026, 12, 7)
+PRIORIDADE_SACOS_FIM = date(2027, 6, 7)  # Fim exclusivo, seis meses de campanha.
+FAMILIAS_SACOS = ('sacos', 'polpas', 'papel', 'rolos', 'lixo', 'lanches', 'farinha')
+FAMILIAS_PRIORITARIAS = ('sacolas', *FAMILIAS_SACOS)
+SEGMENTOS_USO_ESPECIFICO = {
+    'polpas': {'ponto de açaí', 'sorveteria', 'balneário', 'ambulante'},
+    'lanches': {'lanchonete', 'padaria', 'bomboniere', 'conveniência', 'restaurante', 'mercadinho', 'ambulante'},
+    'farinha': {'mercadinho'},
+}
+
+
+def _datas_oportunidades(historico_base, historico, recuperar, campanha):
+    """Datas de produtos e famílias na mesma ida, com seis datas por grupo."""
+    ids={pk for chave in FAMILIAS_PRIORITARIAS for pk in familias.FAMILIAS[chave][1]}
+    consultas=[]
+    def datas(consulta,grupo):
+        return (consulta.annotate(_grupo=grupo).order_by().values('_grupo','venda__data_venda')
+            .annotate(_itens=Count('pk')).annotate(_posicao=Window(RowNumber(),
+                partition_by=[F('_grupo')],order_by=F('venda__data_venda').desc()))
+            .filter(_posicao__lte=LIMITE_DATAS_INTERVALO).values('_grupo','venda__data_venda'))
+    if recuperar:
+        consultas.append(datas(historico_base.filter(produto_id__in=recuperar),Cast('produto_id',CharField())))
+    if campanha and ids.intersection(historico):
+        consultas.append(datas(historico_base.filter(produto__categoria=familias.CATEGORIA,produto_id__in=ids),familias.expressao('produto__')))
+    produtos={};ciclos={}
+    if consultas:
+        linhas=consultas[0].union(*consultas[1:],all=True) if len(consultas)>1 else consultas[0]
+        for linha in linhas:
+            chave=linha['_grupo'];destino=ciclos if chave in FAMILIAS_PRIORITARIAS else produtos
+            destino.setdefault(chave if destino is ciclos else int(chave),[]).append(linha['venda__data_venda'])
+    return produtos,{chave:sorted(set(ds)) for chave,ds in ciclos.items()}
+
+
+def _familia_regular(datas, hoje):
+    if len(datas)<MIN_DATAS_RECUPERACAO:return False
+    intervalos=[(b-a).days for a,b in zip(datas,datas[1:])]
+    media=mean(intervalos);mediana=median(intervalos)
+    return media>0 and pstdev(intervalos)/media<=.75 and (hoje-datas[-1]).days<=max(1.5*mediana,mediana+7)
 
 
 def numero(valor):
@@ -100,7 +139,7 @@ def _mascara_recente(cliente_id, hoje):
 
 
 def _configuracao_oportunidades(cliente_id):
-    from estoque.models import Categoria,AssociacaoCategoriaSegmento as A,ExcecaoProdutoSegmento as E
+    from estoque.models import Categoria,SegmentoComercial,AssociacaoCategoriaSegmento as A,ExcecaoProdutoSegmento as E
     # Uma ida ao Neon; a interpretação continua em produtos_efetivos(), sem novas regras.
     categorias=Categoria.objects.filter(ativa=True).order_by().annotate(
         _segmento=Value(0),_tipo=Value('catalogo'),_chave=F('pk'),_valor=F('nome'))
@@ -108,14 +147,17 @@ def _configuracao_oportunidades(cliente_id):
         _segmento=F('segmento_id'),_tipo=Value('afinidade'),_chave=F('categoria_id'),_valor=F('afinidade'))
     excecoes=E.objects.filter(segmento__clientes__pk=cliente_id,segmento__ativo=True).order_by().annotate(
         _segmento=F('segmento_id'),_tipo=Value('excecao'),_chave=F('produto_id'),_valor=F('acao'))
+    segmentos=SegmentoComercial.objects.filter(clientes__pk=cliente_id,ativo=True).order_by().annotate(
+        _segmento=F('pk'),_tipo=Value('segmento'),_chave=F('pk'),_valor=F('nome'))
     campos=('_segmento','_tipo','_chave','_valor')
-    linhas=categorias.values_list(*campos).union(afinidades.values_list(*campos),excecoes.values_list(*campos),all=True)
+    linhas=categorias.values_list(*campos).union(afinidades.values_list(*campos),excecoes.values_list(*campos),segmentos.values_list(*campos),all=True)
     cats=[];cfg={}
     for sid,tipo,pk,valor in linhas:
         if tipo=='catalogo':cats.append(Categoria(pk=pk,nome=valor,ativa=True))
         else:
             c=cfg.setdefault(sid,dict(categorias=[],produtos=[]))
-            if tipo=='afinidade':c['categorias'].append((pk,valor))
+            if tipo=='segmento':c['nome']=valor
+            elif tipo=='afinidade':c['categorias'].append((pk,valor))
             else:c['produtos'].append((pk,valor,''))
     return cats,cfg
 
@@ -249,6 +291,9 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     historico={h['produto_id']:h for h in historico_base.values('produto_id').annotate(
         compras=Count('venda_id',distinct=True),primeira=Min('venda__data_venda'),ultima=Max('venda__data_venda'))}
     cats,cfg=_configuracao_oportunidades(cliente_id)
+    campanha=PRIORIDADE_SACOS_INICIO<=hoje<PRIORIDADE_SACOS_FIM
+    segmentos={c.get('nome','').casefold() for c in cfg.values()}
+    individuais={pk for c in cfg.values() for pk,acao,_ in c['produtos'] if acao=='incluir'}
     efetivos=associacoes.produtos_efetivos(cfg,configuracoes=cfg,categorias=cats)
     excluidos=recentes|{int(pk) for pk in produtos_incluidos if str(pk).isdigit() and len(str(pk))<=18}
     consulta_candidatos=Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0)
@@ -258,14 +303,9 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
         .exclude(pk__in=excluidos).order_by('pk'))
     versoes_preferencias={str(p.pk):p._preferencia_versao for p in candidatos if getattr(p,'_preferencia_versao',0)}
     perfis=_perfis_fisicos({p.pk for p in candidatos})
-    recuperar=[p.pk for p in candidatos if p.pk in historico]
-    datas={}
-    if recuperar:
-        # Agrupa por data antes da janela: não carrega todo o histórico nem duplica apresentações/notas no dia.
-        linhas=historico_base.filter(produto_id__in=recuperar).order_by().values('produto_id','venda__data_venda')
-        linhas=linhas.annotate(_itens=Count('pk')).annotate(_posicao=Window(RowNumber(),
-            partition_by=[F('produto_id')],order_by=F('venda__data_venda').desc())).filter(_posicao__lte=LIMITE_DATAS_INTERVALO)
-        for d in linhas:datas.setdefault(d['produto_id'],[]).append(d['venda__data_venda'])
+    familias_ids={pk:chave for chave in FAMILIAS_PRIORITARIAS for pk in familias.FAMILIAS[chave][1]}
+    recuperar=[p.pk for p in candidatos if p.pk in historico and not (campanha and p.categoria==familias.CATEGORIA and p.pk in familias_ids)]
+    datas,ciclos=_datas_oportunidades(historico_base,historico,recuperar,campanha)
     afinidades={c.nome:'sem' for c in cats}
     nomes={c.pk:c.nome for c in cats}
     prioridade={'sem':0,'individual':1,'complementar':2,'principal':3}
@@ -276,12 +316,21 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     resultado=[]
     for p in candidatos:
         h=historico.get(p.pk);evidencia={}
+        fam=next((ch for ch,(_,ids) in familias.FAMILIAS.items() if p.pk in ids),'revisar') if p.categoria==familias.CATEGORIA else ''
+        prioritario=campanha and fam in FAMILIAS_PRIORITARIAS
+        ciclo=ciclos.get(fam,[]) if prioritario else []
+        if prioritario:
+            if _familia_regular(ciclo,hoje):continue
+            # A associação continua obrigatória para expansão. Atividades específicas
+            # exigem também segmento pertinente, histórico da família ou inclusão expressa.
+            if fam in SEGMENTOS_USO_ESPECIFICO and not (ciclo or p.pk in individuais or segmentos&SEGMENTOS_USO_ESPECIFICO[fam]):continue
         if h:
-            ds=sorted(set(datas.get(p.pk,[])))
+            ds=ciclo if prioritario else sorted(set(datas.get(p.pk,[])))
             if len(ds)<MIN_DATAS_RECUPERACAO:continue
             intervalo=Decimal(str(median([(b-a).days for a,b in zip(ds,ds[1:])])))
-            atraso=(hoje-h['ultima']).days
-            if intervalo<=0 or Decimal(atraso)<=intervalo*FATOR_INTERVALO_RECUPERACAO:continue
+            atraso=(hoje-ds[-1]).days
+            limite_atraso=max(intervalo*FATOR_INTERVALO_RECUPERACAO,intervalo+7) if prioritario else intervalo*FATOR_INTERVALO_RECUPERACAO
+            if intervalo<=0 or Decimal(atraso)<=limite_atraso:continue
             tipo='recuperacao';motivo=f'Retomada: {atraso} dias sem compra; intervalo observado de {numero(intervalo)} dias.'
             evidencia=dict(dias_sem_compra=atraso,intervalo_dias=numero(intervalo),datas_observadas=len(ds),compras=h['compras'])
         else:
@@ -314,11 +363,17 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             frequencia=h['compras'] if h else 0)
         custo=_custo_produto_para_unidade_venda(p,u);preco=a['precos'][u][condicao]
         margem=(preco-custo)/preco if custo>0 and preco>0 else None
-        fam=next((ch for ch,(_,ids) in familias.FAMILIAS.items() if p.pk in ids),'revisar') if p.categoria==familias.CATEGORIA else ''
         linha.update(tipo_oportunidade=tipo,motivo=motivo,categoria=p.categoria or 'Sem categoria',familia=fam,
             familia_nome=familias.FAMILIAS.get(fam,('Família a revisar',[]))[0] if fam else '',evidencias=evidencia,
             margem_atual_estimada=str((margem*100).quantize(CENTAVO)) if margem is not None else None)
-        linha['_prioridade']=(-int(tipo=='recuperacao'),-prioridade.get(afinidades.get(p.categoria,'sem'),0),
+        if prioritario:
+            linha['caminho_comercial']=['Sacos e sacolas','Sacolas'] if fam=='sacolas' else ['Sacos e sacolas','Sacos',familias.FAMILIAS[fam][0]]
+            linha['sondagem_comercial']=fam=='lixo' and not ciclo
+            if linha['sondagem_comercial']:linha['motivo']='Sondagem comercial: confirmar necessidade de sacos para lixo, sem compra localizada dessa família.'
+            linha['evidencias']['familia_datas_observadas']=len(ciclo)
+        linha['_prioridade']=((0 if prioritario else 1 if campanha and p.categoria==familias.CATEGORIA else 2),
+                              FAMILIAS_PRIORITARIAS.index(fam) if prioritario else 0,
+                              -int(tipo=='recuperacao'),-prioridade.get(afinidades.get(p.categoria,'sem'),0),
                               -(margem or Decimal(0)),p.nome.casefold(),p.pk)
         resultado.append(linha)
     resultado.sort(key=lambda s:s['_prioridade'])

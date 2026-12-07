@@ -1,0 +1,1 @@
+{% if revisoes_disponiveis and pode_configurar and not revisado %}<button type="button" class="revisao-rapida" data-revisar-grupo data-assinatura="{{ assinatura }}" {% if familias and not familias_revisadas %}disabled title="Confira as famílias individualmente antes de concluir a categoria."{% endif %}>Marcar como revisado</button>{% endif %}

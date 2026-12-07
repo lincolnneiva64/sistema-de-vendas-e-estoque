@@ -15,10 +15,33 @@ class GruposComerciaisTests(Base, TestCase):
     def test_mapa_explicito_sem_duplicidade_e_sem_classificar_produtos_novos(self):
         ids=[pk for _,produtos in familias.FAMILIAS.values() for pk in produtos]
         self.assertEqual(len(familias.FAMILIAS),18)
-        self.assertEqual(len(ids),90)
+        self.assertEqual(len(ids),91)  # #868 incorporado à família de papéis, por autorização.
         self.assertEqual(len(ids),len(set(ids)))
         self.assertEqual(list(familias.filtrar(type(self.p1).objects.all(),'bandejas')),[self.bandeja])
         self.assertTrue(familias.filtrar(type(self.p1).objects.all(),'revisar').filter(pk=self.novo.pk).exists())
+
+    def test_papel_868_na_familia_de_papeis_oculta_residual_vazio_e_preserva_outras_revisoes(self):
+        from unittest.mock import patch
+        from .services import revisoes_comerciais as rev
+        papel=produto('Papel Toalha Scala 12/2Un',categoria=self.desc.nome,pk=868)
+        guardanapo=produto('Guardanapo auditado',categoria=self.desc.nome,pk=557)
+        type(self.p1).objects.filter(pk__in=[self.p2.pk,self.p3.pk,self.novo.pk]).update(ativo=False)
+        cfg=svc.estado(self.bar.pk)
+        with patch.dict(familias.FAMILIAS,{'lencos':('Lenços e guardanapos',[557,558,517,511])}):
+            for chave in ('bandejas','lencos','revisar'):
+                r=self.client.get(self.url,{'segmento':self.bar.pk,'categoria':self.desc.pk,'familia':chave,'mostrar':'catalogo','fragmento':1})
+                svc.salvar_vinculos(self.bar.pk,usuario=self.user,token=r.context['versao'],escolhas={},
+                    revisao=(self.desc.pk,chave,r.context['revisao_assinatura']))
+        r=self.client.get(self.url,{'segmento':self.bar.pk})
+        g=next(g for g in r.context['grupos_categorias'] if g['categoria']==self.desc)
+        self.assertNotIn('revisar',[f['chave'] for f in g['familias']])
+        self.assertTrue(next(f for f in g['familias'] if f['chave']=='bandejas')['revisado'])
+        alvo=next(f for f in g['familias'] if f['chave']=='lencos')
+        self.assertEqual(alvo['nome'],'Lenços, guardanapos e papéis absorventes')
+        self.assertEqual(alvo['total'],2);self.assertFalse(alvo['revisado'])
+        self.assertEqual(set(familias.filtrar(type(self.p1).objects.all(),'lencos')),{papel,guardanapo})
+        self.assertFalse(familias.filtrar(type(self.p1).objects.filter(ativo=True),'revisar').exists())
+        self.assertEqual(svc.estado(self.bar.pk),cfg)
 
     def test_pagina_agrupada_prioridade_contagens_sem_renderizar_catalogo(self):
         r=self.client.get(self.url,{'segmento':self.bar.pk})
