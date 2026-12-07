@@ -381,6 +381,17 @@ class ContextoAssociacoesUsuario(models.Model):
         default_permissions = ()
 
 
+class ProdutoDestaque(models.Model):
+    # A FK CASCADE no banco preserva exclusões legítimas por versões antigas.
+    produto = models.OneToOneField(Produto, primary_key=True, on_delete=models.DO_NOTHING)
+    ordem = models.PositiveIntegerField(default=0)
+    ativo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ('ordem', 'produto_id')
+        default_permissions = ()  # Reutiliza as permissões comerciais existentes.
+
+
 class PreferenciaComercialCliente(models.Model):
     # FKs de compatibilidade com escritores antigos são tratadas na migration.
     cliente = models.ForeignKey('Cliente', on_delete=models.DO_NOTHING)

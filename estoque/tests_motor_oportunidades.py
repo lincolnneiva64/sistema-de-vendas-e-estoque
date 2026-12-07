@@ -148,7 +148,11 @@ class MotorOportunidadesTests(Base,TestCase):
             preco_vista_fracionado=7,preco_prazo_fracionado=8)
         for cond,valor in (('vista','7.00'),('prazo','8.00')):
             s=next(s for s in self.oportunidades(condicao=cond,limite=24)['sugestoes'] if s['produto_id']==p.pk)
-            self.assertEqual(s['unidade'],'UN');self.assertEqual(s['preco_valor'],valor)
+            # Nova escolha inicial: principal vendável; avulso continua selecionável
+            # pelo preço próprio, sem usar o equivalente como preço de venda.
+            self.assertEqual(s['unidade'],'CX');self.assertEqual(Decimal(s['quantidade']),Decimal('.5'))
+            avulso=next(a for a in s['apresentacoes'] if a['unidade']=='UN')
+            self.assertEqual(avulso['preco_valor'],valor);self.assertEqual(Decimal(avulso['estoque']),6)
             self.assertTrue(s['atende_estoque']);self.assertIn('equivalente R$ 6,00',s['precos_exibicao'][0])
 
     def test_quatorze_saldos_fracionados_da_auditoria_mantem_quantidades_validas(self):

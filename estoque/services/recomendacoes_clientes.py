@@ -138,7 +138,7 @@ def _mascara_recente(cliente_id, hoje):
     return list(dict.fromkeys(n for n,p in pares)),{p for n,p in pares if p},any(p is None for n,p in pares)
 
 
-def _configuracao_oportunidades(cliente_id):
+def _configuracao_oportunidades(cliente_id, *, incluir_destaques=False):
     from estoque.models import Categoria,SegmentoComercial,AssociacaoCategoriaSegmento as A,ExcecaoProdutoSegmento as E
     # Uma ida ao Neon; a interpretação continua em produtos_efetivos(), sem novas regras.
     categorias=Categoria.objects.filter(ativa=True).order_by().annotate(
@@ -150,16 +150,25 @@ def _configuracao_oportunidades(cliente_id):
     segmentos=SegmentoComercial.objects.filter(clientes__pk=cliente_id,ativo=True).order_by().annotate(
         _segmento=F('pk'),_tipo=Value('segmento'),_chave=F('pk'),_valor=F('nome'))
     campos=('_segmento','_tipo','_chave','_valor')
-    linhas=categorias.values_list(*campos).union(afinidades.values_list(*campos),excecoes.values_list(*campos),segmentos.values_list(*campos),all=True)
-    cats=[];cfg={}
+    consultas=[afinidades.values_list(*campos),excecoes.values_list(*campos),segmentos.values_list(*campos)]
+    if incluir_destaques:
+        from . import produtos_destaque as destaque
+        if destaque.disponivel():
+            from estoque.models import ProdutoDestaque
+            destaques=ProdutoDestaque.objects.filter(ativo=True).order_by().annotate(
+                _segmento=Value(0),_tipo=Value('destaque'),_chave=F('produto_id'),_valor=Cast('ordem',CharField()))
+            consultas.append(destaques.values_list(*campos))
+    linhas=categorias.values_list(*campos).union(*consultas,all=True)
+    cats=[];cfg={};ordens={}
     for sid,tipo,pk,valor in linhas:
         if tipo=='catalogo':cats.append(Categoria(pk=pk,nome=valor,ativa=True))
+        elif tipo=='destaque':ordens[pk]=int(valor)
         else:
             c=cfg.setdefault(sid,dict(categorias=[],produtos=[]))
             if tipo=='segmento':c['nome']=valor
             elif tipo=='afinidade':c['categorias'].append((pk,valor))
             else:c['produtos'].append((pk,valor,''))
-    return cats,cfg
+    return (cats,cfg,ordens) if incluir_destaques else (cats,cfg)
 
 
 def _perfis_fisicos(produto_ids):
@@ -290,17 +299,21 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     historico_base=ItemVenda.objects.filter(venda__in=_vendas_cliente(cliente_id,hoje),quantidade__gt=0,produto_id__isnull=False)
     historico={h['produto_id']:h for h in historico_base.values('produto_id').annotate(
         compras=Count('venda_id',distinct=True),primeira=Min('venda__data_venda'),ultima=Max('venda__data_venda'))}
-    cats,cfg=_configuracao_oportunidades(cliente_id)
+    cats,cfg,destaques=_configuracao_oportunidades(cliente_id,incluir_destaques=True)
     campanha=PRIORIDADE_SACOS_INICIO<=hoje<PRIORIDADE_SACOS_FIM
     segmentos={c.get('nome','').casefold() for c in cfg.values()}
     individuais={pk for c in cfg.values() for pk,acao,_ in c['produtos'] if acao=='incluir'}
+    # Curadoria global dispensa herança/vínculo, mas nunca uma exclusão expressa
+    # em um dos segmentos ativos do cliente. Não grava associações.
+    vetados={pk for c in cfg.values() for pk,acao,_ in c['produtos'] if acao=='excluir'}
+    destaques_elegiveis=set(destaques)-vetados
     efetivos=associacoes.produtos_efetivos(cfg,configuracoes=cfg,categorias=cats)
     excluidos=recentes|{int(pk) for pk in produtos_incluidos if str(pk).isdigit() and len(str(pk))<=18}
     consulta_candidatos=Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0)
     consulta_candidatos=preferencias.filtrar_candidatos(consulta_candidatos,cliente_id)
     candidatos=list(consulta_candidatos
-        .filter(Q(pk__in=efetivos.values('pk'))|Q(pk__in=list(historico)))
-        .exclude(pk__in=excluidos).order_by('pk'))
+        .filter(Q(pk__in=efetivos.values('pk'))|Q(pk__in=list(historico))|Q(pk__in=destaques_elegiveis))
+        .exclude(pk__in=excluidos|(set(destaques)&vetados)).order_by('pk'))
     versoes_preferencias={str(p.pk):p._preferencia_versao for p in candidatos if getattr(p,'_preferencia_versao',0)}
     perfis=_perfis_fisicos({p.pk for p in candidatos})
     familias_ids={pk:chave for chave in FAMILIAS_PRIORITARIAS for pk in familias.FAMILIAS[chave][1]}
@@ -324,7 +337,12 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             # A associação continua obrigatória para expansão. Atividades específicas
             # exigem também segmento pertinente, histórico da família ou inclusão expressa.
             if fam in SEGMENTOS_USO_ESPECIFICO and not (ciclo or p.pk in individuais or segmentos&SEGMENTOS_USO_ESPECIFICO[fam]):continue
-        if h:
+        if h and p.pk in destaques_elegiveis and not prioritario:
+            # Oferta deliberada não é inferência de abandono. A máscara das dez
+            # notas já foi aplicada, junto de estoque e preferências individuais.
+            tipo='destaque';motivo='Prioridade comercial selecionada pelo administrador.'
+            evidencia=dict(compras=h['compras'])
+        elif h:
             ds=ciclo if prioritario else sorted(set(datas.get(p.pk,[])))
             if len(ds)<MIN_DATAS_RECUPERACAO:continue
             intervalo=Decimal(str(median([(b-a).days for a,b in zip(ds,ds[1:])])))
@@ -337,30 +355,28 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             tipo='ampliacao';motivo='Ampliação do mix: sem compra localizada no histórico comercial disponível.'
         a=apresentacoes_produto(p)
         if not a:continue
-        escolhida=None
-        for u in a['precos']:
-            disponivel=_estoque_disponivel_na_unidade(p,u,controle_fisico=perfis.get(p.pk))
-            qtd=min(Decimal(1),disponivel) if u in ('KG','MIL') else Decimal(1)
-            if disponivel<qtd or qtd<=0 or a['precos'][u][condicao]<=0:continue
-            try:_quantidade_estoque_para_unidade_base(p,qtd,u)
+        apresentacoes=[]
+        # Mesmas conversões, preços e saldo físico do lançamento normal. Sem SQL.
+        for unidade in a['precos']:
+            if a['precos'][unidade][condicao]<=0:continue
+            saldo=_estoque_disponivel_na_unidade(p,unidade,controle_fisico=perfis.get(p.pk))
+            inicial=Decimal(1)
+            if 0<saldo<1 and (unidade==a['base'] or unidade in ('KG','MIL')):
+                inicial=_fracao_disponivel_valida(p,unidade,saldo) or Decimal(1)
+            try:_quantidade_estoque_para_unidade_base(p,inicial,unidade)
             except ValueError:continue
-            escolhida=(u,qtd);break
-        if not escolhida:
-            # Preserva a preferência existente por embalagem inteira/avulso.
-            # Falta de uma embalagem inteira não implica falta de saldo vendável.
-            for u in a['precos']:
-                # Avulsos discretos seguem a mesma proteção das sugestões habituais:
-                # não transformar resíduos da embalagem em frações de uma unidade.
-                if u!=a['base'] and u not in ('KG','MIL'):continue
-                disponivel=_estoque_disponivel_na_unidade(p,u,controle_fisico=perfis.get(p.pk))
-                if not 0<disponivel<1 or a['precos'][u][condicao]<=0:continue
-                qtd=_fracao_disponivel_valida(p,u,disponivel)
-                if qtd is not None:
-                    escolhida=(u,qtd);break
+            opcao=_serializar(p,a,unidade,inicial,condicao,contexto,perfis)
+            # Oportunidades imediatas exigem estoque também em Pedidos.
+            opcao['pode_adicionar']=opcao['pode_adicionar'] and opcao['atende_estoque']
+            apresentacoes.append({chave:opcao[chave] for chave in (
+                'unidade','quantidade','preco','preco_valor','estoque','estoque_unidade',
+                'atende_estoque','pode_adicionar')})
+        escolhida=next((op for op in apresentacoes if op['pode_adicionar']),None)
         if not escolhida:continue
-        u,qtd=escolhida
+        u=escolhida['unidade'];qtd=Decimal(escolhida['quantidade'])
         linha=_serializar(p,a,u,qtd,condicao,contexto,perfis,data=h['ultima'] if h else None,
             frequencia=h['compras'] if h else 0)
+        linha['apresentacoes']=apresentacoes
         custo=_custo_produto_para_unidade_venda(p,u);preco=a['precos'][u][condicao]
         margem=(preco-custo)/preco if custo>0 and preco>0 else None
         linha.update(tipo_oportunidade=tipo,motivo=motivo,categoria=p.categoria or 'Sem categoria',familia=fam,
@@ -371,8 +387,10 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             linha['sondagem_comercial']=fam=='lixo' and not ciclo
             if linha['sondagem_comercial']:linha['motivo']='Sondagem comercial: confirmar necessidade de sacos para lixo, sem compra localizada dessa família.'
             linha['evidencias']['familia_datas_observadas']=len(ciclo)
-        linha['_prioridade']=((0 if prioritario else 1 if campanha and p.categoria==familias.CATEGORIA else 2),
-                              FAMILIAS_PRIORITARIAS.index(fam) if prioritario else 0,
+        elif p.pk in destaques:
+            linha['caminho_comercial']=['Produtos em destaque']
+        linha['_prioridade']=((0 if prioritario else 1 if p.pk in destaques else 2 if p.categoria==familias.CATEGORIA else 3),
+                              FAMILIAS_PRIORITARIAS.index(fam) if prioritario else destaques.get(p.pk,0),
                               -int(tipo=='recuperacao'),-prioridade.get(afinidades.get(p.categoria,'sem'),0),
                               -(margem or Decimal(0)),p.nome.casefold(),p.pk)
         resultado.append(linha)

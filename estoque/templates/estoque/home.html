@@ -1930,6 +1930,7 @@ align-items: center;
         </a>
         {% if request.user.is_superuser or perms.estoque.view_associacaocategoriasegmento %}
         <a href="{% url 'estoque:associacoes_comerciais' %}" class="btn-acao-principal-painel">Associações comerciais</a>
+        <a href="{% url 'estoque:produtos_destaque' %}" class="btn-acao-principal-painel">Produtos em destaque</a>
         {% endif %}
       </div>
     </section>

@@ -6576,7 +6576,7 @@ btnOportunidadesComerciaisVenda.addEventListener('click',()=>{
     if(carregandoOportunidadesVenda)return;
     carregandoOportunidadesVenda=true;
     const chaveAbertura=JSON.stringify([clienteId.value,tipoVenda.value]),script=document.createElement('script');
-    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261207-prioridade-sacos";
+    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261207-apresentacoes";
     script.onload=()=>{
         carregandoOportunidadesVenda=false;
         painelOportunidadesVenda=window.criarOportunidadesComerciais({

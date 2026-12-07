@@ -1,5 +1,117 @@
 # Plano mestre — Inteligência comercial no sistema Django
 
+## Produtos em destaque — implementação local, migration 0145 aplicada
+
+Publicação anterior concluída por commit e push do SHA
+`2073e685a3a54023aaf05ad7af665d35a25a6377`; confirmação Live permanece a cargo
+do usuário. A aplicação exclusiva da 0145 foi autorizada e concluída em
+07/12/2026, após backup restaurado e conferência das 114 tabelas anteriores.
+Não há autorização para outra publicação. O produto #988 foi cadastrado
+posteriormente pelo operador, não por carga automática.
+
+Não havia estrutura persistente adequada para uma seleção global e ordenada de
+produtos. A 0145 prepara somente `ProdutoDestaque`: produto único (chave primária
+e FK), ordem e ativo. Não possui preço, desconto, período de campanha, cliente
+ou segmento. A lista inicial é vazia; nenhum incenso ou outro produto real será
+cadastrado automaticamente. O operador escolherá o primeiro produto.
+
+Administração → **Produtos em destaque** reutiliza as permissões existentes:
+`view_associacaocategoriasegmento` para consulta e
+`configurar_associacoescomerciais` para gravação. A view verifica autenticação,
+usuário ativo e permissões, mantendo CSRF. A política central apenas reconhece
+esses controles próprios, como já ocorre em Associações Comerciais; nenhum
+acesso antigo é ampliado e não há novas concessões a usuários/grupos.
+
+A página utiliza autocomplete sob demanda (pesquisa limitada e agrupada),
+inclusão sem duplicidade, subir/descer, ativo/inativo e retirada. Exibe estoque e
+preços vigentes à vista/a prazo por apresentação principal, sem os modificar.
+As mudanças ficam pendentes até salvar; há cancelar, prevenção de saída sem
+salvar, processamento visível, bloqueio de envios duplicados e confirmação verde
+somente após resposta efetiva. Erros preservam as escolhas. Configuração salva
+é compartilhada entre dispositivos, sem depender de armazenamento do navegador.
+
+O salvamento é transacional, com bloqueio consultivo exclusivo da configuração
+global (inclusive lista inicialmente vazia), token de concorrência, reenvio
+idempotente e antes/depois na auditoria existente, com responsável/data. Não
+trava o catálogo inteiro nem disputa bloqueios de movimentação de estoque.
+
+Vendas/Pedidos mantêm o motor compartilhado. Ordem: **Sacos e sacolas** (verde,
+durante a campanha vigente), **Produtos em destaque** (dourado), **Descartáveis**
+e demais categorias. Tudo inicia recolhido, reutilizando cards e ações atuais.
+Sacos/sacolas têm precedência mesmo quando o produto também está em destaque.
+Os produtos só aparecem uma vez. Desativar/retirar um destaque devolve o produto
+à organização habitual, se continuar elegível. Grupos vazios permanecem ocultos.
+
+Destaque é uma **fonte explícita de elegibilidade comercial**, por curadoria do
+administrador: dispensa associação automática da categoria e vinculação
+individual, inclusive em Seleção individual, Sem associação ou cliente sem
+segmento. Não cria nem altera associações. Exclusão expressa do produto em
+qualquer segmento ativo do cliente prevalece sobre o destaque, mesmo quando
+outro segmento o inclui. Não contorna as dez últimas vendas válidas, preferências,
+suspensões, regularidade por finalidade, estoque, preço ou fracionamento.
+Compra antiga isolada não impede uma oferta deliberada em destaque e não é
+classificada automaticamente como abandono. Fora da curadoria, a recuperação
+continua exigindo o ciclo observado. Retirar/desativar o destaque devolve o
+produto às fontes e regras normais de elegibilidade, sem deixar vínculo residual.
+Sugestões habituais, inclusão e dispensa na operação e seus contadores não mudam.
+A lista/ordem ativa entra na consulta agrupada já existente; não há pesquisa por
+produto, carregamento automático na abertura das telas ou cache de preço/estoque.
+Só a existência da tabela é verificada uma vez por processo, até o reinício.
+
+### Preparação segura da 0145
+
+Migration aditiva, uma tabela vazia, chave única do produto, ordem não negativa,
+estado ativo e FK no banco com ON DELETE CASCADE. A versão publicada desconhece
+a tabela: exclusão legítima de produto por ela remove somente o destaque; as
+demais proteções comerciais/financeiras permanecem. DO_NOTHING no novo ORM evita
+consultar a tabela antes da aplicação autorizada. Não há carga inicial nem
+alteração de permissões antigas. O content type novo é preparado pontualmente.
+
+Aplicação somente após autorização específica: conferir backup recuperável,
+hash revisado, ponta publicada e plano contendo exclusivamente 0145; reutilizar
+o procedimento seletivo com MigrationExecutor utilizado nas etapas anteriores,
+sem post_migrate geral, --fake ou migrations arbitrárias. Conferir tabela vazia,
+FK validada, restrições, dados anteriores e ausência de outras pendências.
+Reiniciar apenas o servidor local habitual para renovar a detecção do schema.
+Reversão com lista preenchida é bloqueada: preservar/auditar a configuração e
+obter autorização antes de removê-la. Nenhuma dessas operações é autorizada por
+este documento. Até a aplicação, a página administrativa informa a pendência e
+Vendas/Pedidos continuam funcionando sem consultar a tabela ausente.
+
+### Evolução futura, não implementada
+
+Prever campanhas temporárias e produtos em promoção em etapa própria, com
+aprovação explícita de períodos, preços, condições, margem e auditoria. Destaque
+nesta entrega significa somente prioridade de apresentação, nunca desconto.
+Não antecipar estruturas de campanhas, reajustes automáticos ou regras financeiras.
+
+### Conferência e apresentações comerciais — 07/12/2026
+
+O destaque #988 está persistido e ativo. A primeira conferência identificou
+que Variedades exigia seleção individual e não havia vínculo do incenso para
+Rezuene #54 (Mercadinho), explicando a omissão pela regra anterior. Em seguida,
+o proprietário aprovou que a curadoria torne o produto elegível sem esse vínculo.
+O incenso passa a aparecer para clientes elegíveis em Vendas e Pedidos, à vista
+e a prazo, sem modificar a configuração de Variedades ou associações existentes.
+
+O painel compartilhado passa a oferecer um seletor compacto somente quando
+houver mais de uma apresentação autorizada com preço efetivo para a condição
+selecionada. Começa pela apresentação principal quando vendável, inclusive
+fração válida quando o estoque não comportar uma embalagem inteira. Trocar a
+apresentação retorna a quantidade a 1, ou à fração inicial validada quando 1
+não estiver disponível. Preço, saldo e subtotal acompanham a unidade escolhida.
+As opções usam o serviço atual de conversões, preços e saldo físico indivisível;
+equivalente unitário informativo não autoriza avulso nem substitui seu preço.
+Os dados chegam na consulta sob demanda; mudanças locais de unidade/quantidade
+não fazem novas requisições. A inclusão usa o fluxo existente da operação e a
+unidade selecionada. Sugestões habituais preservam apresentação e quantidade
+da compra histórica válida, atualmente na janela de dez notas.
+
+A administração mantém busca limitada sob demanda, agora com lista clara,
+navegação por setas, Enter e clique, identidade dourada, preços destacados e
+remoção do aviso pendente após confirmação efetiva do salvamento. Nenhuma
+associação ou cadastro real é alterado por esses refinamentos.
+
 ## Continuidade e revisão rápida — 07/12/2026
 
 Implementação local sobre a 0143 já aplicada, sem alterar sua migration, sem

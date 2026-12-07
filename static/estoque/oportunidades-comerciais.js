@@ -18,6 +18,8 @@ window.criarOportunidadesComerciais = function (operacao) {
       .oportunidades-painel .oc-categoria[open]>summary:after{content:'⌃'}
       .oportunidades-painel .oc-prioritaria{border-color:#15803d}
       .oportunidades-painel .oc-prioritaria>summary{color:#15803d}
+      .oportunidades-painel .oc-destaques{border-color:#B45309}
+      .oportunidades-painel .oc-destaques>summary{color:#B45309}
       .oportunidades-painel article{border:2px solid #94a3b8;border-radius:8px;margin:0 0 6px;padding:8px;background:#fff;min-width:0;scroll-margin-top:4px}
       .oportunidades-painel article.oc-foco{border-color:#783EB0;box-shadow:inset 0 0 0 1px #783EB0}
       .oportunidades-painel h3{font-size:16px;font-weight:800;line-height:1.35;margin:0 0 4px;overflow-wrap:anywhere}
@@ -26,6 +28,7 @@ window.criarOportunidadesComerciais = function (operacao) {
       .oportunidades-painel .oc-operacao{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
       .oportunidades-painel .oc-quantidade,.oportunidades-painel .oc-acoes{display:flex;gap:4px;align-items:center}
       .oportunidades-painel .oc-acoes{margin-left:auto}
+      .oportunidades-painel .oc-unidade{font:inherit;min-height:34px;max-width:76px;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#172b43;padding:4px}.oportunidades-painel .oc-subtotal{font-size:12px;color:#475569;margin:4px 0}
       .oportunidades-painel input{box-sizing:border-box;width:48px;min-height:34px;border:1px solid #94a3b8;border-radius:6px;text-align:center;font:inherit;padding:4px}
       .oportunidades-painel [data-incluir]{background:#15803d;color:#fff;border-color:#15803d;font-weight:700}
       .oportunidades-painel [data-dispensar]{color:#b91c1c;border-color:#b91c1c}
@@ -184,7 +187,7 @@ window.criarOportunidadesComerciais = function (operacao) {
     for(const evento of ['pointerdown','click','input','keydown'])painel.addEventListener(evento,()=>interacao++,true);
     for(const evento of ['wheel','touchmove'])window.addEventListener(evento,()=>interacao++,{passive:true});
     const referencias=new WeakMap();let sequenciaRef=0;
-    const dispensados=new Set(),incluidos=new Map(),quantidades=new Map(),abertos=new Map(),limites=new Map();
+    const dispensados=new Set(),incluidos=new Map(),quantidades=new Map(),unidades=new Map(),abertos=new Map(),limites=new Map();
     const itens = () => operacao.itens();
     const assinaturaTabela=()=>JSON.stringify(itens().map(i=>{if(!referencias.has(i.ref))referencias.set(i.ref,++sequenciaRef);return [i.id,i.quantidade,i.preco,i.total,referencias.get(i.ref)];}));
     function cancelar(){versao++;controle?.abort();controle=null;}
@@ -243,6 +246,7 @@ window.criarOportunidadesComerciais = function (operacao) {
                 if(!grupo){
                     grupo=document.createElement('details');grupo.className='oc-categoria';grupo.dataset.categoria=nome;grupo.dataset.grupo=key;
                     grupo.classList.toggle('oc-prioritaria',n===0&&nome==='Sacos e sacolas');
+                    grupo.classList.toggle('oc-destaques',n===0&&nome==='Produtos em destaque');
                     grupo.open=abertos.get(key)===true;
                     const quantidade=lista.filter(s=>prefixo.every((p,i)=>caminho(s)[i]===p)).length;
                     const sondagem=nome==='Sacos para lixo'&&lista.some(s=>chaveGrupo(s)===categoria&&s.sondagem_comercial);
@@ -254,17 +258,29 @@ window.criarOportunidadesComerciais = function (operacao) {
                 pai=grupo;
             });
             const produtos=lista.filter(s=>chaveGrupo(s)===categoria),limite=limites.get(categoria)||5;
-            for(const s of produtos.slice(0,limite)){
+            for(const original of produtos.slice(0,limite)){
+                const s={...original};
+                const opcoes=original.apresentacoes||[];
+                const selecionada=opcoes.find(op=>op.unidade===unidades.get(String(s.produto_id)));
+                if(selecionada)Object.assign(s,selecionada);
                 const id=String(s.produto_id),card=document.createElement('article');card.dataset.produtoId=id;
                 card.classList.toggle('oc-foco',foco===id);
-                const nome=texto('h3',s.produto,card);texto('span',` — Estoque: ${s.estoque} ${s.estoque_unidade}`,nome);
-                texto('p',`${s.preco} / ${s.unidade} · ${s.condicao==='prazo'?'A prazo':'À vista'}`,card,'oc-preco');
+                const nome=texto('h3',s.produto,card);const estoqueTexto=texto('span',` — Estoque: ${s.estoque} ${s.estoque_unidade}`,nome);
+                const precoTexto=texto('p',`${s.preco} / ${s.unidade} · ${s.condicao==='prazo'?'A prazo':'À vista'}`,card,'oc-preco');
                 const linha=texto('div','',card,'oc-operacao'),q=texto('div','',linha,'oc-quantidade');
                 const menos=botao('−',q),input=document.createElement('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';
                 input.setAttribute('aria-label',`Quantidade em ${s.unidade} de ${s.produto}`);input.value=quantidades.get(id)??String(s.quantidade??'1').replace('.',',');q.append(input);
                 const mais=botao('+',q);menos.setAttribute('aria-label',`Diminuir ${s.produto}`);mais.setAttribute('aria-label',`Aumentar ${s.produto}`);
+                let seletor=null;
+                if(opcoes.length>1){
+                    seletor=document.createElement('select');seletor.className='oc-unidade';seletor.dataset.unidade=id;
+                    seletor.setAttribute('aria-label',`Apresentação de ${s.produto}`);
+                    for(const op of opcoes)seletor.add(new Option(op.unidade,op.unidade));
+                    seletor.value=s.unidade;q.append(seletor);
+                }
                 const acoes=texto('div','',linha,'oc-acoes'),remover=botao('× Remover',acoes),incluir=botao('✓ Incluir',acoes);
                 remover.dataset.dispensar=id;incluir.dataset.incluir=id;
+                const subtotal=texto('p','',card,'oc-subtotal');
                 const aviso=texto('p','',card,'oc-aviso');aviso.setAttribute('aria-live','polite');
                 if(preferenciasAtivas){
                     const prefs=texto('div','',card,'oc-pref-acoes');
@@ -287,8 +303,18 @@ window.criarOportunidadesComerciais = function (operacao) {
                     incluir.disabled=!valido||falta||!s.pode_adicionar;
                     mais.disabled=num(input.value)+1>num(s.estoque);
                     aviso.textContent=!valido?'Informe uma quantidade válida.':falta?`ESTOQUE INSUFICIENTE — disponível: ${s.estoque} ${s.unidade}`:'';
+                    subtotal.textContent=`Subtotal: ${(v>0?v*num(s.preco_valor):0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`;
                     quantidades.set(id,input.value);
                 };
+                if(seletor)seletor.addEventListener('change',()=>{
+                    const op=opcoes.find(op=>op.unidade===seletor.value);if(!op)return;
+                    Object.assign(s,op);unidades.set(id,s.unidade);
+                    input.value=String(s.quantidade).replace('.',',');
+                    input.setAttribute('aria-label',`Quantidade em ${s.unidade} de ${s.produto}`);
+                    estoqueTexto.textContent=` — Estoque: ${s.estoque} ${s.estoque_unidade}`;
+                    precoTexto.textContent=`${s.preco} / ${s.unidade} · ${s.condicao==='prazo'?'A prazo':'À vista'}`;
+                    destacar(id);validar();
+                });
                 input.addEventListener('input',()=>{destacar(id);validar();});
                 input.addEventListener('change',()=>{if(contextoValido()&&input.value.trim()!==''&&num(input.value)===0)dispensar(s);});
                 card.addEventListener('focusin',()=>{destacar(id);mostrarFoco(card);});
@@ -325,7 +351,7 @@ window.criarOportunidadesComerciais = function (operacao) {
         revisaoPreferencias++;acessoPreferencias.hidden=true;
         areaPreferencias.hidden=true;grupos.hidden=false;status.classList.remove('oc-sucesso');
         cancelar();const ctx=operacao.contexto();chave=identidade();dados=[];grupos.replaceChildren();resumo.textContent='';
-        if(clienteEstado!==String(ctx.cliente)){dispensados.clear();incluidos.clear();quantidades.clear();abertos.clear();limites.clear();clienteEstado=String(ctx.cliente);}
+        if(clienteEstado!==String(ctx.cliente)){dispensados.clear();incluidos.clear();quantidades.clear();unidades.clear();abertos.clear();limites.clear();clienteEstado=String(ctx.cliente);}
         if(!ctx.cliente||!ctx.pagamento){status.textContent='Selecione cliente e condição de pagamento.';return;}
         const atual=versao,abort=new AbortController();controle=abort;
         const prazo=setTimeout(()=>abort.abort(),12000);
