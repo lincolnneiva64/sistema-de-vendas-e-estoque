@@ -1,4 +1,5 @@
 import {openDB, Repository} from './core.js';
+import './rua-conteudo.js';
 
 export const ACTIVE = 'modo-rua:ativo';
 export const unloadedKey=a=>'modo-rua:descarga-concluida:'+JSON.stringify([a.environment_id,a.actor_id,a.device_id]);
@@ -109,10 +110,23 @@ export async function load(repo, actor, progress, signal) {
             throw new Error('Entre novamente com o usuário autorizado. A carga anterior foi preservada.');
         const device = await deviceId(repo), started=performance.now();
         progress('Preparando os dados…');
-        const response = await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device), {cache:'no-store',signal});
-        if (!response.ok) throw new Error([401,403].includes(response.status)
-            ? 'Entre novamente com o usuário autorizado. A carga anterior foi preservada.' : 'Não foi possível preparar a carga. Tente novamente.');
-        const bytes=await response.arrayBuffer(), sha=await digest(bytes);
+        const preparo=new AbortController(),cancelar=()=>preparo.abort();
+        if(signal?.aborted)cancelar();
+        signal?.addEventListener('abort',cancelar,{once:true});
+        const prazo=setTimeout(cancelar,180000);
+        let response,bytes;
+        try{
+            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device), {cache:'no-store',signal:preparo.signal});
+            if (!response.ok){
+                let erro;try{erro=await response.json();}catch{}
+                throw new Error([401,403].includes(response.status)?'Entre novamente com o usuário autorizado. A carga anterior foi preservada.':erro?.erro||'Não foi possível preparar a carga (HTTP '+response.status+'). Tente novamente.');
+            }
+            bytes=await response.arrayBuffer();
+        }catch(e){
+            if(preparo.signal.aborted&&!signal?.aborted)throw new Error('A preparação excedeu três minutos. A carga anterior foi preservada. Tente novamente.');
+            throw e;
+        }finally{clearTimeout(prazo);signal?.removeEventListener('abort',cancelar);}
+        const sha=await digest(bytes);
         if (sha !== response.headers.get('X-Carga-SHA256')) throw new Error('A carga não passou na verificação de integridade.');
         const data=JSON.parse(new TextDecoder().decode(bytes));
         validate(data,device,actor,location.origin);
@@ -129,9 +143,11 @@ export async function load(repo, actor, progress, signal) {
                 urls.add(r.url);
                 let res,content;
                 if(page){
-                    const compressed=Uint8Array.from(atob(page.gzip),c=>c.charCodeAt(0));
-                    content=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-                    res=new Response(compressed,{headers:{'Content-Type':'application/octet-stream','X-Modo-Rua-Gzip':'1'}});
+                    content=await globalThis.RuaConteudo.pagina(data,page);
+                    if(typeof CompressionStream!=='undefined'){
+                        const compressed=await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+                        res=new Response(compressed,{headers:{'Content-Type':'application/octet-stream','X-Modo-Rua-Gzip':'1'}});
+                    }else res=new Response(content,{headers:{'Content-Type':'text/html; charset=utf-8'}});
                 }else{
                     res=await fetch(r.url,{cache:'no-store',signal,headers:{'X-Modo-Rua-Preparar':'1'}});
                     content=await res.clone().arrayBuffer();

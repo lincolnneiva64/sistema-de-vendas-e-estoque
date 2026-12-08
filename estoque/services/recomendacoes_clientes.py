@@ -179,7 +179,9 @@ def _perfis_fisicos(produto_ids):
     return {c.produto_id:c for c in EstoqueFisicoIndivisivel.objects.filter(produto_id__in=produto_ids)}
 
 
-def _serializar(produto, a, unidade, quantidade, condicao, contexto, perfis, *, data=None, frequencia=0, preco_historico=None):
+def _serializar(produto, a, unidade, quantidade, condicao, contexto, perfis, *, data=None, frequencia=0, preco_historico=None,preparacao=None):
+    if preparacao:
+        return preparacao.serializar(produto,a,unidade,quantidade,condicao,contexto,data=data,frequencia=frequencia,preco_historico=preco_historico)
     from estoque.views import _estoque_disponivel_na_unidade, _custo_produto_para_unidade_venda
     quantidade=Decimal(quantidade)
     preco=a['precos'][unidade][condicao]
@@ -228,7 +230,7 @@ def recomendar_produtos_cliente(cliente_id, *, condicao='vista', contexto='pedid
     for item in itens:
         p=item.produto
         if not p or not p.ativo or p.excluido or str(p.pk) in incluidos:continue
-        if p.pk not in catalogo:catalogo[p.pk]=apresentacoes_produto(p)
+        if p.pk not in catalogo:catalogo[p.pk]=preparacao.apresentacao(p) if preparacao else apresentacoes_produto(p)
         a=catalogo[p.pk];u=(item.unidade or '').strip().upper()
         if not a or u not in a['precos'] or item.quantidade<=0:continue
         try:_quantidade_estoque_para_unidade_base(p,item.quantidade,u)
@@ -240,7 +242,7 @@ def recomendar_produtos_cliente(cliente_id, *, condicao='vista', contexto='pedid
     for g in grupos.values():
         i=g['item']
         linha=_serializar(g['produto'],g['a'],g['u'],i.quantidade,condicao,contexto,perfis,
-            data=i.venda.data_venda,frequencia=len(g['notas']),preco_historico=i.preco_unitario)
+            data=i.venda.data_venda,frequencia=len(g['notas']),preco_historico=i.preco_unitario,preparacao=preparacao)
         linha['_ordem']=(len(g['notas']),i.venda.data_venda,i.venda_id)
         resultado.append(linha)
     resultado.sort(key=lambda r:r['_ordem'],reverse=True)
@@ -356,7 +358,7 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             evidencia=dict(dias_sem_compra=atraso,intervalo_dias=numero(intervalo),datas_observadas=len(ds),compras=h['compras'])
         else:
             tipo='ampliacao';motivo='Ampliação do mix: sem compra localizada no histórico comercial disponível.'
-        a=apresentacoes_produto(p)
+        a=preparacao.apresentacao(p) if preparacao else apresentacoes_produto(p)
         if not a:continue
         apresentacoes=[]
         # Mesmas conversões, preços e saldo físico do lançamento normal. Sem SQL.
@@ -368,7 +370,7 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
                 inicial=_fracao_disponivel_valida(p,unidade,saldo) or Decimal(1)
             try:_quantidade_estoque_para_unidade_base(p,inicial,unidade)
             except ValueError:continue
-            opcao=_serializar(p,a,unidade,inicial,condicao,contexto,perfis)
+            opcao=_serializar(p,a,unidade,inicial,condicao,contexto,perfis,preparacao=preparacao)
             # Oportunidades imediatas exigem estoque também em Pedidos.
             opcao['pode_adicionar']=opcao['pode_adicionar'] and opcao['atende_estoque']
             apresentacoes.append({chave:opcao[chave] for chave in (
@@ -378,7 +380,7 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
         if not escolhida:continue
         u=escolhida['unidade'];qtd=Decimal(escolhida['quantidade'])
         linha=_serializar(p,a,u,qtd,condicao,contexto,perfis,data=h['ultima'] if h else None,
-            frequencia=h['compras'] if h else 0)
+            frequencia=h['compras'] if h else 0,preparacao=preparacao)
         linha['apresentacoes']=apresentacoes
         custo=_custo_produto_para_unidade_venda(p,u);preco=a['precos'][u][condicao]
         margem=(preco-custo)/preco if custo>0 and preco>0 else None

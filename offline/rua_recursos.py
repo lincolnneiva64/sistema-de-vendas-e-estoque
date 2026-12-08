@@ -11,8 +11,10 @@ from urllib.parse import urlsplit,unquote,urljoin
 from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.contrib.staticfiles.storage import staticfiles_storage
+from .rua_compartilhados import LeitorPaginas
 
 BASE=('/modo-rua/shell/','/static/offline/core.js','/static/offline/rua-store.js','/static/offline/rua-descarga.js',
+      '/static/offline/rua-conteudo.js',
       '/static/offline/rua.js','/static/offline/rua.css','/static/offline/rua-dados.js',
       '/static/offline/rua-operacional.js','/static/offline/rua-operacional.css',
       '/static/estoque/oportunidades-comerciais.js','/static/offline/rua-pedidos.js',
@@ -29,7 +31,18 @@ class LinksConsulta(HTMLParser):
             if href:self.links.append(href)
 
 
-def validar_links(data,textos):
+ANCORAS=re.compile(r'<a\b(?:[^>\'\"]|\"[^\"]*\"|\'[^\']*\')*>',re.I)
+
+def links_consulta(markup):
+    # Preservar o parser de atributos/entidades, evitando fazê-lo percorrer
+    # tabelas, options e outros elementos que não possuem destinos navegáveis.
+    markup=re.sub(r'<!--.*?-->','',markup,flags=re.S)
+    parser=LinksConsulta()
+    for match in ANCORAS.finditer(markup):parser.feed(match[0])
+    return parser.links
+
+
+def validar_links(data,textos,*,origens=None,cache=None):
     """Valida os destinos das consultas adaptadas, sem executar GETs ou views.
 
     Cadastros, relatórios e gravações ainda não adaptados continuam bloqueados;
@@ -37,14 +50,18 @@ def validar_links(data,textos):
     """
     paginas=data.get('paginas',{});perms=set(data.get('permissions',()))
     verificados=set()
-    for origem,html in zip(paginas,textos):
+    cache={} if cache is None else cache
+    for origem,html in zip(paginas if origens is None else origens,textos):
         # Scripts/estilos não contêm links navegáveis. Evitar interpretar seu
         # volume repetido em cada nota e checklist durante a validação da carga.
         markup=re.sub(r'<(script|style)\b[^>]*>.*?</\1\s*>','',html,flags=re.I|re.S)
-        parser=LinksConsulta();parser.feed(markup)
-        for href in parser.links:
+        for href in links_consulta(markup):
+            key=href if href.startswith(('/','http://','https://')) else (origem,href)
+            if key in cache:
+                if cache[key]:verificados.add(cache[key])
+                continue
             u=urlsplit(urljoin('http://modo-rua.local'+origem,href))
-            if u.netloc!='modo-rua.local':continue
+            if u.netloc!='modo-rua.local':cache[key]=None;continue
             path=u.path
             if path=='/estoque':path='/'
             elif path.startswith('/estoque/'):path=path[len('/estoque'):]
@@ -53,10 +70,12 @@ def validar_links(data,textos):
             pedido=re.fullmatch(r'/pedidos/\d+/(?:editar/)?',path) and 'estoque.view_pedido' in perms
             locacao=re.fullmatch(r'/locacoes/(?:\d+/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)',path) and 'locacoes.view_locacao' in perms
             principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'}
-            if not (entrega or nota or pedido or locacao or principal):continue
+            if not (entrega or nota or pedido or locacao or principal):cache[key]=None;continue
             if path not in paginas:raise ValueError('Destino de consulta ausente da carga: '+path)
+            cache[key]=path
             verificados.add(path)
     data['navegacao_integridade']={'destinos_consulta_verificados':len(verificados)}
+    return verificados
 
 
 def arquivo(url):
@@ -83,15 +102,19 @@ def arquivo(url):
 
 def recursos(data,shell_content):
     encontrados=set(BASE);paginas=data.get('paginas',{})
-    textos=[gzip.decompress(base64.b64decode(p['gzip'])).decode() for p in paginas.values()]
-    validar_links(data,textos)
+    leitor=LeitorPaginas(data)
+    verificados=set();links={}
     # Inclui URLs estáticas de carregamentos tardios presentes nos scripts das telas.
-    for html in textos:
+    for origem,pagina in paginas.items():
+        # Não manter todos os HTMLs descompactados ao mesmo tempo no worker.
+        html=leitor.ler(pagina).decode()
+        verificados.update(validar_links(data,(html,),origens=(origem,),cache=links))
         encontrados.update(unescape(u) for u in re.findall(r'[\"\']((?:/static/|/offline/assets/)[^\"\'<>\s]+)',html)
                            if re.search(r'\.(?:js|css|json|png|ico|svg|webp|woff2?)(?:\?|$)',u))
         externos=re.findall(r'(?:src|href)=[\"\'](https://[^\"\']+)[\"\']',html)
         for url in externos:
             if re.search(r'\.(?:css|js)(?:\?|$)',url):raise ValueError('Dependência externa não preparada: '+url)
+    data['navegacao_integridade']={'destinos_consulta_verificados':len(verificados)}
     manifesto=[];visitados=set();pendentes=list(encontrados)
     while pendentes:
         url=pendentes.pop()

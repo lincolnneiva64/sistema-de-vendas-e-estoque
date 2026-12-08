@@ -304,6 +304,10 @@ LOGGING = {
         },
     },
     "handlers": {
+        "modo_rua_console": {
+            "class": "logging.StreamHandler",
+            "level": "INFO",
+        },
         "compra_desempenho_arquivo": {
             "class": "sistema.desempenho_compras_logging.ArquivoDesempenhoCompra",
             "filename": str(BASE_DIR / "logs" / "compras-finalizacao.log"),
@@ -327,6 +331,11 @@ LOGGING = {
         },
     },
     "loggers": {
+        "offline.rua": {
+            "handlers": ["modo_rua_console"],
+            "level": "INFO",
+            "propagate": False,
+        },
         "estoque.services.diagnostico_finalizacao_compra": {
             "handlers": ["compra_desempenho_arquivo", "compra_desempenho_console"],
             "level": "INFO",

@@ -27,6 +27,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 
 from estoque import models as m
 from estoque.services.resumo_dividas_cliente import resumir_dividas_cliente
+from .rua_compartilhados import BlocosCompartilhados
 
 ZERO=Decimal('0.00')
 
@@ -140,7 +141,7 @@ def preparar_paginas(data,user,produtos,comum,environment):
             'conferencias_recolhimento':conf_recolhimento[l.pk],'tarefas_operacionais':tarefas[l.pk],'pagamentos':pagamentos[l.pk],'eventos':eventos[l.pk]}
     # As páginas têm dados privados, ficam só no cache da carga por usuário/dispositivo.
     # Nenhuma credencial ou token CSRF é serializado.
-    paginas={}
+    paginas={};compartilhados=BlocosCompartilhados()
     common=dict(user=user,perms=PermWrapper(user),offline_suspended=True,rua_shell=True,
         offline_environment_id=environment,ambiente_atual='MODO RUA',clientes=list(clientes.values()),
         produtos=list(produtos.values()),operadores_pedido=operadores,funcionarios_habilitados=operadores,
@@ -187,8 +188,7 @@ def preparar_paginas(data,user,produtos,comum,environment):
         boot='<link rel="stylesheet" href="/static/offline/rua-operacional.css"><script src="/static/offline/rua-operacional.js"></script><script src="/static/offline/rua-filtros.js"></script><script src="/static/offline/rua-recebimentos-dom.js"></script><script src="/static/offline/rua-checklists-dom.js"></script><script type="module" src="/static/offline/rua-pedidos-ui.js"></script>'
         html=re.sub(r'(<head\b[^>]*>)',r'\1'+boot,html,count=1,flags=re.I) if '<head' in html else boot+html
         raw=html.encode('utf-8')
-        paginas[url]=dict(gzip=base64.b64encode(gzip.compress(raw,compresslevel=6,mtime=0)).decode(),
-            sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+        paginas[url]=compartilhados.empacotar(raw)
     ativos=[c for c in clientes.values() if c.ativo]
     total_estoque=sum((p.quantidade or ZERO) for p in produtos.values())
     render('/','estoque/home.html',form=form,mostrar_ativos=True,total_produtos=len(produtos),
@@ -308,4 +308,6 @@ def preparar_paginas(data,user,produtos,comum,environment):
     render(reverse('locacoes:lista'),'locacoes/lista.html',locacoes=locacoes,pagina=Paginator(locacoes,max(1,len(locacoes))).get_page(1))
     render(reverse('locacoes:checklist_operacional'),'locacoes/checklist_operacional.html',checklist=dict(grupos=grupos,total=len(pendentes)),
         data_referencia=hoje,resumo_dia=dict(pendencias=len(pendentes)),historico_dia={})
+    data['fragmentos_paginas']=compartilhados.fragmentos
+    data['compartilhamento']=compartilhados.estatisticas()
     return paginas

@@ -1,5 +1,6 @@
 // Refresh modules inherited from upstream, including independent sales drafts.
 const CACHE = 'offline-pilot-shell-v52-cento-fraction';
+if(typeof importScripts==='function')importScripts('/static/offline/rua-conteudo.js');
 let ruaEnabled = false;
 // A inicialização local pertence ao contexto real de Service Worker. Sem suas
 // APIs, preservar o tratamento nativo do piloto suspenso, sem interceptação.
@@ -151,8 +152,7 @@ async function ruaPage(cache,key,data,ignoreSearch=true){
     // retornos se uma entrada do Cache Storage for perdida, sem recorrer à rede.
     const page=data.paginas?.[key];if(!page)return null;
     try{
-        const compressed=Uint8Array.from(atob(page.gzip),c=>c.charCodeAt(0));
-        const raw=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        const raw=await globalThis.RuaConteudo.pagina(data,page);
         const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(n=>n.toString(16).padStart(2,'0')).join('');
         if(raw.byteLength!==page.bytes||sha!==page.sha256)return null;
         return new Response(raw,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});

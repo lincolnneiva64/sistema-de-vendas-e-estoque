@@ -1,6 +1,8 @@
 """Modo Rua, etapa 1: preparação somente leitura; nenhuma operação comercial."""
 import hashlib
 import json
+import logging
+from threading import Lock
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -25,6 +27,8 @@ REQUIRED = ('offline.registrar_observacao','estoque.view_cliente','estoque.view_
 ASSETS = ('/modo-rua/shell/', '/static/offline/core.js', '/static/offline/rua-store.js',
           '/static/offline/rua.js', '/static/offline/rua.css')
 VERSION = 1
+_carga_em_preparacao = Lock()
+logger=logging.getLogger('offline.rua')
 
 
 def autorizado(user):
@@ -40,8 +44,9 @@ def preparar(user, environment, device_id):
         finally:
             estatisticas['consultas']+=1
             estatisticas['sql_ms']+=(perf_counter()-t)*1000
-    with connection.execute_wrapper(medir), transaction.atomic():
-        if connection.vendor=='postgresql':
+    propria_transacao=not connection.in_atomic_block
+    with connection.execute_wrapper(medir), transaction.atomic(savepoint=propria_transacao):
+        if propria_transacao and connection.vendor=='postgresql':
             with connection.cursor() as cursor:
                 cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         clientes=list(m.Cliente.objects.filter(ativo=True).order_by('nome','pk').values(
@@ -130,17 +135,54 @@ def snapshot(request):
         from uuid import UUID
         device=UUID(request.GET.get('device_id',''))
     except (ValueError,TypeError,AttributeError):return JsonResponse({'erro':'Dispositivo inválido.'},status=400)
+    if not _carga_em_preparacao.acquire(blocking=False):
+        response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
+        response['Retry-After']='10'
+        return response
+    try:
+        # Xact lock também funciona com o pool transacional do Neon. Não usar
+        # lock de sessão nem adquirir locks sobre registros comerciais.
+        with transaction.atomic():
+            if connection.vendor=='postgresql':
+                with connection.cursor() as cursor:
+                    cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+                    cursor.execute('SELECT pg_try_advisory_xact_lock(%s)',[0x4D4F444F525541])
+                    admitida=cursor.fetchone()[0]
+                if not admitida:
+                    logger.info('modo_rua_preparacao recusada motivo=outra_preparacao')
+                    response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
+                    response['Retry-After']='10'
+                    return response
+            return _snapshot(request,device)
+    finally:
+        _carga_em_preparacao.release()
+
+
+def _snapshot(request,device):
     from .views import environment_id
-    data=preparar(request.user,environment_id(request),device)
-    data['origin']=request.build_absolute_uri('/').rstrip('/')
-    # Recursos exatos e versionados por conteúdo; nada de HTML autenticado em cache compartilhado.
     from .rua_recursos import recursos
-    data['recursos']=recursos(data,shell_content)
-    body=json.dumps(data,cls=DjangoJSONEncoder,ensure_ascii=False,separators=(',',':')).encode()
-    response=HttpResponse(body,content_type='application/json')
-    response['X-Carga-SHA256']=hashlib.sha256(body).hexdigest()
-    response['Cache-Control']='private, no-store'
-    return response
+    inicio=perf_counter();etapa='dados_e_paginas';tempos={}
+    logger.info('modo_rua_preparacao inicio')
+    try:
+        data=preparar(request.user,environment_id(request),device)
+        tempos[etapa]=round((perf_counter()-inicio)*1000,2)
+        logger.info('modo_rua_preparacao etapa=%s ms=%.2f consultas=%s sql_ms=%.2f',etapa,tempos[etapa],data['medicoes']['consultas'],data['medicoes']['sql_ms'])
+        data['origin']=request.build_absolute_uri('/').rstrip('/')
+        etapa='manifesto';start=perf_counter()
+        data['recursos']=recursos(data,shell_content)
+        tempos[etapa]=round((perf_counter()-start)*1000,2)
+        logger.info('modo_rua_preparacao etapa=%s ms=%.2f paginas=%s blocos=%s',etapa,tempos[etapa],len(data['paginas']),len(data.get('fragmentos_paginas',{})))
+        etapa='serializacao';start=perf_counter()
+        body=json.dumps(data,cls=DjangoJSONEncoder,ensure_ascii=False,separators=(',',':')).encode()
+        tempos[etapa]=round((perf_counter()-start)*1000,2)
+        response=HttpResponse(body,content_type='application/json')
+        response['X-Carga-SHA256']=hashlib.sha256(body).hexdigest()
+        response['Cache-Control']='private, no-store'
+        logger.info('modo_rua_preparacao fim sucesso=1 total_ms=%.2f json_ms=%.2f bytes=%s',(perf_counter()-inicio)*1000,tempos[etapa],len(body))
+        return response
+    except Exception as exc:
+        logger.error('modo_rua_preparacao fim sucesso=0 etapa=%s total_ms=%.2f erro=%s',etapa,(perf_counter()-inicio)*1000,type(exc).__name__)
+        raise
 
 
 def shell_content():

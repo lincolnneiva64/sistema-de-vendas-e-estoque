@@ -38,6 +38,10 @@ class CapturarPedidosRua:
 
 class Fixtures(Base):
     def setUp(self):
+        # StaticLiveServer serve fontes pelos finders. Esse cenário é DEBUG;
+        # os testes de produção usam ManifestStorage e collectstatic próprios.
+        if settings.STORAGES['staticfiles']['BACKEND']=='django.contrib.staticfiles.storage.StaticFilesStorage':
+            self.enterContext(override_settings(DEBUG=True))
         super().setUp()
         self.cliente=m.Cliente.objects.create(nome='Cliente Rua',vende_a_prazo=True)
         self.cliente.segmentos_comerciais.add(self.bar,self.sorv)
@@ -67,6 +71,25 @@ class Fixtures(Base):
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaTests(Fixtures,TransactionTestCase):
+    def test_empacotamento_preserva_integralmente_paginas_e_dados_da_versao_publicada(self):
+        import subprocess
+        from types import ModuleType
+        from unittest.mock import patch
+        from . import rua_paginas
+        from .rua_compartilhados import LeitorPaginas
+        original=ModuleType('offline.paginas_publicadas');original.__package__='offline'
+        exec(subprocess.check_output(['git','show','c5289f7f08137b229f93dc2ea5c6c9dd90bcce14:offline/rua_paginas.py']),original.__dict__)
+        instante=timezone.now()
+        with patch('django.utils.timezone.now',return_value=instante):
+            with patch.object(rua_paginas,'preparar_paginas',original.preparar_paginas):
+                antes=rua.preparar(self.user,'testserver',uuid4())
+            depois=rua.preparar(self.user,'testserver',uuid4())
+        self.assertEqual(set(antes['paginas']),set(depois['paginas']))
+        leitor_antes=LeitorPaginas(antes);leitor_depois=LeitorPaginas(depois)
+        for url in antes['paginas']:
+            self.assertEqual(leitor_antes.ler(antes['paginas'][url]),leitor_depois.ler(depois['paginas'][url]),url)
+        for field in ('clientes','produtos','comerciais','comercial_itens','contas','pedidos','itens_pedido','entregas','itens_notas','checklists','tarefas','preferencias','destaques'):
+            self.assertEqual(antes[field],depois[field],field)
     def test_retencao_todos_pendentes_antigos_e_cinco_concluidos_por_conferencia(self):
         from .rua_entregas import preparar
         completas=[]
@@ -116,7 +139,8 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
         self.assertIn('/vendas/%s/'%venda.pk,data['paginas'])
         self.assertNotIn('/entregas/%s/checklist/'%excluida.pk,data['paginas'])
         for p in data['paginas'].values():
-            html=base64.b64decode(p['gzip']);html=gzip.decompress(html).decode()
+            from .rua_compartilhados import LeitorPaginas
+            html=LeitorPaginas(data).ler(p).decode()
             self.assertNotIn('href="/entregas/%s/checklist/'%excluida.pk,html)
 
     def test_checklist_pendencia_respeita_origem_sem_releituras_por_bloco(self):

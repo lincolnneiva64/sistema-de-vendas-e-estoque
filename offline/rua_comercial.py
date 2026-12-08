@@ -17,6 +17,8 @@ class PreparacaoComercial:
     """Fontes da mesma fotografia, interpretadas pelo motor habitual."""
     def __init__(self, clientes, produtos, hoje):
         self.produtos = produtos
+        self._ordenados=sorted(produtos.values(),key=lambda p:p.pk)
+        self._efetivos={};self._apresentacoes={};self._serializados={}
         self.categorias = list(m.Categoria.objects.filter(ativa=True))
         self.perfis = motor._perfis_fisicos(set(produtos))
         self.segmentos = {s.pk: dict(nome=s.nome, categorias=[], produtos=[])
@@ -70,6 +72,24 @@ class PreparacaoComercial:
 
     def recentes(self,cid):return self.notas[cid],self.itens[cid]
 
+    def apresentacao(self,produto):
+        if produto.pk not in self._apresentacoes:
+            self._apresentacoes[produto.pk]=motor.apresentacoes_produto(produto)
+        return self._apresentacoes[produto.pk]
+
+    def serializar(self,produto,a,unidade,quantidade,condicao,contexto,*,data=None,frequencia=0,preco_historico=None):
+        from decimal import Decimal
+        key=(produto.pk,unidade,Decimal(quantidade),condicao,contexto)
+        if key not in self._serializados:
+            self._serializados[key]=motor._serializar(produto,a,unidade,quantidade,condicao,contexto,self.perfis)
+        base=self._serializados[key]
+        linha={**base,'precos_exibicao':list(base['precos_exibicao'])}
+        if 'catalogo_atual' in base:linha['catalogo_atual']=dict(base['catalogo_atual'])
+        linha.update(data=data.strftime('%d/%m/%Y') if data else '—',frequencia=frequencia,
+            preco_historico=motor.moeda(preco_historico) if preco_historico is not None else '—',
+            unidade_historica=unidade if preco_historico is not None else '')
+        return linha
+
     def mascara(self,cid):
         itens=self.itens[cid]
         return self.notas[cid],{i.produto_id for i in itens if i.produto_id},any(i.produto_id is None for i in itens)
@@ -78,16 +98,16 @@ class PreparacaoComercial:
 
     def candidatos(self,cid,cfg,historico,destaques,excluidos):
         nomes={c.pk:c.nome for c in self.categorias}
-        regras=[]
-        for c in cfg.values():
-            regras.append(({nomes[pk] for pk,a in c['categorias'] if pk in nomes and a in associacoes.HERDAVEIS},
-                           {pk:a for pk,a,_ in c['produtos']}))
-        def efetivo(p):
-            return any(associacoes.situacao_produto(p,'principal' if p.categoria in cats else 'sem',exs.get(p.pk,''))['vinculado']
-                       for cats,exs in regras)
-        return [p for p in sorted(self.produtos.values(),key=lambda p:p.pk) if p.quantidade and p.quantidade>0
+        efetivos=set()
+        for sid,c in cfg.items():
+            if sid not in self._efetivos:
+                cats={nomes[pk] for pk,a in c['categorias'] if pk in nomes and a in associacoes.HERDAVEIS}
+                exs={pk:a for pk,a,_ in c['produtos']}
+                self._efetivos[sid]={p.pk for p in self._ordenados if associacoes.situacao_produto(p,'principal' if p.categoria in cats else 'sem',exs.get(p.pk,''))['vinculado']}
+            efetivos.update(self._efetivos[sid])
+        return [p for p in self._ordenados if p.quantidade and p.quantidade>0
                 and p.pk not in excluidos and p.pk not in self.bloqueados[cid]
-                and (p.pk in historico or p.pk in destaques or efetivo(p))]
+                and (p.pk in historico or p.pk in destaques or p.pk in efetivos)]
 
     def datas(self,cid,recuperar,campanha):
         return ({pk:self.produto_datas[cid].get(pk,[]) for pk in recuperar},

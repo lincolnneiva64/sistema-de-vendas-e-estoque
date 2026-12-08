@@ -1,5 +1,121 @@
 # Modo Rua — carga e descarga
 
+## Otimização local após o esgotamento de memória de 08/12/2026
+
+Validação operacional aprovada em 08/12/2026: carga de 56,39 s no notebook,
+criação, gravação, reabertura e edição de pedido sem internet, com sugestões,
+oportunidades e lançamento manual; descarga concluída sem pendências. Antes da
+publicação autorizada, leitura do Neon confirmou os pedidos de teste 330 e 331
+com status `cancelado` e nenhuma migration pendente. Não houve alteração desses
+registros pelo agente. A configuração efetiva já utilizada no Render permanece
+sob o Start Command existente: um worker, duas threads gthread e timeout 120 s;
+esta publicação não modifica o painel ou as variáveis do Render.
+
+O Render confirmou consumo acima de 512 MB na segunda preparação. Esta correção
+local não altera o plano nem aumenta os limites de timeout. A configuração
+Gunicorn de 1 processo, 2 threads e 120 segundos, preparada anteriormente,
+permanece separada das medições Windows: Gunicorn Linux não foi executado neste
+notebook, e nenhum ajuste foi enviado ao Render nesta etapa.
+
+### Conteúdo integral e preparação
+
+- Cada HTML habitual continua sendo renderizado com os mesmos dados. Trechos
+  idênticos, inclusive scripts e estilos, são comprimidos uma única vez e
+  referenciados por índice. O navegador recompõe os bytes originais antes de
+  validar o SHA-256 e promover a carga. Não há outra versão das telas.
+- A validação dos recursos lê uma página por vez. O cache de fragmentos
+  descomprimidos é limitado a 4 MiB; não se retêm todos os HTMLs expandidos.
+- Apresentações, associações efetivas e serializações comerciais são reutilizadas
+  somente dentro da mesma fotografia transacional. Histórico, preferências e
+  decisões de elegibilidade continuam individualizados por cliente. Não existe
+  cache de preços ou saldos entre requisições.
+- O bloqueio transacional PostgreSQL `pg_try_advisory_xact_lock` impede duas
+  preparações pesadas simultâneas inclusive em processos distintos e com pool
+  transacional. A segunda recebe HTTP 429; o bloqueio não afeta as tabelas
+  comerciais e se encerra no commit, rollback ou perda da conexão.
+- Os logs `offline.rua` registram duração total, dados/páginas, manifesto,
+  serialização, quantidade de consultas, bytes e etapa de falha. Não contêm
+  credenciais, nomes, valores comerciais nem texto SQL.
+- Cargas antigas continuam legíveis. Permanecem o staging, a validação de hashes,
+  a proteção das operações pendentes e as garantias de descarga já aprovadas.
+
+### Comparação controlada com o código publicado c5289f7
+
+Três cargas por versão no mesmo processo, sem reinício entre elas, com Neon em
+somente leitura. RSS observado no Windows, não medição de memória do Render.
+As duas versões prepararam 1.348 páginas, 155 clientes, 432 produtos,
+196 contas e 9 pedidos. A variação em relação às 1.346 páginas anteriores
+corresponde ao volume real encontrado neste novo levantamento.
+
+| Medição | Publicado | Otimizado |
+| --- | --- | --- |
+| Tempo por carga (s) | 34,202 / 34,699 / 33,445 | 32,744 / 30,289 / 29,633 |
+| Pico RSS por carga (MiB) | 455,83 / 457,38 / 458,72 | 230,17 / 234,82 / 233,94 |
+| RSS após liberar a resposta (MiB) | 148,41 / 154,06 / 156,79 | 159,07 / 168,59 / 171,34 |
+| JSON transmitido (MB decimais, aprox.) | 28,376 | 19,773 |
+| SQL total por requisição | 56 | 57 |
+
+O comando adicional é a admissão entre processos, não uma consulta por produto.
+A média de duração caiu de 34,115 para 30,889 s (9,5%); o maior pico caiu 48,8%
+e o JSON caiu 30,3%. Foram compartilhadas 64,38 MB de ocorrências repetidas no
+HTML original. O pequeno crescimento do RSS retido em três execuções não permite
+afirmar ausência de vazamento em execução prolongada; o pico, entretanto, não
+cresceu progressivamente nesse ensaio.
+
+Em ensaio separado com duas threads Windows, Vendas, Novo Pedido e Receber
+Cliente responderam HTTP 200 durante a carga, com as mesmas contagens SQL
+(8, 5 e 19 incluindo identificação do usuário). A carga concorrente recebeu
+429. Medianas antes/durante: Vendas 2,607/3,089 s; Pedido 2,420/2,580 s;
+Receber Cliente 4,035/4,235 s. São leituras locais com conexão Neon; outros testes
+isolados estavam em execução no notebook. Não equivalem à capacidade de CPU do
+plano gratuito do Render nem validam gravações reais simultâneas.
+
+Evidências privadas em `artifacts/modo-rua-timeout-20261208/`, fora da publicação.
+O teste de produção utiliza collectstatic/WhiteNoise reais em PostgreSQL
+descartável. A confirmação de memória e tempo no Android/HTTPS do Render exige
+validação posterior à publicação autorizada; não se promete que o pico Windows
+seja igual ao pico da instância Linux de 512 MB.
+
+Arquivos desta otimização: `offline/rua.py`, `rua_comercial.py`,
+`rua_paginas.py`, `rua_recursos.py`, novo `rua_compartilhados.py`,
+`estoque/services/recomendacoes_clientes.py`, `sistema/settings.py`,
+`static/offline/rua-store.js`, `service-worker.js` e novo `rua-conteudo.js`.
+Testes: `offline/tests_modo_rua.py`, `tests_preparacao_rua.py` e
+`tests_compartilhados_rua.py`. Não foram alteradas as regras da descarga.
+
+A pasta fixa de publicação continua limpa na base publicada `c5289f7`.
+A principal conserva o histórico local anterior e todos os fontes físicos;
+o alinhamento do histórico e o manifesto da futura candidata não foram
+considerados aprovados por estes testes. Não se transportou código, não se
+regeneraram hashes para contornar a auditoria e não há autorização de publicação.
+
+### Verificação final desta otimização
+
+Gate habitual: 106/106 aprovados em 116,316 s, cluster encerrado normalmente.
+Suíte específica atual: 69/69 aprovados em 432,514 s, incluindo igualdade byte a
+byte dos HTMLs, paridade comercial, bloqueio entre processos, staging,
+interrupções, reabertura, idempotência, concorrência, perda de resposta,
+arquivos hashados e ciclo completo sem rede nas larguras 1366, 390 e 320.
+Dependências consistentes e Django check sem problemas.
+
+No navegador Chrome com perfil isolado e volume real, sem outras baterias em
+execução, a carga registrou 57,771 s até ser validada/promovida e 62,997 s até o
+painel estar ativo. Foram carregadas 1.348 páginas e 19.772.778 bytes. Com a rede
+desligada tanto na aba quanto no Service Worker, painel central, Novo Pedido,
+checklist de entrega e gerenciamento do Modo Rua permaneceram acessíveis. Zero
+operações foram criadas e a sessão existente permaneceu inalterada. Uma medição
+anterior concorrente com testes registrou 99,984 s e foi mantida como evidência
+de contenção local, não usada como tempo isolado nem como regressão comprovada.
+Não existe comparação controlada anterior da carga completa no mesmo navegador;
+o ganho percentual informado acima se refere à preparação no servidor.
+
+Na suíte específica, o invólucro retornou erro após os testes porque o checkpoint
+do PostgreSQL descartável demorou mais que os 30 s previstos para encerramento.
+O log confirmou shutdown completo às 18:13:16 e `pg_ctl status` confirmou ausência
+de servidor em execução. Não se enfraqueceu teste nem se alterou seu limite para
+ocultar o aviso; o gate de 106 testes terminou com exit 0. Essa ocorrência é
+distinta de uma falha das asserções ou da preparação da carga.
+
 ## Escopo autorizado em 07/12/2026
 
 Referência operacional: CARREGAR → TRABALHAR NORMALMENTE → DESCARREGAR.
