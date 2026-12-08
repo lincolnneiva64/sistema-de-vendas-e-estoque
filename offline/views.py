@@ -81,19 +81,26 @@ def authorized(view):
 @never_cache
 def session(request):
     authenticated = request.user.is_authenticated
-    return JsonResponse({
+    data = {
         "authenticated": authenticated,
         "local_sales_owner": getattr(request, "local_sales_owner", None),
         "environment_id": environment_id(request),
         "actor_id": str(request.user.pk) if authenticated else "",
         "can_prepare": authenticated and request.user.has_perm("offline.registrar_observacao"),
         "username": request.user.get_username() if authenticated else "",
-    })
+    }
+    if authenticated and request.GET.get('csrf') == '1':
+        data['csrf_token'] = get_token(request)
+    return JsonResponse(data)
 
 
 @require_GET
 @never_cache
 def health(request):
+    # Conectividade do navegador com o sistema não depende do banco remoto.
+    # Preservar a sondagem legada de banco para os demais consumidores.
+    if request.GET.get('conectividade') == '1':
+        return JsonResponse({'ok': True, 'conectividade': True})
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")

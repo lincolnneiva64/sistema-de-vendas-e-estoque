@@ -468,7 +468,7 @@
                       <td class="entregas-muted">{{ venda.data_venda|date:"d/m/Y" }}</td>
                       <td class="entregas-total">R$ {{ venda.total|floatformat:2 }}</td>
                       <td><span class="entregas-status">{{ venda.entrega_status_texto }}</span></td>
-                      <td><a class="entregas-btn soft" href="{% url 'estoque:venda_detalhe' venda.id %}">Abrir nota</a></td>
+                      <td>{% if rua_shell and not venda.modo_rua_nota_disponivel %}<span class="entregas-muted">Nota fora desta carga</span>{% else %}<a class="entregas-btn soft" href="{% url 'estoque:venda_detalhe' venda.id %}">Abrir nota</a>{% endif %}</td>
                     </tr>
                   {% endfor %}
                 </tbody>
@@ -485,6 +485,7 @@
             <span class="entregas-muted">{{ rotas|length }} registro(s)</span>
           </div>
           <div class="entregas-card-body">
+            {% if rua_shell %}<p class="entregas-muted">Nesta carga: todos os checklists pendentes e até cinco concluídos mais recentes.</p>{% endif %}
             {% if rotas %}
               <div class="rotas-lista">
                 {% for rota in rotas %}
@@ -561,7 +562,7 @@
                 {% endfor %}
               </div>
             {% else %}
-              <div class="entregas-vazio">Nenhuma entrega/rota criada para esta data.</div>
+              <div class="entregas-vazio">{% if rua_shell %}Nenhum checklist incluído nesta carga para esta data.{% else %}Nenhuma entrega/rota criada para esta data.{% endif %}</div>
             {% endif %}
           </div>
         </section>

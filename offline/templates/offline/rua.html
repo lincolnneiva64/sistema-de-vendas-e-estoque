@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-br"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2563eb"><title>Modo Rua — Sistema de Vendas</title>
+<link rel="stylesheet" href="/static/vendor/bootstrap-5.3.3.min.css"><link rel="stylesheet" href="/static/estoque/home.css">
+<link rel="stylesheet" href="/static/offline/rua.css?v=gestao-3"></head>
+<body data-rua-actor="{{ actor_id|default:'' }}">
+<main class="rua-container container">
+<header>{% include 'estoque/includes/sessao_usuario.html' %}<a href="{% url 'estoque:home' %}">← Painel central</a><h1>Modo Rua</h1>
+<p>Carregar → trabalhar normalmente → descarregar</p>
+<div class="rua-states"><div><span class="rua-label">Modo de trabalho</span><strong id="rua-mode">Modo Rua não carregado</strong></div>
+<div><span class="rua-label">Conexão</span><span id="rua-connection" role="status">Verificando…</span></div></div></header>
+<section class="rua-box card shadow-sm"><div class="rua-metrics">
+<div><span>Clientes na carga</span><strong id="rua-count-clients">—</strong></div>
+<div><span>Produtos na carga</span><strong id="rua-count-products">—</strong></div>
+<div><span>Movimentações pendentes</span><strong id="rua-count-pending">—</strong></div></div>
+<p id="rua-info" class="text-secondary"></p><p id="rua-pending" role="status" class="text-secondary"></p>
+<div class="rua-actions">
+<button type="button" id="rua-load" class="rua-primary" disabled>Carregar Modo Rua</button>
+<button type="button" id="rua-unload" disabled>Descarregar Modo Rua</button>
+</div><p id="rua-status" role="status" aria-live="polite"></p>
+<a id="rua-return" class="rua-return" href="{% url 'estoque:home' %}" hidden>Voltar ao painel central</a>
+<p class="rua-note">Use o painel central e as telas habituais. Com Modo Rua ativo, pedidos, recebimentos e checklists de entrega são salvos somente neste dispositivo, mesmo com internet. Vendas definitivas e checklists de locações continuam bloqueados. A descarga é somente manual.</p>
+</section>
+<noscript>Ative o JavaScript para consultar a carga offline.</noscript>
+</main>{% if pedidos_teste_autorizados %}{{ pedidos_teste_autorizados|json_script:"rua-pedidos-teste-autorizados" }}{% endif %}{% if recebimentos_teste_autorizados %}{{ recebimentos_teste_autorizados|json_script:"rua-recebimentos-teste-autorizados" }}{% endif %}{% if checklists_teste_autorizados %}{{ checklists_teste_autorizados|json_script:"rua-checklists-teste-autorizados" }}{% endif %}<script type="module" src="/static/offline/rua.js?v=gestao-3"></script></body></html>

@@ -1361,7 +1361,7 @@ def resumo_pendencia_rota_item(item_rota):
     return "; ".join(partes)
 
 
-def item_venda_ids_pendencia_origem(item_rota):
+def item_venda_ids_pendencia_origem(item_rota, *, checklists_por_origem=None):
     if not item_rota.is_pendencia or not item_rota.origem_pendencia_id:
         return None
 
@@ -1369,19 +1369,21 @@ def item_venda_ids_pendencia_origem(item_rota):
     if not origem.is_pendencia:
         return None
 
-    ids_origem = item_venda_ids_pendencia_origem(origem)
+    ids_origem = item_venda_ids_pendencia_origem(origem, checklists_por_origem=checklists_por_origem)
     if ids_origem is not None:
         return ids_origem
 
+    if checklists_por_origem is not None:
+        return {checklist.item_venda_id for checklist in checklists_por_origem.get(origem.pk, ())}
     return set(origem.checklist_itens.values_list("item_venda_id", flat=True))
 
 
-def checklists_validos_rota_item(item_rota):
+def checklists_validos_rota_item(item_rota, *, checklists_por_origem=None):
     if item_rota.status == EntregaRotaItem.STATUS_CANCELADA or item_rota.venda.cancelada:
         return []
 
     checklists = list(item_rota.checklist_itens.all())
-    item_venda_ids_validos = item_venda_ids_pendencia_origem(item_rota)
+    item_venda_ids_validos = item_venda_ids_pendencia_origem(item_rota, checklists_por_origem=checklists_por_origem)
     if item_venda_ids_validos is None:
         return checklists
 
@@ -2476,7 +2478,7 @@ def _criar_operacao_recebimento_cliente(
                 )
             ).quantize(Decimal("0.01"))
         else:
-            saldo_anterior_operacao = sum(
+            saldo_anterior_operacao = (sum(
                 (
                     (conta_atual.valor_em_aberto or Decimal("0.00")).quantize(
                         Decimal("0.01")
@@ -2484,7 +2486,10 @@ def _criar_operacao_recebimento_cliente(
                     for conta_atual in contas_atualizadas
                 ),
                 Decimal("0.00"),
-            ).quantize(Decimal("0.01"))
+            ) + sum(
+                ((locacao.saldo_devedor or Decimal("0.00")) for locacao in locacoes_selecionadas),
+                Decimal("0.00"),
+            )).quantize(Decimal("0.01"))
 
         valor_aplicado_operacao = sum(
             (
@@ -22100,50 +22105,26 @@ def entrega_rota_checklist(request, pk):
                 )
         checklist_qs = EntregaChecklistItem.objects.filter(pk__in=checklists_validos_ids)
 
+        from .services.checklist_entrega import salvar_fase
+        from collections import defaultdict
+        checklists_por_bloco = defaultdict(list)
         for checklist in checklist_qs:
-            if bloco_fase == "carregamento":
-                checklist.carregado = f"carregado_{checklist.id}" in request.POST
-                checklist.save(update_fields=["carregado", "atualizado_em"])
-            elif bloco_fase == "entrega":
-                checklist.entregue = f"entregue_{checklist.id}" in request.POST
-                checklist.save(update_fields=["entregue", "atualizado_em"])
-
-        if bloco_fase == "entrega":
-            for item_rota in itens_entrega:
-                if item_rota.id not in rota_item_ids:
-                    continue
-                item_rota.conferido_cliente = f"conferido_{item_rota.id}" in request.POST
-                item_rota.entrega_concluida = f"concluida_{item_rota.id}" in request.POST
-                item_rota.save(update_fields=["conferido_cliente", "entrega_concluida"])
-
-        if bloco_valido and bloco_fase in CHECKLIST_FASE_MARKERS:
-            item_rota_salvo = next(
-                (item_rota for item_rota in itens_entrega if item_rota.id == int(bloco_rota_item_id)),
-                None,
-            )
-            if item_rota_salvo:
-                marcar_checklist_fase_salva(item_rota_salvo, bloco_fase)
-
-                # Ao salvar novamente a entrega, a versao anteriormente enviada
-                # ao cliente deixa de representar o checklist atual.
-                if bloco_fase == "entrega":
-                    envio_anterior = EventoVenda.objects.filter(
-                        venda=item_rota_salvo.venda,
-                        tipo_evento="checklist_cliente_enviado",
-                        canal="whatsapp_checklist",
-                        descricao__icontains=f"bloco #{item_rota_salvo.id}",
-                    ).exists()
-
-                    if envio_anterior:
-                        _registrar_evento_venda(
-                            item_rota_salvo.venda,
-                            "checklist_cliente_atualizado",
-                            (
-                                "Checklist atualizado apos envio ao cliente "
-                                f"(rota/entrega #{rota.id}, bloco #{item_rota_salvo.id})."
-                            ),
-                            canal="whatsapp_checklist",
-                        )
+            checklists_por_bloco[checklist.rota_item_id].append(checklist)
+        if bloco_fase in CHECKLIST_FASE_MARKERS:
+            with transaction.atomic():
+                for item_rota in itens_entrega:
+                    if item_rota.id not in rota_item_ids:
+                        continue
+                    checks = checklists_por_bloco[item_rota.id]
+                    prefixo = 'carregado' if bloco_fase == 'carregamento' else 'entregue'
+                    salvar_fase(
+                        item_rota, checks, bloco_fase,
+                        {c.item_venda_id: f'{prefixo}_{c.id}' in request.POST for c in checks},
+                        conferido=f'conferido_{item_rota.id}' in request.POST,
+                        concluida=f'concluida_{item_rota.id}' in request.POST,
+                        registrar_fase=bloco_valido,
+                        usuario=request.user,
+                    )
 
         redirect_url = reverse("estoque:entrega_rota_checklist", kwargs={"pk": rota.id})
         if bloco_valido and bloco_fase in {"carregamento", "entrega"}:
@@ -28120,7 +28101,7 @@ def _item_pedido_inicial(item):
     }
 
 
-def _salvar_itens_pedido(pedido, itens, item_ids_editaveis=None):
+def _salvar_itens_pedido(pedido, itens, item_ids_editaveis=None, produtos_carregados=None, preservar_totais=False):
     from .models import ItemPedido
 
     total = Decimal("0.00")
@@ -28140,10 +28121,14 @@ def _salvar_itens_pedido(pedido, itens, item_ids_editaveis=None):
             if item_existente and ids_editaveis is not None and item_existente.id not in ids_editaveis:
                 item_existente = None
 
-        produto_query = Produto.objects.filter(pk=produto_id, excluido=False)
-        if not item_existente or item_existente.produto_id != produto_id:
-            produto_query = produto_query.filter(ativo=True)
-        produto = produto_query.first()
+        if produtos_carregados is None:
+            produto_query = Produto.objects.filter(pk=produto_id, excluido=False)
+            if not item_existente or item_existente.produto_id != produto_id:
+                produto_query = produto_query.filter(ativo=True)
+            produto = produto_query.first()
+        else:
+            # Opcional: apenas instâncias já validadas/bloqueadas pela transação.
+            produto = produtos_carregados.get(produto_id)
         if not produto:
             continue
 
@@ -28152,7 +28137,8 @@ def _salvar_itens_pedido(pedido, itens, item_ids_editaveis=None):
         if quantidade <= 0 or preco_unitario <= 0:
             continue
 
-        valor_total = (quantidade * preco_unitario).quantize(Decimal("0.01"))
+        valor_total = (_decimal_pedido(item.get("valor_total"), 2) if preservar_totais
+                       else (quantidade * preco_unitario).quantize(Decimal("0.01")))
         total += valor_total
         itens_validos.append((item, produto, quantidade, preco_unitario, valor_total))
 

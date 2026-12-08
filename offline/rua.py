@@ -1,0 +1,170 @@
+"""Modo Rua, etapa 1: preparação somente leitura; nenhuma operação comercial."""
+import hashlib
+import json
+from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
+
+from django.conf import settings
+from django.contrib.auth.decorators import login_required
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import connection, transaction
+from django.http import HttpResponse, JsonResponse
+from django.template.loader import get_template
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
+
+from estoque import models as m
+from estoque.services import recomendacoes_clientes as motor
+from .rua_comercial import PreparacaoComercial
+
+REQUIRED = ('offline.registrar_observacao','estoque.view_cliente','estoque.view_produto',
+            'estoque.view_contareceber','estoque.view_pedido','estoque.view_entregarota',
+            'locacoes.view_locacao','locacoes.view_tarefaoperacionallocacao')
+ASSETS = ('/modo-rua/shell/', '/static/offline/core.js', '/static/offline/rua-store.js',
+          '/static/offline/rua.js', '/static/offline/rua.css')
+VERSION = 1
+
+
+def autorizado(user):
+    return user.is_authenticated and user.is_active and user.has_perms(REQUIRED)
+
+
+def preparar(user, environment, device_id):
+    """A chamada inteira usa uma fotografia consistente, sem gravações no Neon."""
+    inicio=perf_counter(); estatisticas={'consultas':0,'sql_ms':0}
+    def medir(execute,sql,params,many,context):
+        t=perf_counter()
+        try:return execute(sql,params,many,context)
+        finally:
+            estatisticas['consultas']+=1
+            estatisticas['sql_ms']+=(perf_counter()-t)*1000
+    with connection.execute_wrapper(medir), transaction.atomic():
+        if connection.vendor=='postgresql':
+            with connection.cursor() as cursor:
+                cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        clientes=list(m.Cliente.objects.filter(ativo=True).order_by('nome','pk').values(
+            'id','nome','apelido_nome_conhecido','whatsapp','telefone_alternativo','prazo_padrao_dias',
+            'logradouro','numero','complemento','bairro','cidade','uf','referencia','vende_a_prazo'))
+        ids=[c['id'] for c in clientes]
+        produtos={p.pk:p for p in m.Produto.objects.filter(ativo=True,excluido=False).order_by('nome','pk')}
+        comum=PreparacaoComercial(ids,produtos,timezone.localdate())
+        catalogo=[]
+        from estoque.views import _estoque_disponivel_na_unidade
+        for p in produtos.values():
+            a=motor.apresentacoes_produto(p)
+            catalogo.append(dict(id=p.pk,nome=p.nome,codigo=p.codigo,categoria=p.categoria,
+                estoque=p.quantidade,apresentacoes=a,
+                saldos={u:_estoque_disponivel_na_unidade(p,u,controle_fisico=comum.perfis.get(p.pk))
+                        for u in a['precos']} if a else {},
+                conversao_pendente=a is None))
+        comerciais={}
+        comercial_itens=[]; indice_comercial={}
+        def referencias(linhas):
+            ids=[]
+            for linha in linhas:
+                chave=json.dumps(linha,cls=DjangoJSONEncoder,sort_keys=True,separators=(',',':'))
+                if chave not in indice_comercial:
+                    indice_comercial[chave]=len(comercial_itens);comercial_itens.append(linha)
+                ids.append(indice_comercial[chave])
+            return ids
+        for cid in ids:
+            comerciais[str(cid)]={cond:dict(
+                sugestoes=motor.recomendar_produtos_cliente(cid,condicao=cond,contexto='pedido',preparacao=comum),
+                oportunidades=motor.oportunidades_produtos_cliente(cid,condicao=cond,contexto='pedido',completo=True,preparacao=comum))
+                for cond in ('vista','prazo')}
+            for valores in comerciais[str(cid)].values():
+                valores['sugestoes']=referencias(valores['sugestoes'])
+                valores['oportunidades']['sugestoes']=referencias(valores['oportunidades']['sugestoes'])
+        contas=list(m.ContaReceber.objects.filter(status__in=('aberta','parcial')).order_by('pk').values(
+            'id','cliente_id','cliente__nome','venda_id','numero_legado','data_emissao','data_vencimento',
+            'valor_original','valor_em_aberto','status','atualizado_em'))
+        pedidos=list(m.Pedido.objects.filter(status__in=('aberto','parcial')).order_by('pk').values(
+            'id','cliente_id','cliente__nome','data_pedido','data_prevista_entrega','status','total','observacao','atualizado_em'))
+        itens_pedido=list(m.ItemPedido.objects.filter(pedido_id__in=[p['id'] for p in pedidos]).values(
+            'id','pedido_id','produto_id','produto__nome','quantidade','unidade','preco_unitario','valor_total','observacao'))
+        entregas=list(m.EntregaRotaItem.objects.filter(entrega_concluida=False,
+            status__in=('pendente','carregada','parcial'),venda__cancelada=False).order_by('rota_id','ordem_entrega','pk').values(
+            'id','rota_id','rota__data','rota__status','venda_id','venda__cliente_id','venda__cliente__nome',
+            'status','ordem_entrega','observacao','conferido_cliente'))
+        notas={c['venda_id'] for c in contas if c['venda_id']}|{e['venda_id'] for e in entregas}
+        itens_notas=list(m.ItemVenda.objects.filter(venda_id__in=notas).values(
+            'id','venda_id','produto_id','produto__nome','quantidade','unidade','preco_unitario','valor_total'))
+        checklist=list(m.EntregaChecklistItem.objects.filter(rota_item_id__in=[e['id'] for e in entregas]).values(
+            'id','rota_item_id','item_venda_id','carregado','entregue'))
+        from locacoes.models import TarefaOperacionalLocacao, ItemLocacao, ConferenciaEntregaLocacao, ConferenciaRecolhimentoLocacao
+        tarefas=list(TarefaOperacionalLocacao.objects.filter(status__in=('pendente','parcial','nao_possivel'))
+            .exclude(locacao__status__in=('cancelada','devolvida','devolvida_com_avaria')).values(
+                'id','locacao_id','tipo','status','data_agendada','horario_agendado','locacao__cliente_id',
+                'locacao__cliente__nome','locacao__pessoa_avulsa_nome','locacao__endereco_entrega','atualizado_em'))
+        locacoes={t['locacao_id'] for t in tarefas}
+        itens_locacao=list(ItemLocacao.objects.filter(locacao_id__in=locacoes).values(
+            'id','locacao_id','tipo','quantidade','devolvida_boa','quebrada','perdida','descartada'))
+        conferencias={}
+        for model in (ConferenciaEntregaLocacao,ConferenciaRecolhimentoLocacao):
+            # Campos quantitativos e situação existentes, sem documentos/fotos/credenciais.
+            campos=['id','locacao_id','tarefa_id']+[f.name for f in model._meta.fields
+                if f.name.startswith(('previsto_','entregue_','pendente_','recolhido_','acumulado_')) or f.name=='situacao']
+            conferencias[model._meta.model_name]=list(model.objects.filter(locacao_id__in=locacoes).values(*campos))
+        data=dict(schema_version=VERSION,carga_id=str(uuid4()),gerado_em=timezone.now(),
+            environment_id=environment,device_id=str(device_id),actor=dict(id=str(user.pk),name=user.get_username()),
+            somente_consulta=True,clientes=clientes,produtos=catalogo,comerciais=comerciais,comercial_itens=comercial_itens,contas=contas,
+            pedidos=pedidos,itens_pedido=itens_pedido,entregas=entregas,itens_notas=itens_notas,
+            checklists=checklist,tarefas=tarefas,itens_locacao=itens_locacao,conferencias=conferencias,
+            preferencias=comum.preferencias,destaques=comum.destaques,
+            segmentos={str(cid):list(comum.por_cliente[cid].values()) for cid in ids})
+        from .rua_paginas import preparar_paginas
+        data['paginas']=preparar_paginas(data,user,produtos,comum,environment)
+        data['interface_version']=2
+    data['medicoes']={**estatisticas,'preparacao_ms':round((perf_counter()-inicio)*1000,2)}
+    return data
+
+
+@require_GET
+@never_cache
+def snapshot(request):
+    if not autorizado(request.user):
+        return JsonResponse({'erro':'Entre com um usuário autorizado a consultar os dados do Modo Rua.'},status=403 if request.user.is_authenticated else 401)
+    try:
+        from uuid import UUID
+        device=UUID(request.GET.get('device_id',''))
+    except (ValueError,TypeError,AttributeError):return JsonResponse({'erro':'Dispositivo inválido.'},status=400)
+    from .views import environment_id
+    data=preparar(request.user,environment_id(request),device)
+    data['origin']=request.build_absolute_uri('/').rstrip('/')
+    # Recursos exatos e versionados por conteúdo; nada de HTML autenticado em cache compartilhado.
+    from .rua_recursos import recursos
+    data['recursos']=recursos(data,shell_content)
+    body=json.dumps(data,cls=DjangoJSONEncoder,ensure_ascii=False,separators=(',',':')).encode()
+    response=HttpResponse(body,content_type='application/json')
+    response['X-Carga-SHA256']=hashlib.sha256(body).hexdigest()
+    response['Cache-Control']='private, no-store'
+    return response
+
+
+def shell_content():
+    return get_template('offline/rua.html').render({}).encode('utf-8')
+
+
+@require_GET
+@never_cache
+def shell(request):
+    return HttpResponse(shell_content(),content_type='text/html; charset=utf-8')
+
+
+@require_GET
+@never_cache
+@login_required
+def pagina(request):
+    if not autorizado(request.user):return HttpResponse('Sem permissão para carregar o Modo Rua.',status=403)
+    context={'actor_id':str(request.user.pk)}
+    # Manifesto privado de regularização autorizada; nunca integra a carga/produção.
+    if settings.DEBUG and request.get_host() in ('127.0.0.1:8000','localhost:8000') and request.GET.get('conferir_testes')=='1':
+        path=Path(settings.BASE_DIR)/'artifacts/modo-rua-pedidos-20261208/pedidos-teste-autorizados.json'
+        if path.is_file():context['pedidos_teste_autorizados']=json.loads(path.read_text(encoding='utf-8'))
+        path=Path(settings.BASE_DIR)/'artifacts/modo-rua-recebimentos-20261208/recebimentos-teste-autorizados.json'
+        if path.is_file():context['recebimentos_teste_autorizados']=json.loads(path.read_text(encoding='utf-8'))
+        path=Path(settings.BASE_DIR)/'artifacts/modo-rua-descarga-20261208/checklists-teste-autorizados.json'
+        if path.is_file():context['checklists_teste_autorizados']=json.loads(path.read_text(encoding='utf-8'))
+    return HttpResponse(get_template('offline/rua.html').render(context,request))

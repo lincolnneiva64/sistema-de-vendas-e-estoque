@@ -216,14 +216,14 @@ def _serializar(produto, a, unidade, quantidade, condicao, contexto, perfis, *, 
     return resultado
 
 
-def recomendar_produtos_cliente(cliente_id, *, condicao='vista', contexto='pedido', produtos_incluidos=(), hoje=None):
+def recomendar_produtos_cliente(cliente_id, *, condicao='vista', contexto='pedido', produtos_incluidos=(), hoje=None, preparacao=None):
     """Dez notas em uma consulta, mais uma se o controle físico estiver ativo."""
     from estoque.views import _quantidade_estoque_para_unidade_base
     if condicao not in ('vista','prazo') or contexto not in ('pedido','venda'):
         raise ValueError('Condição ou contexto inválido.')
-    _,itens=_recentes(cliente_id,hoje or timezone.localdate())
+    _,itens=preparacao.recentes(cliente_id) if preparacao else _recentes(cliente_id,hoje or timezone.localdate())
     incluidos={str(pk) for pk in produtos_incluidos}
-    perfis=_perfis_fisicos({i.produto_id for i in itens if i.produto_id})
+    perfis=preparacao.perfis if preparacao else _perfis_fisicos({i.produto_id for i in itens if i.produto_id})
     grupos={};catalogo={}
     for item in itens:
         p=item.produto
@@ -285,21 +285,21 @@ def _fracao_disponivel_valida(produto, unidade, disponivel):
 
 
 def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='venda', produtos_incluidos=(),
-                                   hoje=None, limite=6, inicio=0, janela='', categoria='', familia='', completo=False):
+                                   hoje=None, limite=6, inicio=0, janela='', categoria='', familia='', completo=False, preparacao=None):
     """Oportunidades calculadas somente por leitura; máscara obrigatória antes dos filtros e da paginação."""
     from estoque.models import Produto
     from estoque.views import _quantidade_estoque_para_unidade_base,_estoque_disponivel_na_unidade,_custo_produto_para_unidade_venda
     if condicao not in ('vista','prazo') or contexto not in ('pedido','venda'):
         raise ValueError('Condição ou contexto inválido.')
     hoje=hoje or timezone.localdate()
-    notas,recentes,sem_identificacao=_mascara_recente(cliente_id,hoje)
+    notas,recentes,sem_identificacao=preparacao.mascara(cliente_id) if preparacao else _mascara_recente(cliente_id,hoje)
     from . import preferencias_comerciais as preferencias
     inicio=max(0,int(inicio))
     limite=max(1,min(24,int(limite)))
-    historico_base=ItemVenda.objects.filter(venda__in=_vendas_cliente(cliente_id,hoje),quantidade__gt=0,produto_id__isnull=False)
-    historico={h['produto_id']:h for h in historico_base.values('produto_id').annotate(
+    historico_base=None if preparacao else ItemVenda.objects.filter(venda__in=_vendas_cliente(cliente_id,hoje),quantidade__gt=0,produto_id__isnull=False)
+    historico=preparacao.historicos.get(cliente_id,{}) if preparacao else {h['produto_id']:h for h in historico_base.values('produto_id').annotate(
         compras=Count('venda_id',distinct=True),primeira=Min('venda__data_venda'),ultima=Max('venda__data_venda'))}
-    cats,cfg,destaques=_configuracao_oportunidades(cliente_id,incluir_destaques=True)
+    cats,cfg,destaques=preparacao.configuracao(cliente_id) if preparacao else _configuracao_oportunidades(cliente_id,incluir_destaques=True)
     campanha=PRIORIDADE_SACOS_INICIO<=hoje<PRIORIDADE_SACOS_FIM
     segmentos={c.get('nome','').casefold() for c in cfg.values()}
     individuais={pk for c in cfg.values() for pk,acao,_ in c['produtos'] if acao=='incluir'}
@@ -307,18 +307,21 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
     # em um dos segmentos ativos do cliente. Não grava associações.
     vetados={pk for c in cfg.values() for pk,acao,_ in c['produtos'] if acao=='excluir'}
     destaques_elegiveis=set(destaques)-vetados
-    efetivos=associacoes.produtos_efetivos(cfg,configuracoes=cfg,categorias=cats)
     excluidos=recentes|{int(pk) for pk in produtos_incluidos if str(pk).isdigit() and len(str(pk))<=18}
-    consulta_candidatos=Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0)
-    consulta_candidatos=preferencias.filtrar_candidatos(consulta_candidatos,cliente_id)
-    candidatos=list(consulta_candidatos
-        .filter(Q(pk__in=efetivos.values('pk'))|Q(pk__in=list(historico))|Q(pk__in=destaques_elegiveis))
-        .exclude(pk__in=excluidos|(set(destaques)&vetados)).order_by('pk'))
-    versoes_preferencias={str(p.pk):p._preferencia_versao for p in candidatos if getattr(p,'_preferencia_versao',0)}
-    perfis=_perfis_fisicos({p.pk for p in candidatos})
+    if preparacao:
+        candidatos=preparacao.candidatos(cliente_id,cfg,historico,destaques_elegiveis,excluidos|(set(destaques)&vetados))
+        versoes_preferencias={str(p.pk):preparacao.versoes.get((cliente_id,p.pk),0) for p in candidatos if preparacao.versoes.get((cliente_id,p.pk),0)}
+        perfis=preparacao.perfis
+    else:
+        efetivos=associacoes.produtos_efetivos(cfg,configuracoes=cfg,categorias=cats)
+        consulta_candidatos=preferencias.filtrar_candidatos(Produto.objects.filter(ativo=True,excluido=False,quantidade__gt=0),cliente_id)
+        candidatos=list(consulta_candidatos.filter(Q(pk__in=efetivos.values('pk'))|Q(pk__in=list(historico))|Q(pk__in=destaques_elegiveis))
+            .exclude(pk__in=excluidos|(set(destaques)&vetados)).order_by('pk'))
+        versoes_preferencias={str(p.pk):p._preferencia_versao for p in candidatos if getattr(p,'_preferencia_versao',0)}
+        perfis=_perfis_fisicos({p.pk for p in candidatos})
     familias_ids={pk:chave for chave in FAMILIAS_PRIORITARIAS for pk in familias.FAMILIAS[chave][1]}
     recuperar=[p.pk for p in candidatos if p.pk in historico and not (campanha and p.categoria==familias.CATEGORIA and p.pk in familias_ids)]
-    datas,ciclos=_datas_oportunidades(historico_base,historico,recuperar,campanha)
+    datas,ciclos=preparacao.datas(cliente_id,recuperar,campanha) if preparacao else _datas_oportunidades(historico_base,historico,recuperar,campanha)
     afinidades={c.nome:'sem' for c in cats}
     nomes={c.pk:c.nome for c in cats}
     prioridade={'sem':0,'individual':1,'complementar':2,'principal':3}

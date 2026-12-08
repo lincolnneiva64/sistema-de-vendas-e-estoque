@@ -26,6 +26,14 @@ def preparar(request):
         SessionStore(session_key=request.COOKIES.get(COOKIE))
         if request.path_info.startswith(CAMINHO) else None
     )
+    # Infraestrutura pública sem dados de usuário: não carregar a sessão remota
+    # apenas para sondar conexão ou atualizar o worker/shell. A migração dos
+    # marcadores legados continua intacta nas requisições operacionais.
+    if request.method in {'GET', 'HEAD'} and (
+        request.path_info in {'/service-worker.js', '/modo-rua/shell/'}
+        or request.path_info == '/api/offline/health/' and request.GET.get('conectividade') == '1'
+    ):
+        return
     if not any(chave in request.session for chave in CHAVES_LEGADAS):
         return
     # Move only the old counting markers. Keep auth, owner, expiry and all other

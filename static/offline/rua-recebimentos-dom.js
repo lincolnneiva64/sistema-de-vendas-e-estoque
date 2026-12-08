@@ -1,0 +1,53 @@
+/* Hidrata a tela original; nunca grava nem consulta a rede. */
+(function(){
+ const money=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+ const json=(id,value)=>{const e=document.getElementById(id);if(e)e.textContent=JSON.stringify(value);};
+ window.prepararRecebimentoRua=function(){
+  const config=JSON.parse(document.getElementById('rua-recebimento')?.textContent||'null');
+  if(!config||!window.ModoRua?.ativo)return null;
+  const abertas=config.dividas.filter(d=>d.centavos>0);
+  json('contasPreviewCliente',abertas.map(d=>({...d,valor_em_aberto:(d.centavos/100).toFixed(2)})));
+  const previousHoje=JSON.parse(document.getElementById('pagamentosHojeCliente')?.textContent||'[]');
+  const previousRecentes=JSON.parse(document.getElementById('pagamentosRecentesCliente')?.textContent||'[]');
+  const locais=config.recebimentos.map(r=>({...r,id:r.operation_id,tipo:'local',valor_numero:Number(r.valor),criado_em:r.created_at,criado_em_data:new Date(r.created_at).toLocaleDateString('en-CA')}));
+  json('pagamentosHojeCliente',[...(Array.isArray(previousHoje)?previousHoje:[]),...locais.filter(r=>r.criado_em_data===new Date().toLocaleDateString('en-CA')).map(r=>r.valor)]);
+  json('pagamentosRecentesCliente',[...locais.reverse(),...(Array.isArray(previousRecentes)?previousRecentes:[])]);
+  for(const d of config.dividas){
+   for(const node of document.querySelectorAll('[data-rua-saldo]'))if(node.dataset.ruaSaldo===d.token)node.textContent=money(d.centavos);
+   const check=document.querySelector('input[name=dividas][value="'+d.token+'"]');
+   if(check&&d.centavos===0){check.checked=false;check.disabled=true;check.closest('label').hidden=true;}
+   if(d.centavos===0){
+    const prefix=d.tipo==='conta'?'contaPreview':'locacaoPreview';
+    for(const id of [prefix+d.id,prefix+'Mobile'+d.id]){const e=document.getElementById(id);if(e)e.hidden=true;}
+   }
+   if(d.tipo==='conta'){
+    const detail=document.querySelector('[data-rua-detalhe-conta="'+d.id+'"]');
+    if(detail){detail.hidden=d.centavos===0;const values=detail.querySelectorAll('dd');[Math.round(Number(d.original)*100),Math.round(Number(d.original)*100)-d.centavos,d.centavos].forEach((v,i)=>{if(values[i])values[i].textContent=money(v);});}
+   }
+   for(const e of document.querySelectorAll('[data-rua-status]'))if(e.dataset.ruaStatus===d.token)e.textContent=d.centavos===0?'Quitada localmente':d.centavos<Number(d.saldo)*100?'Parcial (local)':'Em aberto';
+  }
+  for(const e of document.querySelectorAll('[data-rua-total-aberto]'))e.textContent=money(config.total);
+  const count=document.querySelector('[data-rua-contas-abertas]');if(count)count.textContent=abertas.length;
+  const credit=document.querySelector('[data-rua-credito]');if(credit)credit.textContent=money(config.credito);
+  const abertasContas=abertas.filter(d=>d.tipo==='conta'),today=new Date().toLocaleDateString('en-CA'),totals=document.querySelectorAll('.rc-consulta-totais dd');
+  const original=abertasContas.reduce((n,d)=>n+Math.round(Number(d.original)*100),0),saldo=abertasContas.reduce((n,d)=>n+d.centavos,0);
+  [money(original),money(original-saldo),money(saldo),abertasContas.filter(d=>d.vencimento&&d.vencimento<today).length].forEach((v,i)=>{if(totals[i])totals[i].textContent=v;});
+  const valor=document.getElementById('valorRecebidoCliente');if(valor)valor.value=(config.total/100).toFixed(2).replace('.',',');
+  const confirm=document.getElementById('btnConfirmarRecebimentoCliente');if(confirm)confirm.disabled=!config.pode_salvar||!abertas.length;
+  const previous=config.recebimentos.find(r=>r.operation_id===new URLSearchParams(location.search).get('rua_recebido'));
+  if(previous&&!document.getElementById('rua-recebimento-feedback')){
+   const box=document.createElement('div');box.id='rua-recebimento-feedback';box.className='rc-alert success';box.setAttribute('role','status');
+   box.textContent='Recebimento de '+money(Math.round(Number(previous.valor)*100))+' salvo localmente, aguardando descarga. Saldo local: '+money(config.total)+'.'+(config.credito?' Crédito local disponível: '+money(config.credito)+'.':'');
+   document.querySelector('.rc-pos-confirmacao-layout')?.prepend(box);
+  }
+  return config;
+ };
+ document.addEventListener('DOMContentLoaded',()=>{
+  const contas=JSON.parse(document.getElementById('rua-financas')?.textContent||'null');if(!contas)return;
+  for(const c of contas){const row=document.querySelector('.contas-row[data-rua-id="'+c.id+'"]');if(!row)continue;
+   const value=row.querySelectorAll('.contas-valor')[1];if(value)value.textContent=money(Math.round(Number(c.saldo)*100));
+   const status=row.querySelector('.contas-status');if(status&&c.status==='parcial'){status.textContent='Parcial (local)';status.className='contas-status parcial';}
+   if(Number(c.saldo)===0)row.style.display='none';
+  }
+ });
+})();

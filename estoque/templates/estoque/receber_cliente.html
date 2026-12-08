@@ -1894,15 +1894,15 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         </div>
         <div class="rc-card">
           <span class="rc-label">Credito disponivel</span>
-          <span class="rc-value green">R$ {{ credito_disponivel|floatformat:2 }}</span>
+          <span class="rc-value green" data-rua-credito>R$ {{ credito_disponivel|floatformat:2 }}</span>
         </div>
         <div class="rc-card">
           <span class="rc-label">Contas abertas</span>
-          <span class="rc-value">{{ total_contas }}{% if resumo_dividas.vencidas %} <small class="rc-dividas-vencidas">· {{ resumo_dividas.vencidas }} vencida{{ resumo_dividas.vencidas|pluralize }}</small>{% endif %}</span>
+          <span class="rc-value" data-rua-contas-abertas>{{ total_contas }}{% if resumo_dividas.vencidas %} <small class="rc-dividas-vencidas">· {{ resumo_dividas.vencidas }} vencida{{ resumo_dividas.vencidas|pluralize }}</small>{% endif %}</span>
         </div>
         <div class="rc-card total">
           <span class="rc-label">Total em aberto</span>
-          <span class="rc-value green">R$ {{ total_em_aberto|floatformat:2 }}</span>
+          <span class="rc-value green" data-rua-total-aberto>R$ {{ total_em_aberto|floatformat:2 }}</span>
         </div>
       </section>
       {% if cliente %}
@@ -1919,7 +1919,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           </dl>
           <div class="rc-consulta-lista" tabindex="0" role="region" aria-label="Consulta resumida das contas abertas">
             {% for conta in resumo_dividas.contas %}
-            <article class="rc-consulta-conta">
+            <article class="rc-consulta-conta" data-rua-detalhe-conta="{{ conta.id }}">
               <strong>Conta #{{ conta.id }} · {% if conta.venda_id %}Venda #{{ conta.venda_id }}{% else %}Sem venda vinculada{% endif %}</strong>
               <p><strong>Compra:</strong> {{ conta.data_compra|date:"d/m/Y"|default:"Não informada" }}<br>
               <strong>Vencimento:</strong> {{ conta.vencimento|date:"d/m/Y"|default:"Não informado" }}{% if conta.dias_atraso %} <span class="rc-dividas-vencidas">· {{ conta.dias_atraso }} dia{{ conta.dias_atraso|pluralize }} de atraso</span>{% endif %}</p>
@@ -1946,7 +1946,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           <section class="rc-panel">
             <div class="rc-panel-head">
               <h2 class="rc-panel-title">Dados para recebimento</h2>
-              <span>O servidor recalcula a distribuicao antes de gravar.</span>
+              <span>{% if rua_shell %}Saldo local conferido antes de salvar. Aguardará descarga.{% else %}O servidor recalcula a distribuicao antes de gravar.{% endif %}</span>
             </div>
             {% if pix_recebido_escolhido %}
               <div class="rc-alert">
@@ -2048,9 +2048,10 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                 <button type="button" id="btnFormaPagamentoCliente" class="rc-forma-pagamento-btn" aria-haspopup="dialog">
                   <span id="textoFormaPagamentoCliente">Dinheiro</span>
                 </button>
-                <div class="rc-feedback-campo">Esse recebimento será lançado automaticamente em Caixa/Banco conforme a forma de pagamento.</div>
+                <div class="rc-feedback-campo">{% if rua_shell %}Salvo somente neste dispositivo. Nenhum lançamento no Caixa/Banco será feito nesta etapa.{% else %}Esse recebimento será lançado automaticamente em Caixa/Banco conforme a forma de pagamento.{% endif %}</div>
               </div>
               <div class="rc-confirmar-cliente-acoes">
+                {% if rua_shell %}<label for="observacaoRecebimentoRua">Observações</label><textarea id="observacaoRecebimentoRua" name="observacao" rows="1" class="form-control"></textarea>{% endif %}
                 <button type="submit" class="rc-btn rc-btn-primary" id="btnConfirmarRecebimentoCliente" tabindex="4">Confirmar recebimento</button>
               </div>
               {% if credito_disponivel > 0 %}
@@ -2089,7 +2090,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
               </div>
             </div>
             <div class="rc-saldo-total">
-              <span>Saldo atual em aberto: R$ {{ total_em_aberto|floatformat:2 }}</span>
+              <span>Saldo atual em aberto: <span data-rua-total-aberto>R$ {{ total_em_aberto|floatformat:2 }}</span></span>
               <span>Saldo ap&oacute;s recebimento: <strong id="saldoAposRecebimentoResumo">R$ {{ total_em_aberto|floatformat:2 }}</strong></span>
             </div>
             <div class="rc-note">Confira a previa antes de confirmar. A baixa real sera gravada somente apos a confirmacao final.</div>
@@ -2126,7 +2127,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                     Conta #{{ conta.id }}
                   {% endif %}
                 </strong>
-                &mdash; {{ conta.data_emissao|date:"d/m/Y" }} &mdash; saldo R$ {{ conta.valor_em_aberto|floatformat:2 }}
+                &mdash; {{ conta.data_emissao|date:"d/m/Y" }} &mdash; saldo <span data-rua-saldo="conta:{{ conta.id }}">R$ {{ conta.valor_em_aberto|floatformat:2 }}</span>
               </span>
             </label>
           {% endfor %}
@@ -2224,8 +2225,8 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                       </td>
                       <td>{{ conta.data_vencimento|date:"d/m/Y"|default:"-" }}</td>
                       <td class="rc-num">R$ {{ conta.valor_original|floatformat:2 }}</td>
-                      <td class="rc-num">R$ {{ conta.valor_em_aberto|floatformat:2 }}</td>
-                      <td>{{ conta.get_status_display }}</td>
+                      <td class="rc-num" data-rua-saldo="conta:{{ conta.id }}">R$ {{ conta.valor_em_aberto|floatformat:2 }}</td>
+                      <td data-rua-status="conta:{{ conta.id }}">{{ conta.get_status_display }}</td>
                       <td class="rc-preview-cell" id="previewConta{{ conta.id }}">
                         {% if conta.id in contas_atualizadas_ids %}
                           <span class="rc-pill atualizada">Atualizada agora</span><br>
@@ -2248,8 +2249,8 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                       <td>{{ locacao.data_entrega|date:"d/m/Y" }}</td>
                       <td>{{ locacao.data_vencimento_saldo|date:"d/m/Y"|default:"-" }}</td>
                       <td class="rc-num">R$ {{ locacao.total|floatformat:2 }}</td>
-                      <td class="rc-num">R$ {{ locacao.saldo_devedor|floatformat:2 }}</td>
-                      <td>{{ locacao.get_status_financeiro_display }}</td>
+                      <td class="rc-num" data-rua-saldo="locacao:{{ locacao.id }}">R$ {{ locacao.saldo_devedor|floatformat:2 }}</td>
+                      <td data-rua-status="locacao:{{ locacao.id }}">{{ locacao.get_status_financeiro_display }}</td>
                       <td class="rc-preview-cell" id="previewLocacao{{ locacao.id }}">
                         <span class="rc-pill">Não atingida</span><br>
                         Saldo continua R$ {{ locacao.saldo_devedor|floatformat:2 }}
@@ -2292,7 +2293,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                     </div>
                     <div class="rc-conta-mobile-campo">
                       <span class="rc-conta-mobile-label">Em aberto</span>
-                      <span class="rc-conta-mobile-valor dinheiro">R$ {{ conta.valor_em_aberto|floatformat:2 }}</span>
+                      <span class="rc-conta-mobile-valor dinheiro" data-rua-saldo="conta:{{ conta.id }}">R$ {{ conta.valor_em_aberto|floatformat:2 }}</span>
                     </div>
                     <div class="rc-conta-mobile-campo">
                       <span class="rc-conta-mobile-label">Status</span>
@@ -2338,7 +2339,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
                     </div>
                     <div class="rc-conta-mobile-campo">
                       <span class="rc-conta-mobile-label">Em aberto</span>
-                      <span class="rc-conta-mobile-valor dinheiro">R$ {{ locacao.saldo_devedor|floatformat:2 }}</span>
+                      <span class="rc-conta-mobile-valor dinheiro" data-rua-saldo="locacao:{{ locacao.id }}">R$ {{ locacao.saldo_devedor|floatformat:2 }}</span>
                     </div>
                     <div class="rc-conta-mobile-campo">
                       <span class="rc-conta-mobile-label">Status</span>
@@ -2446,6 +2447,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
   </div>
 </div>
 {{ contas_preview|json_script:"contasPreviewCliente" }}
+{% if rua_shell %}{{ rua_recebimento|default:None|json_script:"rua-recebimento" }}{% endif %}
 {{ pagamentos_hoje_preview|json_script:"pagamentosHojeCliente" }}
 {{ pagamentos_recentes|json_script:"pagamentosRecentesCliente" }}
 {{ contas_atualizadas_ids|json_script:"contasAtualizadasCliente" }}
@@ -2569,6 +2571,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
       "pagamentosRecentesCliente",
       "contasAtualizadasCliente",
       "contasAtualizadasFeedbackCliente"
+      ,"rua-recebimento"
     ].forEach((id) => substituirJsonScript(documentoNovo, id));
 
     atualizarClienteSelecionadoTopo(cliente);
@@ -2871,6 +2874,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 <script>
 (function () {
   function initReceberClienteFinanceiro() {
+    const recebimentoRua = window.ModoRua?.ativo ? window.prepararRecebimentoRua?.() : null;
     // A redisplayed form (including validation errors) cancels stale navigation intent.
     try { sessionStorage.removeItem("receberClienteAcoesRecibo"); } catch (_) {}
     if (window.receberClienteFinanceiroAbort) {
@@ -3799,7 +3803,25 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
       }
     }, listenerOptions);
     form?.addEventListener("submit", async function (event) {
+      if (form.dataset.ruaSalvando === '1') { event.preventDefault(); return; }
       if (form.dataset.confirmado === "1") {
+        if (window.ModoRua?.ativo) {
+          event.preventDefault();
+          if (!recebimentoRua?.pode_salvar) return window.ModoRua.bloquearGravacao();
+          form.dataset.ruaSalvando = '1';
+          confirmar.disabled = true; confirmar.textContent = 'Salvando recebimento...'; confirmar.setAttribute('aria-busy','true');
+          try {
+            const local = await import('/static/offline/rua-recebimentos.js');
+            const result = await local.save(new FormData(form), recebimentoRua);
+            window.location.assign(result.redirect_url);
+          } catch (error) {
+            let box=document.getElementById('rua-recebimento-erro');
+            if(!box){box=document.createElement('div');box.id='rua-recebimento-erro';box.className='rc-alert';box.setAttribute('role','alert');form.prepend(box);}
+            box.textContent=error.message;form.dataset.confirmado='';form.dataset.ruaSalvando='';
+            confirmar.disabled=false;confirmar.textContent='Confirmar recebimento';confirmar.setAttribute('aria-busy','false');
+          }
+          return;
+        }
         // One-shot navigation intent only; never changes the payment payload.
         try {
           sessionStorage.setItem("receberClienteAcoesRecibo", JSON.stringify({

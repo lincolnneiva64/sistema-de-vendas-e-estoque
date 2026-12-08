@@ -1,8 +1,14 @@
 from django.urls import path
 from django.contrib.auth.views import LoginView
 from . import views
+from . import rua
+from . import rua_descarga
 
 urlpatterns = [
+    path('modo-rua/', rua.pagina, name='modo_rua'),
+    path('modo-rua/shell/', rua.shell),
+    path('api/modo-rua/carga/', rua.snapshot),
+    path('api/modo-rua/descarga/', rua_descarga.descarregar),
     path("offline/assets/online-only-v1/<str:filename>", views.versioned_asset),
     path("offline/assets/sale-cost-check-v1/<str:filename>", views.versioned_asset),
     path("offline/assets/sale-button-feedback-v1/<str:filename>", views.versioned_asset),

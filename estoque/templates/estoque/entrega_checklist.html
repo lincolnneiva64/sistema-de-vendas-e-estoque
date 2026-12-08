@@ -535,7 +535,7 @@
       {% csrf_token %}
       <input type="hidden" id="salvarBlocoAlvo" name="salvar_bloco_alvo" value="">
 
-    {% if itens_carregamento_pendentes %}
+    {% if itens_carregamento_pendentes or rua_shell %}
     <section class="check-section carregamento">
       <div class="check-section-head">
         <span class="check-phase">FASE 1</span>
@@ -564,7 +564,7 @@
           <div class="check-item-list">
             {% for checklist in item_rota.checklists_ordenados %}
               <label class="check-row">
-                <input type="checkbox" name="carregado_{{ checklist.id }}" {% if checklist.carregado %}checked{% endif %}{% if item_rota.carregamento_conferido %} disabled{% endif %}>
+                <input type="checkbox" name="carregado_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.carregado %}checked{% endif %}{% if item_rota.carregamento_conferido %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
                   <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
@@ -576,7 +576,7 @@
             {% endfor %}
           </div>
           <div class="check-stop-save">
-            {% if item_rota.carregamento_conferido %}
+            {% if item_rota.carregamento_conferido or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
             {% endif %}
             <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:carregamento" class="check-btn save" data-save-button>Salvar checklist</button>
@@ -633,7 +633,7 @@
           <div class="check-item-list">
             {% for checklist in item_rota.checklists_ordenados %}
               <label class="check-row">
-                <input type="checkbox" name="entregue_{{ checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
+                <input type="checkbox" name="entregue_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
                   <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
@@ -655,7 +655,7 @@
             </label>
           </div>
           <div class="check-stop-save">
-            {% if item_rota.entrega_conferida %}
+            {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
               <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
               {% if item_rota.checklist_cliente_enviado %}
@@ -672,7 +672,7 @@
         <div class="check-empty">{% if itens_entrega_conferidos %}Nenhuma entrega pendente.{% else %}Nenhuma venda nesta entrega.{% endif %}</div>
       {% endfor %}
 
-      {% if itens_entrega_conferidos %}
+      {% if itens_entrega_conferidos or rua_shell %}
       <div class="check-saved-divider">Entregas salvas/conferidas</div>
       {% for item_rota in itens_entrega_conferidos %}
         <article
@@ -712,7 +712,7 @@
           <div class="check-item-list">
             {% for checklist in item_rota.checklists_ordenados %}
               <label class="check-row">
-                <input type="checkbox" name="entregue_{{ checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
+                <input type="checkbox" name="entregue_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
                   <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
@@ -734,7 +734,7 @@
             </label>
           </div>
           <div class="check-stop-save">
-            {% if item_rota.entrega_conferida %}
+            {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
               <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
               {% if item_rota.checklist_cliente_enviado %}
@@ -752,7 +752,7 @@
     </section>
     {% endif %}
 
-    {% if itens_carregamento_conferidos %}
+    {% if itens_carregamento_conferidos or rua_shell %}
     <section class="check-section carregamento carregamento-salvo">
       <div class="check-section-head">
         <h2 class="check-section-title">Carregamentos salvos/conferidos</h2>
@@ -780,7 +780,7 @@
           <div class="check-item-list">
             {% for checklist in item_rota.checklists_ordenados %}
               <label class="check-row">
-                <input type="checkbox" name="carregado_{{ checklist.id }}" {% if checklist.carregado %}checked{% endif %}{% if item_rota.carregamento_conferido %} disabled{% endif %}>
+                <input type="checkbox" name="carregado_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.carregado %}checked{% endif %}{% if item_rota.carregamento_conferido %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
                   <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
@@ -792,7 +792,7 @@
             {% endfor %}
           </div>
           <div class="check-stop-save">
-            {% if item_rota.carregamento_conferido %}
+            {% if item_rota.carregamento_conferido or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
             {% endif %}
             <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:carregamento" class="check-btn save" data-save-button>Salvar checklist</button>
@@ -863,6 +863,7 @@
 
 <script>
   (function () {
+    if(window.ModoRua?.ativo)window.prepararChecklistRua?.();
 
 
     // Mobile: apos um salvamento confirmado pelo servidor,
@@ -1194,12 +1195,17 @@
         }
       });
 
-      checklistForm.addEventListener("submit", function (event) {
+      checklistForm.addEventListener("submit", async function (event) {
+        var ruaConfig=window.ModoRua?.ativo?JSON.parse(document.getElementById('rua-checklist')?.textContent||'null'):null;
+        if(window.ModoRua?.ativo)event.preventDefault();
         if (checklistForm.dataset.submitting === "true") {
           event.preventDefault();
           return;
         }
 
+        if(window.ModoRua?.ativo&&!ruaConfig?.pode_salvar)return window.ModoRua.bloquearGravacao();
+        var origemBloco=(event.submitter||document.activeElement)?.closest('.check-stop');
+        if(window.ModoRua?.ativo&&origemBloco?.classList.contains('is-locked'))return;
         checklistForm.dataset.submitting = "true";
 
         var clickedButton = event.submitter || document.activeElement;
@@ -1216,6 +1222,20 @@
           var saveFeedback = saveArea ? saveArea.querySelector("[data-save-feedback]") : null;
           if (saveFeedback) {
             saveFeedback.textContent = "Salvando checklist...";
+          }
+        }
+        if(ruaConfig){
+          var parts=(salvarBlocoAlvo.value||'').split(':');
+          try{
+            if(parts.length!==2)throw Error('Escolha o bloco e a fase que deseja salvar.');
+            clickedButton?.setAttribute('aria-busy','true');
+            var local=await import('/static/offline/rua-checklists.js');
+            var result=await local.save(new FormData(checklistForm),ruaConfig,parts[0],parts[1]);
+            location.assign(result.redirect_url);
+          }catch(error){
+            checklistForm.dataset.submitting='false';
+            if(clickedButton){clickedButton.disabled=false;clickedButton.textContent=clickedButton.dataset.originalText||'Salvar checklist';clickedButton.classList.remove('is-saving');clickedButton.setAttribute('aria-busy','false');}
+            var area=origemBloco?.querySelector('[data-save-feedback]');if(area){area.textContent=error.message;area.setAttribute('role','alert');area.style.color='#b91c1c';}
           }
         }
       });

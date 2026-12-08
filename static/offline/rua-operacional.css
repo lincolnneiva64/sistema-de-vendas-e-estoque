@@ -1,0 +1,6 @@
+.rua-referencia{background:#ecfdf5;border-bottom:1px solid #86efac;color:#14532d;padding:6px 12px;font:600 .82rem system-ui;position:relative;z-index:999}.rua-aviso{position:relative;z-index:1000000;margin:8px 12px}.rua-referencia~*{scroll-margin-top:40px}
+/* Quantidades fracionadas legíveis sem cortar os controles laterais. */
+#sugestoes-cliente-tbody .sugestao-qtd-controle-simples .sugestao-qtd-input{flex-basis:66px!important;width:66px!important;max-width:66px!important}
+[data-campo-item="quantidade"]{min-width:76px}
+button[aria-busy="true"]::before{content:"";display:inline-block;width:13px;height:13px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:rua-salvando .7s linear infinite}
+@keyframes rua-salvando{to{transform:rotate(360deg)}}

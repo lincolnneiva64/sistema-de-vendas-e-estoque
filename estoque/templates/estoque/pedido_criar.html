@@ -971,7 +971,7 @@
         }
 
         .tabela-itens .itens-col-qtd {
-            width: 68px;
+            width: 84px;
             text-align: center;
             white-space: nowrap;
         }
@@ -2390,12 +2390,13 @@
             {% endfor %}
         ];
 
-        const pedidoModoEdicao = {% if pedido_modo_edicao %}true{% else %}false{% endif %};
+        const ruaPedido = window.ModoRua?.ativo ? JSON.parse(document.getElementById('rua-pedido')?.textContent || 'null') : null;
+        const pedidoModoEdicao = !!ruaPedido?.version || {% if pedido_modo_edicao %}true{% else %}false{% endif %};
         const pedidoUrlSalvar = "{% if pedido_url_salvar %}{{ pedido_url_salvar }}{% else %}{% url 'estoque:pedido_criar' %}{% endif %}";
         const clientesAutocompleteUrl = "{% url 'estoque:clientes_autocomplete' %}";
         const textoBotaoSalvar = pedidoModoEdicao ? "Salvar Alteracoes" : "Salvar Pedido";
         const pedidoItensIniciaisEl = document.getElementById("pedido-itens-iniciais");
-        const itensIniciais = pedidoItensIniciaisEl ? JSON.parse(pedidoItensIniciaisEl.textContent || "[]") : [];
+        const itensIniciais = ruaPedido?.payload?.itens || (pedidoItensIniciaisEl ? JSON.parse(pedidoItensIniciaisEl.textContent || "[]") : []);
         let itens = Array.isArray(itensIniciais) ? itensIniciais : [];
         let produtoSelecionado = null;
         let produtosSugeridos = [];
@@ -3135,7 +3136,7 @@
             btnSalvar.disabled = false;
             btnSalvar.textContent = textoBotaoSalvar;
             if (btnSalvarVenda) {
-                btnSalvarVenda.disabled = false;
+                btnSalvarVenda.disabled = !!window.ModoRua?.ativo;
                 btnSalvarVenda.textContent = "Salvar e Enviar para Venda";
             }
         }
@@ -4570,6 +4571,10 @@
             limparMensagem();
 
             const enviarParaVenda = deveEnviarParaVenda(botaoAcionado);
+            if (window.ModoRua?.ativo && enviarParaVenda) {
+                mostrarMensagem('erro', 'No Modo Rua, salve o pedido localmente. Vendas definitivas não estão habilitadas.');
+                return;
+            }
             proximaAcao.value = enviarParaVenda ? "enviar_venda" : "";
 
             if (!validarCamposNativosMobilePedido()) {
@@ -4617,13 +4622,16 @@
             salvamentoEmAndamento = true;
             prepararBotoesSalvamento(botaoAcionado);
 
-            fetch(pedidoUrlSalvar, {
+            const requisicao = ruaPedido
+                ? import('/static/offline/rua-pedidos.js').then(m => m.save(formData, ruaPedido)).then(data => ({json: () => Promise.resolve(data)}))
+                : fetch(pedidoUrlSalvar, {
                 method: "POST",
                 body: formData,
                 headers: {
                     "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value
                 }
-            })
+            });
+            requisicao
             .then((response) => response.json())
             .then((data) => {
                 if (data.sucesso) {
@@ -4639,8 +4647,8 @@
                 salvamentoEmAndamento = false;
                 restaurarBotoesSalvamento();
             })
-            .catch(() => {
-                mostrarMensagem("erro", pedidoModoEdicao ? "Erro ao atualizar pedido. Tente novamente." : "Erro ao criar pedido. Tente novamente.");
+            .catch((erro) => {
+                mostrarMensagem("erro", ruaPedido && erro?.message ? erro.message : (pedidoModoEdicao ? "Erro ao atualizar pedido. Tente novamente." : "Erro ao criar pedido. Tente novamente."));
                 salvamentoEmAndamento = false;
                 restaurarBotoesSalvamento();
             });
@@ -4663,6 +4671,15 @@
             enviarPedido(resolverBotaoSalvamento(event));
         });
 
+        if (ruaPedido?.payload) {
+            const p = ruaPedido.payload;
+            for (const name of ['data_pedido', 'cliente_id', 'data_prevista_entrega', 'operador', 'observacao']) {
+                const field = formPedido.querySelector('[name="' + name + '"]');
+                if (field) field.value = p[name] || '';
+            }
+            document.querySelector('h1').textContent = 'Pedido local — aguardando descarga';
+            document.title = 'Editar pedido local';
+        }
         atualizarValidacaoNativaPedido();
         atualizarContextoProduto(null);
         atualizarTabela();
@@ -4725,5 +4742,6 @@
 </script>
 
 {% include "estoque/includes/atalho_despesa_global.html" %}
+{% include "estoque/includes/rua_contexto.html" %}
 </body>
 </html>

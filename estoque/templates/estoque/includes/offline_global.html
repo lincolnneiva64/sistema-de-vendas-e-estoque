@@ -6,6 +6,8 @@
         </summary>
         <div class="offline-panel">
             <span id="offline-status" role="status" aria-live="polite">Verificando conexão…</span>
+            <a href="/modo-rua/">Carregar Modo Rua</a>
+            <span id="modo-rua-indicador" hidden>Modo Rua ativo — consulta</span>
         </div>
     </details>
     {% else %}<details class="offline-disclosure">
@@ -17,6 +19,9 @@
             <span id="offline-status" role="status" aria-live="polite">Verificando conexão…</span>
             <button id="offline-global-sync" type="button" disabled hidden>Sincronizar agora</button>
             <a href="/offline/">Detalhes offline</a>
+            <a href="/modo-rua/">Carregar Modo Rua</a>
+            <span id="modo-rua-indicador" hidden>Modo Rua ativo — consulta</span>
         </div>
     </details>{% endif %}
 </section>
+{% include "estoque/includes/rua_contexto.html" %}

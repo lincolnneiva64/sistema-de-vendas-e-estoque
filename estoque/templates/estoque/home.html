@@ -1854,6 +1854,9 @@ align-items: center;
         >
           Pagar Fornecedor
         </a>
+        {% if perms.offline.registrar_observacao and perms.estoque.view_cliente and perms.estoque.view_produto and perms.estoque.view_contareceber and perms.estoque.view_pedido and perms.estoque.view_entregarota and perms.locacoes.view_locacao and perms.locacoes.view_tarefaoperacionallocacao %}
+        <a href="{% url 'modo_rua' %}" id="btnModoRuaPainel" class="btn-acao-principal-painel" title="Carregar e acompanhar o Modo Rua">Modo Rua</a>
+        {% endif %}
       </div>
     </section>
 

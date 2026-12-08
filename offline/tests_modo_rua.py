@@ -1,0 +1,674 @@
+"""Modo Rua: gravações de fixtures somente no PostgreSQL descartável habitual."""
+import hashlib
+import json
+from datetime import timedelta, time
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from unittest import skipUnless
+
+from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.contrib.auth.models import Permission
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.db import connection, transaction
+from django.test import TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from estoque import models as m
+from estoque.tests_associacoes_comerciais import Base
+from estoque.services import recomendacoes_clientes as motor
+from . import rua
+from .rua_comercial import PreparacaoComercial
+from .browser_support import Chrome
+from .tests_sales_browser import CHROME
+from .models import OperacaoSincronizacao
+
+REQUISICOES_RUA=[]
+DETALHES_RUA=[]
+class CapturarPedidosRua:
+    def __init__(self,get_response):self.get_response=get_response
+    def __call__(self,request):
+        REQUISICOES_RUA.append((request.method,request.path))
+        DETALHES_RUA.append(dict(method=request.method,path=request.path,mode=request.headers.get('Sec-Fetch-Mode'),dest=request.headers.get('Sec-Fetch-Dest'),referer=request.headers.get('Referer'),xhr=request.headers.get('X-Requested-With')))
+        return self.get_response(request)
+
+
+class Fixtures(Base):
+    def setUp(self):
+        super().setUp()
+        self.cliente=m.Cliente.objects.create(nome='Cliente Rua',vende_a_prazo=True)
+        self.cliente.segmentos_comerciais.add(self.bar,self.sorv)
+        self.salvar(afinidades={self.beb.pk:'principal',self.desc.pk:'principal'})
+        self.hoje=timezone.localdate()
+        self.notas=[]
+        for i in range(12):
+            v=m.Venda.objects.create(cliente=self.cliente,data_venda=self.hoje-timedelta(days=i),total=8,tipo_pagamento='Pix')
+            m.ItemVenda.objects.create(venda=v,produto=self.p1,quantidade=1,unidade='UN',preco_unitario=8,valor_total=8)
+            self.notas.append(v)
+        m.ContaReceber.objects.create(cliente=self.cliente,venda=self.notas[-1],data_emissao=self.hoje-timedelta(days=800),
+            data_vencimento=self.hoje-timedelta(days=790),valor_original=8,valor_em_aberto=4,status='parcial')
+        self.pedido=m.Pedido.objects.create(cliente=self.cliente,data_pedido=self.hoje,total=8,operador='Operador Rua')
+        m.ItemPedido.objects.create(pedido=self.pedido,produto=self.p1,quantidade=1,unidade='UN',preco_unitario=8,valor_total=8)
+        self.operador=m.Funcionario.objects.create(nome='Operador Rua',ativo=True,pode_operar_sistema=True)
+        self.rota=m.EntregaRota.objects.create(data=self.hoje,tipo='rota')
+        self.entrega=m.EntregaRotaItem.objects.create(rota=self.rota,venda=self.notas[0])
+        m.EntregaChecklistItem.objects.create(rota_item=self.entrega,item_venda=self.notas[0].itens.first())
+        from locacoes.models import FaixaPrecoLocacao,Locacao,ItemLocacao,TarefaOperacionalLocacao
+        faixa,_=FaixaPrecoLocacao.objects.get_or_create(codigo='centro_perto',defaults={'nome':'Teste Rua','preco_jogo_diaria':'10'})
+        self.locacao=Locacao.objects.create(tipo_pessoa='cliente',cliente=self.cliente,endereco_entrega='Teste',
+            data_entrega=self.hoje,horario_entrega=time(10),data_evento=self.hoje,horario_evento=time(12),
+            data_prevista_devolucao=self.hoje,faixa_preco=faixa,faixa_preco_nome_snapshot=faixa.nome)
+        ItemLocacao.objects.create(locacao=self.locacao,tipo='jogo',quantidade=2,preco_diaria_snapshot=10,diarias=1,valor_total=20)
+        self.tarefa=TarefaOperacionalLocacao.objects.create(locacao=self.locacao,tipo='entrega',data_agendada=self.hoje)
+
+
+@override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
+class ModoRuaTests(Fixtures,TransactionTestCase):
+    def test_retencao_todos_pendentes_antigos_e_cinco_concluidos_por_conferencia(self):
+        from .rua_entregas import preparar
+        completas=[]
+        for n in range(8):
+            rota=m.EntregaRota.objects.create(data=self.hoje-timedelta(days=40-n),tipo='unitaria')
+            item=m.EntregaRotaItem.objects.create(rota=rota,venda=self.notas[0],entrega_concluida=True,conferido_cliente=True)
+            ck=m.EntregaChecklistItem.objects.create(rota_item=item,item_venda=self.notas[0].itens.first(),carregado=True,entregue=True)
+            m.EntregaChecklistItem.objects.filter(pk=ck.pk).update(atualizado_em=timezone.now()-timedelta(days=n))
+            completas.append(rota)
+        antiga=m.EntregaRota.objects.create(data=self.hoje-timedelta(days=900),tipo='rota',status='concluida')
+        parcial=m.EntregaRotaItem.objects.create(rota=antiga,venda=self.notas[1],status='parcial',observacao='[checklist_entrega_salva]')
+        m.EntregaChecklistItem.objects.create(rota_item=parcial,item_venda=self.notas[1].itens.first(),entregue=False)
+        # Uma rota mista continua integralmente disponível, mesmo com bloco antigo concluído.
+        misto=m.EntregaRotaItem.objects.create(rota=antiga,venda=self.notas[2],entrega_concluida=True)
+        m.EntregaChecklistItem.objects.create(rota_item=misto,item_venda=self.notas[2].itens.first(),entregue=True)
+        before=list(m.EntregaRotaItem.objects.order_by('pk').values())
+        data={'entregas':[]};paginas={}
+        with self.assertNumQueries(6):
+            preparar(data,lambda url,template,**ctx:paginas.__setitem__(url,ctx))
+        self.assertEqual(data['retencao_checklists']['ids_concluidos'],[r.pk for r in completas[:5]])
+        self.assertEqual(data['retencao_checklists']['concluidos'],5)
+        self.assertIn('/entregas/%s/checklist/'%antiga.pk,paginas)
+        self.assertIn('/entregas/%s/checklist/item/%s/'%(antiga.pk,misto.pk),paginas)
+        for r in completas[5:]:
+            self.assertNotIn('/entregas/%s/checklist/'%r.pk,paginas)
+        self.assertEqual(before,list(m.EntregaRotaItem.objects.order_by('pk').values()))
+
+    def test_carga_preserva_divida_antiga_de_rota_concluida_fora_dos_cinco(self):
+        import gzip,base64
+        antigas=[]
+        for n in range(7):
+            dia=self.hoje-timedelta(days=600+n)
+            venda=m.Venda.objects.create(cliente=self.cliente,data_venda=dia,total=9,tipo_pagamento='A prazo')
+            iv=m.ItemVenda.objects.create(venda=venda,produto=self.p1,quantidade=1,unidade='UN',preco_unitario=9,valor_total=9)
+            rota=m.EntregaRota.objects.create(data=dia,tipo='unitaria')
+            item=m.EntregaRotaItem.objects.create(rota=rota,venda=venda,entrega_concluida=True)
+            ck=m.EntregaChecklistItem.objects.create(rota_item=item,item_venda=iv,entregue=True)
+            m.EntregaChecklistItem.objects.filter(pk=ck.pk).update(atualizado_em=timezone.now()-timedelta(days=n))
+            antigas.append((venda,rota))
+        venda,excluida=antigas[-1]
+        conta=m.ContaReceber.objects.create(cliente=self.cliente,venda=venda,data_emissao=venda.data_venda,
+            data_vencimento=venda.data_venda,valor_original=9,valor_em_aberto=9,status='aberta')
+        response=self.client.get('/api/modo-rua/carga/',{'device_id':str(uuid4())})
+        self.assertEqual(response.status_code,200)
+        data=response.json()
+        self.assertIn(conta.pk,[c['id'] for c in data['contas']])
+        self.assertIn('/vendas/%s/'%venda.pk,data['paginas'])
+        self.assertNotIn('/entregas/%s/checklist/'%excluida.pk,data['paginas'])
+        for p in data['paginas'].values():
+            html=base64.b64decode(p['gzip']);html=gzip.decompress(html).decode()
+            self.assertNotIn('href="/entregas/%s/checklist/'%excluida.pk,html)
+
+    def test_checklist_pendencia_respeita_origem_sem_releituras_por_bloco(self):
+        from .rua_entregas import preparar
+        from estoque.views import checklists_validos_rota_item
+        outra=m.EntregaRota.objects.create(data=self.hoje,tipo='rota')
+        segunda=m.EntregaRotaItem.objects.create(rota=outra,venda=self.notas[0],is_pendencia=True,origem_pendencia=self.entrega)
+        iv=self.notas[0].itens.first()
+        m.EntregaChecklistItem.objects.create(rota_item=segunda,item_venda=iv)
+        rota_final=m.EntregaRota.objects.create(data=self.hoje,tipo='rota')
+        terceira=m.EntregaRotaItem.objects.create(rota=rota_final,venda=self.notas[0],is_pendencia=True,origem_pendencia=segunda,ordem_entrega=2)
+        valido=m.EntregaChecklistItem.objects.create(rota_item=terceira,item_venda=iv)
+        indevido=m.ItemVenda.objects.create(venda=self.notas[0],produto=self.p2,quantidade=2,unidade='UN',preco_unitario=8,valor_total=16)
+        m.EntregaChecklistItem.objects.create(rota_item=terceira,item_venda=indevido)
+        esperado=[c.pk for c in checklists_validos_rota_item(terceira)]
+        paginas={}
+        preparar({'entregas':[]},lambda url,template,**ctx:paginas.__setitem__(url,ctx))
+        item=next(i for i in paginas['/entregas/%s/checklist/'%rota_final.pk]['itens_entrega'] if i.pk==terceira.pk)
+        self.assertEqual([c.pk for c in item.checklists_ordenados],esperado)
+        self.assertEqual(esperado,[valido.pk])
+
+    def test_integridade_links_detecta_checklist_ausente_e_aceita_alias_do_painel(self):
+        from .rua_recursos import validar_links
+        data={'paginas':{'/':{},'/entregas/':{}},'permissions':[]}
+        html='<a href="/estoque/">Painel</a><a href="/entregas/219/checklist/">Checklist</a>'
+        with self.assertRaisesMessage(ValueError,'/entregas/219/checklist/'):
+            validar_links(data,[html,''])
+        data['paginas']['/entregas/219/checklist/']={}
+        with self.assertNumQueries(0):validar_links(data,[html,'',''])
+        self.assertEqual(data['navegacao_integridade']['destinos_consulta_verificados'],2)
+
+    def test_checklist_concluido_preserva_itens_estados_e_consulta_original(self):
+        from .rua_entregas import preparar
+        self.entrega.entrega_concluida=True;self.entrega.conferido_cliente=True
+        self.entrega.save(update_fields=['entrega_concluida','conferido_cliente'])
+        m.EntregaChecklistItem.objects.filter(rota_item=self.entrega).update(carregado=True,entregue=True)
+        antes=list(m.EntregaChecklistItem.objects.order_by('pk').values())
+        data={'entregas':[],'notas':[]};paginas={}
+        preparar(data,lambda url,template,**ctx:paginas.__setitem__(url,(template,ctx)))
+        path='/entregas/%s/checklist/'%self.rota.pk
+        self.assertEqual(paginas[path][0],'estoque/entrega_checklist.html')
+        item=paginas[path][1]['itens_entrega_conferidos'][0]
+        self.assertEqual(item.pk,self.entrega.pk)
+        self.assertTrue(item.carregamento_conferido);self.assertTrue(item.entrega_conferida)
+        self.assertEqual(len(item.checklists_ordenados),1)
+        self.assertEqual(item.checklists_ordenados[0].item_venda.produto_id,self.p1.pk)
+        self.assertTrue(item.checklists_ordenados[0].entregue)
+        online=self.client.get(path).context['itens_entrega_conferidos'][0]
+        self.assertEqual([(c.item_venda_id,c.carregado,c.entregue) for c in item.checklists_ordenados],
+                         [(c.item_venda_id,c.carregado,c.entregue) for c in online.checklists_ordenados])
+        individual=paginas[item.checklist_url][1]
+        self.assertIn('Entrega concluída',individual['final_statuses'])
+        self.assertEqual(individual['itens'][0]['quantidade'],self.notas[0].itens.first().quantidade)
+        self.assertEqual(antes,list(m.EntregaChecklistItem.objects.order_by('pk').values()))
+
+    def test_entregas_dia_mesmos_criterios_online_inclusive_concluidas_e_notas_antigas(self):
+        from .rua_entregas import preparar
+        anterior=self.hoje-timedelta(days=1)
+        rota=m.EntregaRota.objects.create(data=anterior,tipo='rota')
+        m.EntregaRotaItem.objects.create(rota=rota,venda=self.notas[1])
+        concluida=m.EntregaRota.objects.create(data=self.hoje,tipo='rota',status='concluida')
+        m.EntregaRotaItem.objects.create(rota=concluida,venda=self.notas[2],status='entregue',entrega_concluida=True)
+        sem_rota=m.Venda.objects.create(cliente=self.cliente,data_venda=self.hoje,total=7,tipo_pagamento='Pix')
+        data={'entregas':[{'rota__data':rota.data}],'notas':[]};contextos={}
+        with self.assertNumQueries(6):
+            preparar(data,lambda url,template,**ctx:contextos.__setitem__(url,ctx))
+        for dia in (self.hoje,anterior):
+            online=self.client.get('/entregas/',{'data':str(dia)}).context
+            local=contextos['/entregas/?data='+str(dia)]
+            self.assertEqual([v.pk for v in local['vendas']],[v.pk for v in online['vendas']])
+            self.assertEqual([r.pk for r in local['rotas']],[r.pk for r in online['rotas']])
+            self.assertEqual([(v.tem_entrega_criada,v.entrega_status_texto) for v in local['vendas']],[(v.tem_entrega_criada,v.entrega_status_texto) for v in online['vendas']])
+        atual=contextos['/entregas/?data='+str(self.hoje)]
+        self.assertIn(sem_rota.pk,[v.pk for v in atual['vendas']])
+        self.assertNotIn(self.notas[2].pk,[v.pk for v in atual['vendas']])
+        self.assertIn(concluida.pk,[r.pk for r in atual['rotas']])
+        self.assertIn(self.notas[2].pk,[i.venda_id for r in atual['rotas'] for i in r.itens_entrega])
+
+    def test_snapshot_completo_readonly_precos_contas_antigas_e_hash(self):
+        before={model.__name__:list(model.objects.order_by('pk').values()) for model in
+                (m.Cliente,m.Produto,m.Venda,m.ContaReceber,m.MovimentoFinanceiro,OperacaoSincronizacao)}
+        r=self.client.get('/api/modo-rua/carga/',{'device_id':str(uuid4())})
+        self.assertEqual(r.status_code,200,r.content[:200]);data=r.json()
+        self.assertEqual(r['X-Carga-SHA256'],hashlib.sha256(r.content).hexdigest())
+        self.assertIn('no-store',r['Cache-Control'])
+        self.assertEqual(data['contas'][0]['valor_em_aberto'],'4.00')
+        self.assertLess(data['contas'][0]['data_emissao'],str(self.hoje-timedelta(days=700)))
+        for cond in ('vista','prazo'):
+            oportunidades=data['comerciais'][str(self.cliente.pk)][cond]['oportunidades']
+            self.assertEqual(oportunidades['notas_consideradas'],10)
+            self.assertNotIn(self.p1.pk,{data['comercial_itens'][i]['produto_id'] for i in oportunidades['sugestoes']})
+            ref=data['comerciais'][str(self.cliente.pk)][cond]['sugestoes'][0]
+            self.assertEqual(data['comercial_itens'][ref]['produto_id'],self.p1.pk)
+        self.assertEqual(before,{model.__name__:list(model.objects.order_by('pk').values()) for model in
+                (m.Cliente,m.Produto,m.Venda,m.ContaReceber,m.MovimentoFinanceiro,OperacaoSincronizacao)})
+        self.assertGreater(len(data['recursos']),5)
+        self.assertIn('/',data['paginas'])
+        self.assertIn('/pedidos/criar/',data['paginas'])
+        self.assertGreater(data['navegacao_integridade']['destinos_consulta_verificados'],0)
+        shell=self.client.get('/modo-rua/shell/').content.decode()
+        self.assertNotIn(self.cliente.nome,shell);self.assertNotIn('administrador',shell)
+
+    def test_preparacao_paridade_sem_sql_por_cliente_e_preferencias(self):
+        self.salvar(self.sorv,produto_ids=[self.p2.pk],acao='excluir')
+        m.PreferenciaComercialCliente.objects.create(cliente=self.cliente,produto=self.p3,estado='nao_oferecer',
+                                                    usuario=self.user,versao=1,origem_decisao='operador')
+        produtos={p.pk:p for p in m.Produto.objects.filter(ativo=True,excluido=False)}
+        comum=PreparacaoComercial([self.cliente.pk],produtos,self.hoje)
+        for cond in ('vista','prazo'):
+            expected=motor.oportunidades_produtos_cliente(self.cliente.pk,condicao=cond,contexto='pedido',completo=True)
+            habitual=motor.recomendar_produtos_cliente(self.cliente.pk,condicao=cond)
+            with transaction.atomic(), self.assertNumQueries(0):
+                atual=motor.oportunidades_produtos_cliente(self.cliente.pk,condicao=cond,contexto='pedido',completo=True,preparacao=comum)
+                sugestoes=motor.recomendar_produtos_cliente(self.cliente.pk,condicao=cond,preparacao=comum)
+            self.assertEqual(atual,expected);self.assertEqual(sugestoes,habitual)
+
+    def test_permissoes_device_post_e_suspensao_legada_preservada(self):
+        self.assertEqual(self.client.get('/api/modo-rua/carga/').status_code,400)
+        self.assertEqual(self.client.post('/api/modo-rua/carga/').status_code,405)
+        leitor=get_user_model().objects.create_user('leitorRua')
+        self.client.force_login(leitor)
+        self.assertEqual(self.client.get('/api/modo-rua/carga/',{'device_id':str(uuid4())}).status_code,403)
+        self.assertEqual(self.client.get('/modo-rua/').status_code,403)
+        self.client.logout()
+        self.assertEqual(self.client.get('/api/modo-rua/carga/',{'device_id':str(uuid4())}).status_code,401)
+        self.assertEqual(self.client.get('/modo-rua/shell/').status_code,200)
+
+    def test_custo_consultas_nao_cresce_com_clientes(self):
+        # Aquecer somente verificações de schema; não há cache de dados comerciais.
+        rua.preparar(self.user,'testserver',uuid4())
+        a=rua.preparar(self.user,'testserver',uuid4())
+        for i in range(8):
+            cli=m.Cliente.objects.create(nome='Mais cliente %s'%i);cli.segmentos_comerciais.add(self.bar)
+        b=rua.preparar(self.user,'testserver',uuid4())
+        self.assertEqual(a['medicoes']['consultas'],b['medicoes']['consultas'])
+        self.assertEqual(len(b['clientes']),len(a['clientes'])+8)
+
+    def test_painel_central_acesso_condicionado_e_gestao_sem_menus_paralelos(self):
+        self.assertContains(self.client.get('/'),'id="btnModoRuaPainel"')
+        pagina=self.client.get('/modo-rua/')
+        self.assertContains(pagina,'href="/">← Painel central')
+        self.assertNotContains(pagina,'aria-label="Consultas do Modo Rua"')
+        self.assertNotContains(pagina,'id="rua-search"')
+        self.assertContains(pagina,'id="rua-pending"')
+        leitor=get_user_model().objects.create_user('consulta-painel-rua')
+        leitor.user_permissions.add(Permission.objects.get(content_type__app_label='estoque',codename='view_produto'))
+        self.client.force_login(leitor)
+        self.assertNotContains(self.client.get('/'),'id="btnModoRuaPainel"')
+        self.assertEqual(self.client.get('/modo-rua/').status_code,403)
+
+
+@skipUnless(Path(CHROME).is_file(),'Chrome indisponível')
+@override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
+class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
+    def open(self,chrome):
+        tab=chrome.tab();tab.call('Network.enable')
+        tab.call('Network.setCookie',{'name':'sessionid','value':self.client.cookies['sessionid'].value,'url':self.live_server_url})
+        tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+        tab.wait('!!document.querySelector("#rua-load") && !document.querySelector("#rua-load").disabled')
+        return tab
+
+    def loaded(self,tab):
+        tab.evaluate('document.querySelector("#rua-load").click();true')
+        tab.wait('location.pathname==="/" && !!window.ModoRua?.ativo',timeout=60)
+        tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+        tab.wait('document.querySelector("#rua-load")?.textContent==="Atualizar carga" && !document.querySelector("#rua-load").disabled')
+        return tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");const r=await m.repository();return (await m.current(r)).data.carga_id})()')
+
+    def test_interrupcao_preserva_anterior_operacoes_e_bloqueia_nova_carga_pendente(self):
+        with TemporaryDirectory(prefix='modo-rua-interrupcao-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);old=self.loaded(tab)
+                tab.evaluate('''window.originalFetch=window.fetch;window.fetch=(u,o)=>String(u)==='/static/offline/rua.css'?Promise.reject(new Error('Interrupção de teste')):originalFetch(u,o);document.querySelector('#rua-load').click();true''')
+                try:tab.wait('document.querySelector("#rua-status").textContent.includes("Interrupção de teste")')
+                except AssertionError:
+                    self.fail('Interrupção não identificada: '+str(tab.evaluate('({status:document.querySelector("#rua-status")?.textContent,actor:document.body.dataset.ruaActor,busy:document.querySelector("#rua-load")?.getAttribute("aria-busy")})')))
+                now=tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()')
+                self.assertEqual(now,old)
+                # Falha de integridade e quota também não podem promover uma carga parcial.
+                tab.evaluate('''window.fetch=async(u,o)=>{const r=await originalFetch(u,o);if(String(u).startsWith('/api/modo-rua/carga/')){const b=await r.text();return new Response(b+' ',{headers:r.headers})}return r};document.querySelector('#rua-load').click();true''')
+                tab.wait('document.querySelector("#rua-status").textContent.includes("integridade")')
+                self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()'),old)
+                tab.evaluate('''window.fetch=originalFetch;window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,...args){if(this.name==='snapshots'&&String(v.key).startsWith('modo-rua:carga:'))throw new DOMException('Quota de teste','QuotaExceededError');return originalPut.call(this,v,...args)};document.querySelector('#rua-load').click();true''')
+                tab.wait('document.querySelector("#rua-status").classList.contains("rua-error") && !document.querySelector("#rua-load").disabled')
+                self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()'),old)
+                tab.evaluate('IDBObjectStore.prototype.put=originalPut;true')
+                tab.evaluate('''(async()=>{window.fetch=originalFetch;const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-antigo',status:'pendente',payload:{preservar:true}});return true})()''')
+                new=self.loaded(tab);self.assertNotEqual(old,new)
+                tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-rua',modo_rua:true,status:'pendente'});return true})()''')
+                erro=tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');try{await m.load(await m.repository(),document.body.dataset.ruaActor,()=>{});return ''}catch(e){return e.message}})()''')
+                self.assertIn('para descarregar',erro)
+                self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await (await m.repository()).all("operations")).length})()'),2)
+                self.assertEqual(OperacaoSincronizacao.objects.count(),0)
+            finally:chrome.stop()
+
+
+@skipUnless(Path(CHROME).is_file(),'Chrome indisponível')
+@override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True,
+    MIDDLEWARE=[*settings.MIDDLEWARE,'offline.tests_modo_rua.CapturarPedidosRua'])
+class ModoRuaIntegracaoBrowserTests(Fixtures,StaticLiveServerTestCase):
+    open=ModoRuaBrowserTests.open
+    loaded=ModoRuaBrowserTests.loaded
+
+    def test_pedido_local_transacao_reenvio_concorrencia_e_falha_preservam_dados(self):
+        with TemporaryDirectory(prefix='modo-rua-pedido-transacao-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab)
+                self.navegar(tab,'/pedidos/criar/')
+                tab.evaluate('''window.testPedido=async()=>{
+                    const m=await import('/static/offline/rua-pedidos.js');
+                    const s=await import('/static/offline/rua-store.js');
+                    const repo=await s.repository(),record=await s.current(repo),a=await repo.get('metadata',s.ACTIVE);
+                    const p=record.data.produtos.find(p=>p.apresentacoes?.precos?.UN);
+                    // Pendência do motor de recomendações não pode impedir pedido manual.
+                    p.apresentacoes=null;p.conversao_pendente=true;await repo.put('snapshots',record);
+                    const f=new FormData();f.set('data_pedido',record.data.gerado_em.slice(0,10));f.set('cliente_id',String(record.data.clientes[0].id));
+                    f.set('operador',String(record.data.operadores[0].id));f.set('observacao','Preservar');
+                    f.set('itens_json',JSON.stringify([{produto_id:p.id,quantidade:'1.235',unidade:'UN',preco_unitario:'8.00',valor_total:'9.88',observacao:'Item preservado'}]));
+                    const config=JSON.parse(document.getElementById('rua-pedido').textContent);
+                    const first=await m.save(f,config),repeat=await m.save(f,config);
+                    let stale='';try{await m.save(f,{...config,command:crypto.randomUUID()})}catch(e){stale=e.message}
+                    const originalPut=IDBObjectStore.prototype.put;
+                    IDBObjectStore.prototype.put=function(v,...rest){if(this.name==='operations')throw new DOMException('Quota de teste','QuotaExceededError');return originalPut.call(this,v,...rest)};
+                    let failed=false;try{await m.save(f,{...config,version:1,command:crypto.randomUUID()})}catch{failed=true}finally{IDBObjectStore.prototype.put=originalPut}
+                    const saved=(await m.orders(repo,a))[0],ops=(await repo.all('operations')).filter(o=>o.modo_rua),history=(await repo.all('history')).filter(o=>o.modo_rua);
+                    const next=await m.save(f,{...config,version:1,command:crypto.randomUUID()});
+                    const concorrentes=await Promise.allSettled([1,2].map(()=>m.save(f,{...config,version:2,command:crypto.randomUUID()})));
+                    const originalPermissions=record.data.permissions;record.data.permissions=[];await repo.put('snapshots',record);
+                    let denied=false;try{await m.save(f,{...config,id:crypto.randomUUID(),command:crypto.randomUUID()})}catch(e){denied=e.message.includes('permissão')}finally{record.data.permissions=originalPermissions;await repo.put('snapshots',record)}
+                    const other={...a,actor_id:'outro-usuario'};
+                    return {first,repeat,stale,failed,versionAfterFail:saved.version,operations:ops.length,history:history.length,next,isolated:(await m.orders(repo,other)).length,
+                     payload:saved.payload,denied,concorrentes:concorrentes.map(r=>r.status),sequence:(await repo.get('metadata','device')).sequence};
+                };true''')
+                result=tab.evaluate('(async()=>await window.testPedido())()')
+                self.assertEqual(result['first'],result['repeat'])
+                self.assertIn('outra aba',result['stale'])
+                self.assertTrue(result['failed']);self.assertEqual(result['versionAfterFail'],1)
+                self.assertEqual(result['operations'],1);self.assertEqual(result['history'],1)
+                self.assertEqual(result['next']['version'],2);self.assertEqual(result['sequence'],3)
+                self.assertEqual(sorted(result['concorrentes']),['fulfilled','rejected']);self.assertTrue(result['denied'])
+                self.assertEqual(result['isolated'],0)
+                self.assertEqual(result['payload']['total'],'9.88')
+                self.assertEqual(result['payload']['itens'][0]['quantidade'],'1.235')
+                tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+                tab.wait('document.getElementById("rua-count-pending").textContent==="1"')
+                self.assertTrue(tab.evaluate('document.getElementById("rua-load").disabled'))
+                self.assertEqual(m.Pedido.objects.count(),1)
+            finally:chrome.stop()
+
+    def test_pedido_local_criar_editar_reabrir_sem_envio_ou_duplicidade(self):
+        before={cls.__name__:list(cls.objects.order_by('pk').values()) for cls in (m.Pedido,m.ItemPedido,m.Venda,m.MovimentoFinanceiro,m.EntregaChecklistItem)}
+        with TemporaryDirectory(prefix='modo-rua-pedido-local-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab);REQUISICOES_RUA.clear()
+                for width in (1366,390,320):
+                    for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                        target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':width==390,'latency':0,'downloadThroughput':0 if width==390 else -1,'uploadThroughput':0 if width==390 else -1})
+                    tab.call('Emulation.setDeviceMetricsOverride',{'width':width,'height':850,'deviceScaleFactor':1,'mobile':width<400})
+                    self.navegar(tab,'/pedidos/criar/')
+                    tab.evaluate('document.getElementById("cliente_id").value='+json.dumps(str(self.cliente.pk))+';document.getElementById("cliente_id").dispatchEvent(new Event("change",{bubbles:true}));document.getElementById("operador").value='+json.dumps(str(self.operador.pk))+';document.getElementById("operador").dispatchEvent(new Event("change",{bubbles:true}));document.getElementById("observacao").value="Pedido de teste isolado";true')
+                    tab.evaluate('document.getElementById("btn-sugestoes-usar").click();true')
+                    tab.wait('!!document.querySelector("[data-suggestion-quantity]")')
+                    tab.evaluate('document.querySelector("[data-sugestao-adicionar]")?.click();true')
+                    tab.wait('document.querySelectorAll("#tbody-itens tr").length>0')
+                    tab.evaluate('document.getElementById("btn-salvar").click();document.getElementById("btn-salvar").click();true')
+                    tab.wait('location.pathname.includes("/pedidos/local/") && !!document.getElementById("rua-pedido-confirmado")',timeout=20)
+                    self.assertIn('aguardando descarga',tab.evaluate('document.getElementById("rua-pedido-confirmado").textContent'))
+                    path=tab.evaluate('location.pathname')
+                    self.assertEqual(tab.evaluate('document.getElementById("observacao").value'),'Pedido de teste isolado')
+                    self.assertEqual(tab.evaluate('document.querySelectorAll("#tbody-itens tr").length'),1)
+                    self.assertTrue(tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+                    if width==1366:
+                        tab.evaluate('''window.putAntesFalha=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,...args){if(this.name==='operations')throw new DOMException('Quota isolada','QuotaExceededError');return putAntesFalha.call(this,v,...args)};document.getElementById('observacao').value='Preservar após falha';document.getElementById('btn-salvar').click();true''')
+                        tab.wait('!document.getElementById("btn-salvar").disabled && document.body.textContent.includes("interrompida")')
+                        self.assertEqual(tab.evaluate('document.getElementById("observacao").value'),'Preservar após falha')
+                        self.assertTrue(tab.evaluate('document.getElementById("btn-salvar-venda").disabled'))
+                        self.assertEqual(tab.evaluate('JSON.parse(document.getElementById("rua-pedido").textContent).version'),1)
+                        tab.evaluate('IDBObjectStore.prototype.put=putAntesFalha;true')
+                    # Alteração e salvamento consecutivos mantém uma operação por pedido.
+                    tab.evaluate('document.querySelector("[data-campo-item=quantidade]").value="1,235";document.getElementById("observacao").value="Editado";document.getElementById("btn-salvar").click();true')
+                    tab.wait('JSON.parse(document.getElementById("rua-pedido")?.textContent||"{}").version===2',timeout=20)
+                    self.assertEqual(tab.evaluate('JSON.parse(document.getElementById("rua-pedido").textContent).payload.itens[0].quantidade'),'1.235')
+                    self.navegar(tab,'/pedidos/')
+                    tab.wait('!!document.querySelector("a[href="+JSON.stringify('+json.dumps(path)+')+"]")')
+                self.assertEqual(tab.evaluate('document.querySelector("[data-rua-local]").dataset.ruaLocal'),path.split('/')[3])
+                self.navegar(tab,'/pedidos/?data_inicio=2099-01-01')
+                tab.wait('!!document.querySelector("[data-rua-local]") && [...document.querySelectorAll("[data-rua-local]")].every(r=>r.style.display==="none")')
+                tab.evaluate('document.querySelector("[name=data_inicio]").value="";document.querySelector("[name=data_inicio]").dispatchEvent(new Event("input",{bubbles:true}));true')
+                tab.wait('[...document.querySelectorAll("[data-rua-local]")].every(r=>r.style.display!=="none")')
+                # Persistência após fechar e reabrir o navegador com o mesmo perfil, sem rede.
+                chrome.stop();chrome=Chrome(CHROME,profile).start();tab=chrome.tab()
+                tab.call('Network.enable');tab.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                self.navegar(tab,path)
+                self.assertEqual(tab.evaluate('document.getElementById("observacao").value'),'Editado')
+                self.assertEqual(tab.evaluate('JSON.parse(document.getElementById("rua-pedido").textContent).version'),2)
+                tab.evaluate('document.getElementById("observacao").value="Sem internet";document.getElementById("btn-salvar").click();true')
+                tab.wait('JSON.parse(document.getElementById("rua-pedido")?.textContent||"{}").version===3',timeout=20)
+                values=tab.evaluate('''(async()=>{const s=await import('/static/offline/rua-store.js');const r=await s.repository();return (await r.all('operations')).filter(o=>o.modo_rua)})()''')
+                self.assertEqual(len(values),3)
+                self.assertEqual(sorted(v['version'] for v in values),[2,2,3])
+                self.assertTrue(all(v['status']=='pendente' for v in values))
+                self.assertFalse([r for r in REQUISICOES_RUA if r[0]=='POST'])
+                self.assertFalse([r for r in REQUISICOES_RUA if r[1].startswith(('/pedidos/','/clientes/'))])
+                self.assertEqual(before,{cls.__name__:list(cls.objects.order_by('pk').values()) for cls in (m.Pedido,m.ItemPedido,m.Venda,m.MovimentoFinanceiro,m.EntregaChecklistItem)})
+            finally:chrome.stop()
+
+    def test_retencao_sem_links_para_checklists_excluidos_no_navegador_offline(self):
+        concluidas=[]
+        for n in range(7):
+            rota=m.EntregaRota.objects.create(data=self.hoje,tipo='unitaria')
+            item=m.EntregaRotaItem.objects.create(rota=rota,venda=self.notas[0],entrega_concluida=True)
+            ck=m.EntregaChecklistItem.objects.create(rota_item=item,item_venda=self.notas[0].itens.first(),entregue=True)
+            m.EntregaChecklistItem.objects.filter(pk=ck.pk).update(atualizado_em=timezone.now()-timedelta(days=n))
+            concluidas.append(rota.pk)
+        with TemporaryDirectory(prefix='modo-rua-retencao-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab);REQUISICOES_RUA.clear()
+                retencao=tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');return (await m.current(await m.repository())).data.retencao_checklists})()''')
+                self.assertEqual(retencao['ids_concluidos'],concluidas[:5])
+                for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                self.navegar(tab,'/entregas/?data='+str(self.hoje))
+                links=tab.evaluate('[...document.querySelectorAll("a[data-route-checklist-link]")].map(a=>Number(a.dataset.rotaId))')
+                self.assertEqual(set(links),set(concluidas[:5]+[self.rota.pk]))
+                for rota_id in concluidas[5:]:
+                    self.assertFalse(tab.evaluate('!!document.querySelector('+json.dumps('a[href="/entregas/%s/checklist/"]'%rota_id)+')'))
+                self.navegar(tab,'/entregas/%s/checklist/'%concluidas[0])
+                self.navegar(tab,'/')
+                self.assertFalse([r for r in REQUISICOES_RUA if r[1].startswith('/entregas/')])
+            finally:chrome.stop()
+
+    def test_checklists_concluidos_retornos_e_notas_sem_rede(self):
+        self.entrega.entrega_concluida=True;self.entrega.conferido_cliente=True
+        self.entrega.save(update_fields=['entrega_concluida','conferido_cliente'])
+        m.EntregaChecklistItem.objects.filter(rota_item=self.entrega).update(carregado=True,entregue=True)
+        outra=m.EntregaRota.objects.create(data=self.hoje,tipo='unitaria',status='concluida')
+        outro_item=m.EntregaRotaItem.objects.create(rota=outra,venda=self.notas[2],entrega_concluida=True,conferido_cliente=True)
+        m.EntregaChecklistItem.objects.create(rota_item=outro_item,item_venda=self.notas[2].itens.first(),carregado=True,entregue=True)
+        antes={cls.__name__:list(cls.objects.order_by('pk').values()) for cls in (m.Venda,m.EntregaRotaItem,m.EntregaChecklistItem,m.MovimentoFinanceiro)}
+        with TemporaryDirectory(prefix='modo-rua-checklists-concluidos-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab);REQUISICOES_RUA.clear()
+                for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                for rota,item in ((self.rota,self.entrega),(outra,outro_item)):
+                    self.navegar(tab,'/entregas/?data='+str(self.hoje))
+                    tab.evaluate('document.querySelector('+json.dumps('a[href="/entregas/%s/checklist/"]'%rota.pk)+').click();true')
+                    tab.wait('location.pathname==='+json.dumps('/entregas/%s/checklist/'%rota.pk)+' && !!window.ModoRua?.ativo && document.readyState==="complete"')
+                    self.assertEqual(tab.evaluate('performance.getEntriesByType("navigation")[0].responseStatus'),200)
+                    self.assertTrue(tab.evaluate('document.body.textContent.includes('+json.dumps(self.p1.nome)+')'))
+                    self.assertTrue(tab.evaluate('!!document.querySelector("[data-locked-block=true]")'))
+                    individual='/entregas/%s/checklist/item/%s/'%(rota.pk,item.pk)
+                    self.navegar(tab,individual)
+                    self.assertIn('Entrega concluída',tab.evaluate('document.body.textContent'))
+                    self.navegar(tab,'/entregas/%s/checklist/cliente/%s/'%(rota.pk,item.venda_id))
+                    self.assertEqual(tab.evaluate('location.pathname'),individual)
+                    self.navegar(tab,'/vendas/%s/'%item.venda_id)
+                    self.navegar(tab,'/estoque/')
+                self.assertFalse([r for r in REQUISICOES_RUA if r[1].startswith(('/entregas/','/vendas/'))])
+                self.assertEqual(antes,{cls.__name__:list(cls.objects.order_by('pk').values()) for cls in (m.Venda,m.EntregaRotaItem,m.EntregaChecklistItem,m.MovimentoFinanceiro)})
+            finally:chrome.stop()
+
+    def test_retorno_recupera_painel_do_snapshot_se_cache_perder_pagina(self):
+        with TemporaryDirectory(prefix='modo-rua-retorno-cache-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab)
+                tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');const a=await (await m.repository()).get('metadata',m.ACTIVE);return (await caches.open(a.cache_name)).delete('/')})()''')
+                for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                tab.call('Page.navigate',{'url':self.live_server_url+'/entregas/999999/checklist/'})
+                tab.wait('document.body?.textContent.includes("não está disponível")')
+                self.assertTrue(tab.evaluate("""!!document.querySelector('nav[aria-label="Retornar ao sistema"]')"""))
+                for width in (1366,390,320):
+                    tab.call('Emulation.setDeviceMetricsOverride',{'width':width,'height':850,'deviceScaleFactor':1,'mobile':width<500})
+                    self.assertTrue(tab.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+                tab.evaluate('document.querySelector("a.principal").click();true')
+                tab.wait('!!document.getElementById("btnModoRuaPainel") && !!window.ModoRua?.ativo')
+                self.assertEqual(tab.evaluate('performance.getEntriesByType("navigation")[0].responseStatus'),200)
+            finally:chrome.stop()
+
+    def test_aviso_indisponivel_permite_voltar_ao_painel_sem_rede(self):
+        with TemporaryDirectory(prefix='modo-rua-retorno-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab)
+                for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                tab.call('Page.navigate',{'url':self.live_server_url+'/entregas/999999/checklist/'})
+                tab.wait('document.body?.textContent.includes("não está disponível")')
+                self.assertEqual(tab.evaluate('[...document.querySelectorAll("a")].find(a=>a.textContent.includes("Voltar ao painel central")).getAttribute("href")'),'/')
+                tab.evaluate('[...document.querySelectorAll("a")].find(a=>a.textContent.includes("Voltar ao painel central")).click();true')
+                tab.wait('document.readyState==="complete" && !!document.getElementById("btnModoRuaPainel") && !!window.ModoRua?.ativo')
+                self.assertEqual(tab.evaluate('performance.getEntriesByType("navigation")[0].responseStatus'),200)
+            finally:chrome.stop()
+
+    def test_buscar_entregas_aplica_data_local_online_offline(self):
+        anterior=self.hoje-timedelta(days=1)
+        rota=m.EntregaRota.objects.create(data=anterior,tipo='rota')
+        m.EntregaRotaItem.objects.create(rota=rota,venda=self.notas[1])
+        extra=m.Venda.objects.create(cliente=self.cliente,data_venda=self.hoje,total=5,tipo_pagamento='Pix')
+        antes={cls.__name__:cls.objects.count() for cls in (m.Venda,m.MovimentoFinanceiro,m.EntregaRota,m.EntregaRotaItem)}
+        with TemporaryDirectory(prefix='modo-rua-data-entregas-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab);REQUISICOES_RUA.clear()
+                for offline in (False,True):
+                    if offline:
+                        for target in (tab,chrome.worker(self.live_server_url+'/service-worker.js')):
+                            target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                    self.navegar(tab,'/entregas/')
+                    for dia,ids in ((anterior,[self.notas[1].pk]),(self.hoje,[extra.pk,self.notas[0].pk]),(anterior,[self.notas[1].pk])):
+                        tab.evaluate('document.getElementById("data").value='+json.dumps(str(dia))+';document.querySelector("form.entregas-filtro button").click();true')
+                        tab.wait('document.readyState==="complete" && location.search==='+json.dumps('?data='+str(dia))+' && document.getElementById("data")?.value==='+json.dumps(str(dia)))
+                        atual=tab.evaluate('[...[...document.querySelectorAll(".entregas-card")].find(s=>s.querySelector("h2")?.textContent.trim()==="Vendas disponiveis").querySelectorAll("tbody tr")].map(r=>Number(r.querySelector(".entregas-numero").textContent.trim().slice(1)))')
+                        self.assertEqual(atual,ids)
+                        self.assertTrue(tab.evaluate('[...document.querySelectorAll(".entregas-card")].find(s=>s.querySelector("h2")?.textContent.trim()==="Vendas disponiveis").querySelector(".entregas-muted").textContent.includes('+json.dumps(str(len(ids))+' venda(s)')+')'))
+                        self.assertEqual(tab.evaluate('performance.getEntriesByType("navigation")[0].responseStatus'),200)
+                self.assertEqual([p for method,p in REQUISICOES_RUA if p=='/entregas/'],[])
+                self.assertEqual(antes,{cls.__name__:cls.objects.count() for cls in (m.Venda,m.MovimentoFinanceiro,m.EntregaRota,m.EntregaRotaItem)})
+            finally:chrome.stop()
+
+    def navegar(self,tab,path):
+        tab.call('Page.navigate',{'url':self.live_server_url+path})
+        try:tab.wait('document.readyState==="complete" && !!window.ModoRua?.ativo',timeout=25)
+        except AssertionError:
+            self.fail(path+' '+str(tab.evaluate('document.body?.innerText.slice(0,800)')))
+        self.assertEqual(tab.evaluate('performance.getEntriesByType("navigation")[0].responseStatus'),200,path)
+        self.assertTrue(tab.evaluate('!!document.getElementById("rua-referencia")'),path)
+
+    def test_telas_habituais_fonte_local_online_offline_e_bloqueio_gravacoes(self):
+        before={cls.__name__:cls.objects.count() for cls in (m.Venda,m.MovimentoFinanceiro,m.Pedido,m.EntregaChecklistItem)}
+        with TemporaryDirectory(prefix='modo-rua-integrado-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome);self.loaded(tab);REQUISICOES_RUA.clear()
+                paths=['/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/contas-a-receber/',
+                    '/contas-a-receber/cliente/%s/receber/'%self.cliente.pk,'/vendas/consultar/',
+                    '/vendas/%s/'%self.notas[-1].pk,'/entregas/','/entregas/%s/checklist/'%self.rota.pk,
+                    '/pedidos/%s/'%self.pedido.pk,'/locacoes/','/locacoes/checklist-operacional/',
+                    '/locacoes/%s/'%self.locacao.pk,'/locacoes/tarefas-operacionais/%s/conferencia-entrega/'%self.tarefa.pk]
+                for path in paths:self.navegar(tab,path)
+                self.assertEqual([p for method,p in REQUISICOES_RUA if p in paths],[])
+                self.navegar(tab,'/vendas/consultar/?numero='+str(self.notas[-1].pk))
+                tab.wait('document.querySelectorAll("[data-rua-id]").length>0')
+                tab.wait('[...document.querySelectorAll("[data-rua-id]")].filter(r=>getComputedStyle(r).display!=="none").length===1')
+                self.assertEqual(tab.evaluate('[...document.querySelectorAll("[data-rua-id]")].find(r=>getComputedStyle(r).display!=="none").dataset.ruaId'),str(self.notas[-1].pk))
+                self.navegar(tab,'/pedidos/criar/')
+                tab.evaluate('document.getElementById("cliente_id").value='+json.dumps(str(self.cliente.pk))+';document.getElementById("cliente_id").dispatchEvent(new Event("change",{bubbles:true}));document.getElementById("operador").value='+json.dumps(str(self.operador.pk))+';document.getElementById("operador").dispatchEvent(new Event("change",{bubbles:true}));true')
+                tab.evaluate('document.getElementById("btn-sugestoes-usar").click();true')
+                tab.wait('!!document.querySelector("[data-suggestion-quantity]")')
+                tab.evaluate('document.getElementById("btn-oportunidades-cliente").click();true')
+                tab.wait('!!document.querySelector(".oportunidades-painel [data-incluir]")',timeout=15)
+                self.assertNotIn(self.p1.nome,tab.evaluate('document.querySelector(".oc-grupos").textContent'))
+                tab.evaluate('document.querySelectorAll(".oportunidades-painel details").forEach(d=>d.open=true);document.querySelector(".oportunidades-painel [data-incluir]").click();true')
+                tab.wait('document.getElementById("tbody-itens").textContent.includes("Copo") || document.getElementById("tbody-itens").textContent.includes("Pote")')
+                tab.wait('!document.getElementById("btn-salvar").disabled')
+                self.assertTrue(tab.evaluate('document.getElementById("btn-salvar-venda").disabled'))
+                self.assertEqual(tab.evaluate('(async()=>{const r=await fetch("/pedidos/criar/",{method:"POST",body:"teste=1"});return r.status})()'),423)
+                self.assertEqual([p for method,p in REQUISICOES_RUA if method=='POST'],[])
+                # A mudança de conectividade não muda a fonte de dados.
+                worker=chrome.worker(self.live_server_url+'/service-worker.js')
+                for target in (tab,worker):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                # Nova navegação descarta somente a preparação fictícia de itens deste teste.
+                tab.evaluate('window.onbeforeunload=null;true')
+                tab.call('Page.navigate',{'url':self.live_server_url+'/'})
+                try:tab.call('Page.handleJavaScriptDialog',{'accept':True})
+                except Exception:pass
+                tab.wait('!!window.ModoRua?.ativo && !!document.getElementById("btnModoRuaPainel")',timeout=20)
+                for path in paths[1:]:self.navegar(tab,path)
+                response=tab.evaluate('(async()=>{const r=await fetch("/clientes/autocomplete/?q=Cliente");return {origem:r.headers.get("X-Modo-Rua"),json:await r.json()}})()')
+                self.assertEqual(response['origem'],'local');self.assertEqual(response['json']['clientes'][0]['id'],self.cliente.pk)
+                self.assertEqual(before,{cls.__name__:cls.objects.count() for cls in (m.Venda,m.MovimentoFinanceiro,m.Pedido,m.EntregaChecklistItem)})
+            finally:chrome.stop()
+
+    def test_modo_inativo_preserva_a_fonte_online(self):
+        with TemporaryDirectory(prefix='modo-rua-inativo-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                tab.evaluate('await navigator.serviceWorker.register("/service-worker.js",{scope:"/"});await navigator.serviceWorker.ready;true')
+                REQUISICOES_RUA.clear()
+                tab.call('Page.navigate',{'url':self.live_server_url+'/pedidos/criar/'})
+                tab.wait('document.readyState==="complete" && !!document.getElementById("cliente_id")')
+                self.assertFalse(tab.evaluate('!!window.ModoRua'))
+                self.assertIn(('GET','/pedidos/criar/'),REQUISICOES_RUA)
+                r=tab.evaluate('(async()=>{const r=await fetch("/clientes/autocomplete/?q=Cliente");return {status:r.status,local:r.headers.get("X-Modo-Rua")}})()')
+                self.assertEqual(r['status'],200);self.assertIsNone(r['local'])
+                self.assertIn(('GET','/clientes/autocomplete/'),REQUISICOES_RUA)
+                tab.evaluate('document.getElementById("cliente-busca").value="Digitação preservada";true')
+                # Ativar em outra aba não pode misturar o formulário online com
+                # a fonte local, nem descartá-lo em recarregamento automático.
+                gerencia=chrome.tab();gerencia.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+                gerencia.wait('!!document.querySelector("#rua-load") && !document.querySelector("#rua-load").disabled')
+                self.loaded(gerencia)
+                tab.wait('!!document.getElementById("rua-contexto-alterado")')
+                self.assertEqual(tab.evaluate('location.pathname'),'/pedidos/criar/')
+                self.assertEqual(tab.evaluate('document.getElementById("cliente-busca").value'),'Digitação preservada')
+                self.assertTrue(tab.evaluate('!!document.getElementById("rua-contexto-alterado").querySelector("a")'))
+            finally:chrome.stop()
+
+    def test_offline_real_reabertura_gestao_mobile_sem_post(self):
+        with TemporaryDirectory(prefix='modo-rua-navegacao-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                self.assertEqual(tab.evaluate('getComputedStyle(document.querySelector("#rua-mode")).color'),'rgb(71, 85, 105)')
+                carga=self.loaded(tab)
+                self.assertEqual(tab.evaluate('getComputedStyle(document.querySelector("#rua-mode")).color'),'rgb(22, 101, 52)')
+                self.assertEqual(tab.evaluate('document.querySelector("#rua-return").getAttribute("href")'),'/')
+                self.assertFalse(tab.evaluate('!!document.querySelector("#rua-search")'))
+                for width in (1366,390,320):
+                    tab.call('Emulation.setDeviceMetricsOverride',{'width':width,'height':850,'deviceScaleFactor':1,'mobile':width<500})
+                    self.assertTrue(tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'))
+                worker=chrome.worker(self.live_server_url+'/service-worker.js')
+                for target in (tab,worker):
+                    target.call('Network.enable');target.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+                tab.wait('document.querySelector("#rua-mode")?.textContent==="Modo Rua carregado"')
+                self.assertTrue(tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');const r=await m.current(await m.repository());return r.data.contas[0].valor_em_aberto==='4.00' && r.data.comerciais && r.data.comercial_itens.length>0})()'''))
+                self.assertIn('Nenhuma movimentação',tab.evaluate('document.querySelector("#rua-pending").textContent'))
+                self.assertFalse(tab.evaluate('!!window.salesOffline || !!window.salesDraftUI'))
+                # Não transmitir no retorno da rede: somente health pode ser consultado.
+                tab.evaluate('window.posts=0;const f=window.fetch;window.fetch=(u,o)=>{if(o?.method&&o.method!=="GET")posts++;return f(u,o)};true')
+                for target in (tab,worker):target.call('Network.emulateNetworkConditions',{'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
+                tab.evaluate('dispatchEvent(new Event("online"));true')
+                self.assertEqual(tab.evaluate('posts'),0)
+                self.assertEqual(OperacaoSincronizacao.objects.count(),0)
+            finally:chrome.stop()
+            # Novo processo, mesmo perfil: carga continua acessível sem sessão do servidor.
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=chrome.tab();tab.call('Network.enable');tab.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                tab.call('Network.deleteCookies',{'name':'sessionid','url':self.live_server_url})
+                # A emulação CDP da aba não desliga a rede do worker reiniciado.
+                # Wi-Fi desligado afeta ambos; reproduzir essa condição também
+                # no processo novo, antes da primeira consulta de gerenciamento.
+                tab.call('ServiceWorker.enable')
+                tab.call('ServiceWorker.startWorker',{'scopeURL':self.live_server_url+'/'})
+                cold_worker=chrome.worker(self.live_server_url+'/service-worker.js')
+                cold_worker.call('Network.enable');cold_worker.call('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0})
+                tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+                tab.wait('document.querySelector("#rua-mode")?.textContent==="Modo Rua carregado"')
+                self.assertTrue(tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');return (await m.current(await m.repository())).data.clientes.some(c=>c.nome==='Cliente Rua')})()'''))
+                self.assertTrue(tab.evaluate('document.querySelector("#rua-load").disabled'))
+                # Conhecer outra identidade bloqueia acesso sem apagar a fotografia anterior.
+                self.assertTrue(tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');const r=await m.repository();return (await m.current(r,'outro-usuario'))===null && (await r.all('snapshots')).some(s=>s.key.startsWith('modo-rua:carga:'))})()'''))
+                self.assertIsNone(tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');return await m.current(await m.repository())})()'''))
+            finally:chrome.stop()

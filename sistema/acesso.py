@@ -7,6 +7,8 @@ from django.utils.cache import patch_cache_control, patch_vary_headers
 
 # These endpoints enforce their own actor, permission or capability checks.
 PROTECAO_PROPRIA = {
+    'offline.rua_descarga': {'descarregar'},  # Sessão, CSRF e permissões por comando; sem acesso anônimo.
+    'offline.rua': {'pagina', 'snapshot', 'shell'},  # Snapshot exige permissões explícitas; shell público não contém dados.
     'estoque.views_associacoes_comerciais': {'administrar'},  # Login, leitura e escrita verificados na própria view.
     'estoque.views_produtos_destaque': {'administrar'},  # Mesmas permissões comerciais, verificadas na própria view; CSRF preservado.
     'locacoes.customer_receipts': {'public', 'share'},

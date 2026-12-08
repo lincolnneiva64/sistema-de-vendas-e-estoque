@@ -56,7 +56,7 @@
       <h2 class="check-section-title">Itens da venda</h2>
       <div class="check-item-list">
         {% for item in itens %}
-          <div class="check-row{% if item.entregue %} is-checked{% elif item.carregado %} is-checked{% else %} is-pending{% endif %}">
+          <div data-rua-item-venda="{{ item.item_venda_id }}" class="check-row{% if item.entregue %} is-checked{% elif item.carregado %} is-checked{% else %} is-pending{% endif %}">
             <input type="checkbox"{% if item.entregue or item.carregado %} checked{% endif %} readonly>
             <span>
               <span class="check-row-text">{{ item.produto_nome }}</span>
@@ -76,7 +76,12 @@
       </div>
     </section>
 
-    {% if final_statuses %}
+    {% if rua_shell %}
+    <section class="check-section"><h2 class="check-section-title">Status final</h2><div class="check-controls">
+      <div class="check-control is-checked" data-rua-final="conferido" hidden><input type="checkbox" readonly><span>Entrega conferida com cliente</span></div>
+      <div class="check-control is-checked" data-rua-final="concluida" hidden><input type="checkbox" readonly><span>Entrega concluída</span></div>
+    </div></section>
+    {% elif final_statuses %}
     <section class="check-section">
       <h2 class="check-section-title">Status final</h2>
       <div class="check-controls">
