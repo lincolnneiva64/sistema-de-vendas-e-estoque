@@ -2,7 +2,7 @@
 <html lang="pt-br"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2563eb"><title>Modo Rua — Sistema de Vendas</title>
 <link rel="stylesheet" href="/static/vendor/bootstrap-5.3.3.min.css"><link rel="stylesheet" href="/static/estoque/home.css">
-<link rel="stylesheet" href="/static/offline/rua.css?v=botoes-4"></head>
+<link rel="stylesheet" href="/static/offline/rua.css?v=preparo-5"></head>
 <body data-rua-actor="{{ actor_id|default:'' }}">
 <main class="rua-container container">
 <header>{% include 'estoque/includes/sessao_usuario.html' %}<a href="{% url 'estoque:home' %}">← Painel central</a><h1>Modo Rua</h1>
@@ -22,4 +22,4 @@
 <p class="rua-note">Use o painel central e as telas habituais. Com Modo Rua ativo, pedidos, recebimentos e checklists de entrega são salvos somente neste dispositivo, mesmo com internet. Vendas definitivas e checklists de locações continuam bloqueados. A descarga é somente manual.</p>
 </section>
 <noscript>Ative o JavaScript para consultar a carga offline.</noscript>
-</main>{% if pedidos_teste_autorizados %}{{ pedidos_teste_autorizados|json_script:"rua-pedidos-teste-autorizados" }}{% endif %}{% if recebimentos_teste_autorizados %}{{ recebimentos_teste_autorizados|json_script:"rua-recebimentos-teste-autorizados" }}{% endif %}{% if checklists_teste_autorizados %}{{ checklists_teste_autorizados|json_script:"rua-checklists-teste-autorizados" }}{% endif %}<script type="module" src="/static/offline/rua.js?v=botoes-4"></script></body></html>
+</main>{% if pedidos_teste_autorizados %}{{ pedidos_teste_autorizados|json_script:"rua-pedidos-teste-autorizados" }}{% endif %}{% if recebimentos_teste_autorizados %}{{ recebimentos_teste_autorizados|json_script:"rua-recebimentos-teste-autorizados" }}{% endif %}{% if checklists_teste_autorizados %}{{ checklists_teste_autorizados|json_script:"rua-checklists-teste-autorizados" }}{% endif %}<script type="module" src="/static/offline/rua.js?v=preparo-5"></script></body></html>

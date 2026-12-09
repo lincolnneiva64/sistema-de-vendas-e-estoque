@@ -55,7 +55,7 @@ class EstabilidadeBrowserTests(prev.Fixtures, StaticLiveServerTestCase):
                         buildCalls.push({method:o.method,csrf:!!o.headers['X-CSRFToken']});return Promise.reject(new TypeError('Failed to fetch'));
                     }return savedFetch(u,o)};document.getElementById('rua-load').click();true''')
                 try:
-                    tab.wait('document.getElementById("rua-status")?.textContent.includes("Nenhuma repetição automática")')
+                    tab.wait('document.getElementById("rua-status")?.textContent.includes("tentativa foi preservada")')
                 except AssertionError:
                     self.fail(str(tab.evaluate('({status:document.getElementById("rua-status")?.textContent,calls:buildCalls,busy:document.getElementById("rua-load")?.getAttribute("aria-busy")})')))
                 tab.wait('!document.getElementById("rua-load").disabled')
@@ -68,12 +68,12 @@ class EstabilidadeBrowserTests(prev.Fixtures, StaticLiveServerTestCase):
                 # Uma carga anterior pode conservar o HTML com a versão antiga.
                 # O worker atualiza somente as referências do gerenciamento.
                 shell = tab.evaluate('''(async()=>{const s=await import('/static/offline/rua-store.js'),r=await s.repository(),a=await r.get('metadata',s.ACTIVE),c=await caches.open(a.cache_name);
-                    const old=(await (await c.match('/modo-rua/shell/')).text()).replaceAll('botoes-4','gestao-3');
+                    const old=(await (await c.match('/modo-rua/shell/')).text()).replaceAll('preparo-5','gestao-3');
                     await c.put('/modo-rua/shell/',new Response(old,{headers:{'Content-Type':'text/html; charset=utf-8'}}));
                     const response=await fetch('/modo-rua/');return {local:response.headers.get('X-Modo-Rua'),html:await response.text(),same:(await r.get('metadata',s.ACTIVE)).carga_id===a.carga_id};})()''')
                 self.assertEqual(shell['local'], 'local')
                 self.assertTrue(shell['same'])
-                self.assertIn('/static/offline/rua.js?v=botoes-4', shell['html'])
+                self.assertIn('/static/offline/rua.js?v=preparo-5', shell['html'])
                 self.assertNotIn('gestao-3', shell['html'])
                 # Nem botão nem API local permitem substituir uma carga ativa vazia.
                 result = tab.evaluate('''(async()=>{const s=await import('/static/offline/rua-store.js'),r=await s.repository(),a=await r.get('metadata',s.ACTIVE);

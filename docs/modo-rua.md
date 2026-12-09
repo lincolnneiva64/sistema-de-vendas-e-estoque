@@ -1,5 +1,36 @@
 # Modo Rua — carga e descarga
 
+## Preparação idempotente — correção local de 09/12/2026
+
+Após a publicação de `141f9f6b24ca228a54be39e52499a8caf0b32a63`, os logs
+comprovaram dois POSTs com o mesmo UUID, separados por 16 s. A primeira
+preparação terminou normalmente em 100,400 s, enquanto a repetição recebeu
+429. O bloqueio não ficou órfão: confundia repetição da mesma tentativa com
+uma carga diferente. Os logs não identificam qual camada repetiu o POST;
+trocar apenas o método HTTP não garante entrega única.
+
+- A mesma tentativa recebe 202 enquanto a original trabalha; o carregador
+  acompanha a cada 10 s, com o mesmo identificador, sem outro cálculo pesado.
+- Ao concluir, o resultado exato e seu SHA-256 ficam em arquivo temporário
+  privado. A recuperação usa FileResponse, sem outra cópia integral em memória.
+  Usuário, permissões, ambiente, origem, dispositivo e protocolo são conferidos
+  em cada acesso. CSRF e os bloqueios de processo/PostgreSQL permanecem.
+- São mantidos até dois resultados completos, recuperáveis por até 15 minutos.
+  Expiração, falha e preparação interrompida não geram acompanhamento infinito;
+  exigem nova tentativa explícita. A limpeza ocorre nas preparações seguintes.
+  O armazenamento é efêmero da instância, não um backup nem uma fila comercial.
+- O UUID fica nos metadados locais até a promoção atômica da carga. Uma falha
+  de rede permite recuperar a mesma tentativa mesmo após reabrir o navegador.
+  Receber 202 não ativa a carga nem elimina pendências. Todos os hashes e a
+  sessão continuam sendo verificados antes da ativação.
+- Outra tentativa continua recebendo 429 durante a preparação. As consultas
+  de acompanhamento são curtas, sem manter a segunda thread aguardando o
+  processamento pesado; vendas e demais operações podem continuar atendidas.
+
+Sem migration, alteração comercial, layout, timeout ou configuração do Render.
+Uma reciclagem completa da instância pode remover os arquivos temporários;
+isso não remove cargas nem movimentações guardadas no dispositivo.
+
 ## Estabilidade das cargas consecutivas — 09/12/2026 (local, não publicado)
 
 O operador confirmou `b1377cc80a2532dd6fae1b372cbb7dbcd6f98d47` Live.

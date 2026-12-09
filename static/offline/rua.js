@@ -1,4 +1,4 @@
-import {repository,current,load,ACTIVE,announce,logout,workerReady,isPending} from './rua-store.js';
+import {repository,current,load,ACTIVE,announce,logout,workerReady,isPending} from './rua-store.js?v=preparo-5';
 const $=id=>document.getElementById(id),actor=document.body.dataset.ruaActor||'';
 const repo=await repository();let record=null,busy=false,controller=null;
 function status(text,kind='success'){$('rua-status').textContent=text;$('rua-status').className='rua-status rua-'+kind;}

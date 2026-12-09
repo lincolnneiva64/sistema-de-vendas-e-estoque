@@ -1,5 +1,5 @@
 // Refresh modules inherited from upstream, including independent sales drafts.
-const CACHE = 'offline-pilot-shell-v54-rua-botoes';
+const CACHE = 'offline-pilot-shell-v55-rua-preparacao-idempotente';
 if(typeof importScripts==='function')importScripts('/static/offline/rua-conteudo.js');
 let ruaEnabled = false;
 // A inicialização local pertence ao contexto real de Service Worker. Sem suas
@@ -179,7 +179,7 @@ async function ruaRequest(request,url,active){
         const html=(await shell.text())
             // Cargas anteriores mantêm a tela original e seus dados, mas não
             // prendem o gerenciamento ao módulo antigo já guardado no navegador.
-            .replace(/(\/static\/offline\/rua\.(?:js|css))(?:\?[^"'<>\s]*)?/g,'$1?v=botoes-4')
+            .replace(/(\/static\/offline\/rua\.(?:js|css))(?:\?[^"'<>\s]*)?/g,'$1?v=preparo-5')
             .replace('data-rua-actor=""','data-rua-actor="'+actor+'"')
             .replace(/<button type="button" disabled title="A descarga[^"]*">Descarregar Modo Rua<\/button>/,'<button type="button" id="rua-unload" disabled>Descarregar Modo Rua</button>')
             .replace('Checklists de locações, vendas definitivas e descarga continuam bloqueados.','Vendas definitivas e checklists de locações continuam bloqueados. A descarga é somente manual.');

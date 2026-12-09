@@ -1,16 +1,14 @@
 {
-  "published_commit": "b1377cc80a2532dd6fae1b372cbb7dbcd6f98d47",
+  "published_commit": "141f9f6b24ca228a54be39e52499a8caf0b32a63",
   "reviewed_changes": {
-    "docs/modo-rua.md": "926f08a7ba73ba6aeab3b8d571fbab36c03bc97b6366f8e0279ca9c80ad79f6e",
-    "offline/rua.py": "ca79408e5b0fa36e60b8781924a51360cd1e73cf1861959dec2447faab60fab8",
-    "offline/templates/offline/rua.html": "873446a2a738210db1418dca742082895eeba415bab18a7c576f515072157911",
-    "offline/tests_gestao_rua.py": "511fed6f0456cf82ddb6738ec769540300a0124edc39335888e55108faed193d",
-    "offline/tests_modo_rua.py": "c33e10c37d0f0418e06dcf0d2cee3c593ed7b50a17c3146e512387823dbf6963",
-    "offline/tests_velocidade_rua.py": "76294403bc21dc1959d50d255ce0205aa68b9c9e0dfb5361d40944b07381b072",
-    "static/offline/rua-store.js": "e42fb32c3669e9825ef80f2bf166fd4fbb5f2faeb5dc58a2e211b6846d8fa5bd",
-    "static/offline/rua.css": "d2d7e799805837bd2ec54d503b3ad22eda2411436f291af3ab987eaefb4df8c7",
-    "static/offline/rua.js": "e7c96a5ef73a29692e2b7de148f065cd022d76dae3392cc481db019dbed9074f",
-    "static/offline/service-worker.js": "76a74782b747fe6a15e04f531bdff8b8b891b98db7ad78a2379c127cb2762fbd",
-    "offline/tests_estabilidade_rua.py": "b34aec0c4f98094245f6f45a1a6cc3df3951823c41a3b85cfd3ee40d4118f2f2"
+    "docs/modo-rua.md": "27a868c85c938295bbf0f48746298501b3bbee85eae1ce4770cbe846d920051c",
+    "offline/rua.py": "51c42d1519ef276f0304fa7ea4ccd014ef1d15fd71e73dc1a20cdb6b93949f4e",
+    "offline/templates/offline/rua.html": "9934393ca8cd683695181d971238716ef656bb68cebcf64d51c79ae280b2074b",
+    "offline/tests_estabilidade_rua.py": "641f4adc3c24090acd9f10f0d200f597a8a500c1403ffadde0ed7a7593ecb2e1",
+    "static/offline/rua-store.js": "8967f76fc7c1fd8564a5748f8023b9afbfb83a557b153bd011a873c52c5e0e56",
+    "static/offline/rua.js": "157c393cfde2f908c947e1173f46c05664668517dfc568f68e7c6f267d97ae0e",
+    "static/offline/service-worker.js": "30333f16dc5a597f2d0244b1dca8ff7ff661f42014671e3e42833711e10883f0",
+    "offline/rua_preparacoes.py": "d009b722dc423fabccb09c5a2686157e5e8aa0a306ad048fb8f1a4aeff3607d1",
+    "offline/tests_idempotencia_preparacao_rua.py": "64c04c72b80a22571fc01c500b47600bc682a2ed19b49a005f6324a26af00189"
   }
 }

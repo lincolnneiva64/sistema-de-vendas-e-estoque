@@ -139,10 +139,19 @@ def snapshot(request):
     try:
         from uuid import UUID
         request.rua_tentativa=str(UUID(request.headers.get('X-Modo-Rua-Tentativa','')))
+        idempotente=request.method=='POST'
     except (ValueError, TypeError, AttributeError):
         request.rua_tentativa=str(uuid4())
+        idempotente=False
+    from .rua_preparacoes import Tentativa
+    tentativa=Tentativa(request,device) if idempotente else None
     logger.info('modo_rua_requisicao tentativa=%s evento=recebida metodo=%s protocolo=%s',request.rua_tentativa,request.method,request.GET.get('paginas')=='blocos1')
+    if tentativa and (anterior:=tentativa.answer()) is not None:
+        logger.info('modo_rua_requisicao tentativa=%s evento=recuperada status=%s',request.rua_tentativa,anterior.status_code)
+        return anterior
     if not _carga_em_preparacao.acquire(blocking=False):
+        if tentativa and (anterior:=tentativa.answer(running=True)) is not None:
+            return anterior
         logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=processo',request.rua_tentativa)
         response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
         response['Retry-After']='10'
@@ -157,11 +166,27 @@ def snapshot(request):
                     cursor.execute('SELECT pg_try_advisory_xact_lock(%s)',[0x4D4F444F525541])
                     admitida=cursor.fetchone()[0]
                 if not admitida:
+                    if tentativa and (anterior:=tentativa.answer(running=True)) is not None:
+                        return anterior
                     logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=banco',request.rua_tentativa)
                     response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
                     response['Retry-After']='10'
                     return response
-            return _snapshot(request,device)
+            if tentativa:
+                # Reconfere após os dois bloqueios: uma tentativa já pronta
+                # não deve ser recalculada, e uma órfã não fica em 202 eterno.
+                if (anterior:=tentativa.answer(interrupted=True)) is not None:
+                    return anterior
+                tentativa.begin()
+            try:
+                response=_snapshot(request,device)
+                if tentativa:
+                    tentativa.complete(response)
+                return response
+            except Exception:
+                if tentativa:
+                    tentativa.fail()
+                raise
     finally:
         _carga_em_preparacao.release()
         logger.info('modo_rua_requisicao tentativa=%s evento=bloqueio_liberado',request.rua_tentativa)

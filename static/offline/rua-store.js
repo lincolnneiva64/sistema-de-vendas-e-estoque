@@ -14,6 +14,7 @@ export async function lastUnloaded(repo,actor,environment=''){
 export const isPending = o => o.modo_rua&&!['confirmada','cancelada'].includes(o.status)
     &&!(['modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega'].includes(o.type)&&o.nao_descarregar===true&&o.status==='teste_preservado');
 export const SNAPSHOT_PREFIX = 'modo-rua:carga:';
+const PREPARATION_PREFIX = 'modo-rua:preparacao:';
 const CHANNEL = 'modo-rua-carga';
 export function announce() {
     if (typeof BroadcastChannel==='undefined') return;
@@ -113,24 +114,42 @@ export async function load(repo, actor, progress, signal) {
             throw new Error('Entre novamente com o usuário autorizado. A carga anterior foi preservada.');
         const device = await deviceId(repo), started=performance.now();
         progress('Preparando os dados…');
+        const protocolo=globalThis.RuaConteudo.blocos?'blocos1':'';
+        const preparationKey=PREPARATION_PREFIX+JSON.stringify([beforeIdentity.environment_id,actor,device,location.origin,protocolo]);
+        let attempt=await repo.get('metadata',preparationKey);
+        if(!attempt||Date.now()-attempt.created_at<0||Date.now()-attempt.created_at>=15*60*1000){
+            attempt={key:preparationKey,tentativa:crypto.randomUUID(),created_at:Date.now()};
+            await repo.put('metadata',attempt);
+        }
         const preparo=new AbortController(),cancelar=()=>preparo.abort();
         if(signal?.aborted)cancelar();
         signal?.addEventListener('abort',cancelar,{once:true});
         const prazo=setTimeout(cancelar,180000);
-        let response,bytes;const tentativa=crypto.randomUUID();
+        let response,bytes;const tentativa=attempt.tentativa;
         try{
-            // POST autenticado/CSRF: não é um GET elegível a repetição transparente
-            // da camada de transporte. Nenhuma operação comercial é gravada aqui.
-            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(globalThis.RuaConteudo.blocos?'&paginas=blocos1':''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-CSRFToken':beforeIdentity.csrf_token,'X-Modo-Rua-Tentativa':tentativa},cache:'no-store',signal:preparo.signal});
+            do{
+                response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(protocolo?'&paginas=blocos1':''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-CSRFToken':beforeIdentity.csrf_token,'X-Modo-Rua-Tentativa':tentativa},cache:'no-store',signal:preparo.signal});
+                if(response.status!==202)break;
+                const state=await response.json();
+                if(state.status!=='preparando'||state.tentativa!==tentativa)throw new Error('Acompanhamento da preparação não confirmado. A carga local foi preservada.');
+                progress('Preparando os dados… Aguardando a mesma tentativa.');
+                await new Promise((resolve,reject)=>{
+                    if(preparo.signal.aborted){reject(new DOMException('Interrompido','AbortError'));return;}
+                    const abort=()=>{clearTimeout(timer);reject(new DOMException('Interrompido','AbortError'));};
+                    const timer=setTimeout(()=>{preparo.signal.removeEventListener('abort',abort);resolve();},10000);
+                    preparo.signal.addEventListener('abort',abort,{once:true});
+                });
+            }while(true);
             if (!response.ok){
                 let erro;try{erro=await response.json();}catch{}
+                if(erro?.code==='preparacao_indisponivel')await repo.transaction(['metadata'],true,tx=>tx.objectStore('metadata').delete(preparationKey));
                 throw new Error([401,403].includes(response.status)?'Entre novamente com o usuário autorizado. A carga anterior foi preservada.':erro?.erro||'Não foi possível preparar a carga (HTTP '+response.status+'). Tente novamente.');
             }
             bytes=await response.arrayBuffer();
         }catch(e){
             console.warn('modo_rua_carga_interrompida',{tentativa,ms:Math.round(performance.now()-started),http:response?.status||null,erro:e.name,abortada:preparo.signal.aborted});
             if(preparo.signal.aborted&&!signal?.aborted)throw new Error('A preparação excedeu três minutos. A carga anterior foi preservada. Tente novamente.');
-            if(e instanceof TypeError)throw new Error('A conexão foi interrompida antes de confirmar a carga. Nenhuma repetição automática foi feita. A carga e as movimentações anteriores foram preservadas. Aguarde a preparação anterior terminar antes de tentar novamente.');
+            if(e instanceof TypeError)throw new Error('A conexão foi interrompida. A tentativa foi preservada para recuperação. Tente Carregar novamente; a carga e as movimentações locais foram preservadas.');
             throw e;
         }finally{clearTimeout(prazo);signal?.removeEventListener('abort',cancelar);}
         const sha=await digest(bytes);
@@ -194,6 +213,7 @@ export async function load(repo, actor, progress, signal) {
                 tx.objectStore('operations').getAll().onsuccess=e => {
                     if (signal?.aborted || e.target.result.some(isPending)) {tx.abort();return;}
                     tx.objectStore('snapshots').put(record);
+                    tx.objectStore('metadata').delete(preparationKey);
                     tx.objectStore('metadata').delete(unloadedKey({environment_id:data.environment_id,actor_id:actor,device_id:device}));
                     tx.objectStore('metadata').put({key:ACTIVE,carga_id:data.carga_id,actor_id:actor,
                         environment_id:data.environment_id,origin:location.origin,device_id:device,sha256:sha,cache_name:cacheName,
