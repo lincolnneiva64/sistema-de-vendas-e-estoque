@@ -1,4 +1,5 @@
 from django.conf import settings
+from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.core.paginator import Paginator
@@ -69,6 +70,13 @@ def painel(request, inventario_id):
                     comprovacao['destino'] = reverse('inventario:ajustes', args=[inventario.pk])
                 return confirmacao_ajustes.concluir(request, inventario.pk, comprovacao)
             messages.info(request, 'Revisão registrada. O estoque não foi atualizado por esta ação.')
+            if acao == 'momento_fisico' and request.GET.get('rodada'):
+                from django.urls import reverse
+                query = {'rodada': rodada.pk}
+                if revisao_historica:
+                    query['revisao_historica'] = revisao_historica
+                return redirect(reverse('inventario:ajustes', args=[inventario.pk]) +
+                                '?' + urlencode(query) + f'#momento-fisico-{rodada.pk}')
             if inventario.finalizada_em:
                 from django.urls import reverse
                 return redirect(reverse('inventario:detalhe', args=[inventario.pk]) + '#titulo-resumo')
@@ -91,7 +99,15 @@ def painel(request, inventario_id):
     elif alvo:
         selecionadas = [l for l in aptas if str(l['rodada'].pk) == alvo]
     confirmacoes = selecionadas
-    pagina = Paginator(linhas, 30).get_page(request.GET.get('pagina'))
+    paginador = Paginator(linhas, 30)
+    numero_pagina = request.GET.get('pagina')
+    alvo_temporal = request.GET.get('rodada')
+    if alvo_temporal:
+        posicao = next((n for n, linha in enumerate(linhas)
+                        if str(linha['rodada'].pk) == alvo_temporal), None)
+        if posicao is not None:
+            numero_pagina = posicao // paginador.per_page + 1
+    pagina = paginador.get_page(numero_pagina)
     return render(request, 'inventario/ajustes.html', dict(inventario=inventario, linhas=pagina,
         revisao_historica=revisao_historica,
         resumo=resumo, erro=erro, confirmacoes=confirmacoes,

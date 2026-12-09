@@ -3,5 +3,6 @@
 <strong class="estado-atualizacao{% if linha.confirmacao_estoque == 'Confirmado' %} estado-aplicado{% endif %}">{{ linha.confirmacao_estoque }}</strong>
 <button type="button" class="ver-detalhes-conferencia" popovertarget="detalhes-conferencia-{{ linha.item.pk }}" aria-label="Ver detalhes de {{ linha.item.cadastro.nome }}">Ver detalhes</button>
 </div>
+{% if linha.conflito_temporal and pode_aprovar and not inventario.cancelada_em %}{% if inventario.finalizada_em %}<form method="post">{% csrf_token %}<input type="hidden" name="acao" value="revisar_ajustes_historicos"><input type="hidden" name="rodada" value="{{ linha.rodada.pk }}"><button class="secondary">Revisar momento físico</button></form>{% else %}<a href="{% url 'inventario:ajustes' inventario.pk %}?rodada={{ linha.rodada.pk }}#momento-fisico-{{ linha.rodada.pk }}">Revisar momento físico</a>{% endif %}{% endif %}
 {% include 'inventario/detalhes_tabela.html' %}
 {% endwith %}</td>

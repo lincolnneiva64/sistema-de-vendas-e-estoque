@@ -140,6 +140,7 @@ def linhas_revisao(inventario):
                 if rodada.ok_em and rodada.contado_base is not None and rodada.esperado is not None else None)
             valor = (diferenca * item.custo_base).quantize(Decimal("0.01")) if diferenca is not None and item.custo_base is not None else None
             inseguro = False
+            conflito_temporal = None
             movimentos_comprovados = set()
             comparacao_atual = dict(contado=None, projetada=False, limite='Aguardando OK confirmado.')
             try:
@@ -171,6 +172,9 @@ def linhas_revisao(inventario):
                 bloqueio = str(exc)
                 inseguro = rodada.ok_em is not None
                 comparacao_atual['limite'] = str(exc)
+                from .temporalidade import ConflitoTemporal
+                if isinstance(exc, ConflitoTemporal):
+                    conflito_temporal = exc.conflito
             try:
                 decisao = item.decisao
             except DecisaoAjuste.DoesNotExist:
@@ -183,6 +187,7 @@ def linhas_revisao(inventario):
             destaque = "falta" if diferenca is not None and diferenca < 0 else "sobra" if diferenca is not None and diferenca > 0 else "neutro"
             linhas.append({"item": item, "rodada": rodada, "diferenca": diferenca, "valor": valor,
                 "comparacao_atual": comparacao_atual,
+                "conflito_temporal": conflito_temporal,
                 "bloqueio": bloqueio, "decisao": decisao, "marco": marcos.get(rodada.pk),
                 "recibos_consultados": True, "sem_recibo": rodada.pk in sem_recibo,
                 "saldo_estimado": referencias[item.produto_id]['estado'] == 'provavel',
@@ -258,7 +263,13 @@ def detalhe(request, inventario_id, *, consulta_auditoria=False):
             if acao in {"recontar", "conciliar", "revisar", "aprovar", "sinalizar", "reconhecer_remocao_legada"}:
                 get_object_or_404(RodadaContagem, pk=rodada_id, item__inventario=inventario)
             if acao == "revisar_ajustes_historicos":
+                alvo = (get_object_or_404(RodadaContagem, pk=rodada_id, item__inventario=inventario)
+                        if rodada_id else None)
                 acesso = acesso_ajustes.iniciar(request.user, inventario)
+                if alvo:
+                    return redirect(reverse("inventario:ajustes", args=[inventario.pk]) + "?" +
+                                    urlencode({"revisao_historica": acesso, "rodada": alvo.pk}) +
+                                    f"#momento-fisico-{alvo.pk}")
                 return redirect(reverse("inventario:ajustes", args=[inventario.pk]) + "?" +
                                 urlencode({"revisao_historica": acesso}))
             elif acao == "atualizar":

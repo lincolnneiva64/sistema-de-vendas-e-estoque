@@ -1,14 +1,10 @@
 {
-  "published_commit": "141f9f6b24ca228a54be39e52499a8caf0b32a63",
+  "published_commit": "71290f9f282ad5a01f24d7e7d63d311e200f87ab",
   "reviewed_changes": {
-    "docs/modo-rua.md": "27a868c85c938295bbf0f48746298501b3bbee85eae1ce4770cbe846d920051c",
-    "offline/rua.py": "51c42d1519ef276f0304fa7ea4ccd014ef1d15fd71e73dc1a20cdb6b93949f4e",
-    "offline/templates/offline/rua.html": "9934393ca8cd683695181d971238716ef656bb68cebcf64d51c79ae280b2074b",
-    "offline/tests_estabilidade_rua.py": "641f4adc3c24090acd9f10f0d200f597a8a500c1403ffadde0ed7a7593ecb2e1",
-    "static/offline/rua-store.js": "8967f76fc7c1fd8564a5748f8023b9afbfb83a557b153bd011a873c52c5e0e56",
-    "static/offline/rua.js": "157c393cfde2f908c947e1173f46c05664668517dfc568f68e7c6f267d97ae0e",
-    "static/offline/service-worker.js": "30333f16dc5a597f2d0244b1dca8ff7ff661f42014671e3e42833711e10883f0",
-    "offline/rua_preparacoes.py": "d009b722dc423fabccb09c5a2686157e5e8aa0a306ad048fb8f1a4aeff3607d1",
-    "offline/tests_idempotencia_preparacao_rua.py": "64c04c72b80a22571fc01c500b47600bc682a2ed19b49a005f6324a26af00189"
+    "inventario/ajustes_views.py": "45f413df99f0ee42608b4ed580c6622d930f0be14d233de333ddda2410f20df7",
+    "inventario/templates/inventario/ajustes.html": "b74a245cf2ab30ff08c1b99c9123cdd43c88007baee56a0f9e395688ff6dab3d",
+    "inventario/templates/inventario/situacao_atualizacao.html": "6e6dec68801dafa9fcbd039e3132359eb2838290368158c2efeb1c34a68f67ea",
+    "inventario/views.py": "ffb8c285fc2d5d1a3865db5def7af0cc26d532ab7085343913b7f1f9d1b694fb",
+    "inventario/tests_retroativa_painel.py": "b3a6e8a29210e305f088ad5856becb65be468e3ef6ff9f3253894d8aa53b2fb1"
   }
 }
