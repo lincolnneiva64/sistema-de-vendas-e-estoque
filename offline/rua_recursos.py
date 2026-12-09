@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import re
 import json
+from collections import OrderedDict
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -33,13 +34,20 @@ class LinksConsulta(HTMLParser):
 
 ANCORAS=re.compile(r'<a\b(?:[^>\'\"]|\"[^\"]*\"|\'[^\']*\')*>',re.I)
 
-def links_consulta(markup):
+def links_consulta(markup,cache=None):
     # Preservar o parser de atributos/entidades, evitando fazê-lo percorrer
     # tabelas, options e outros elementos que não possuem destinos navegáveis.
     markup=re.sub(r'<!--.*?-->','',markup,flags=re.S)
-    parser=LinksConsulta()
-    for match in ANCORAS.finditer(markup):parser.feed(match[0])
-    return parser.links
+    links=[]
+    for match in ANCORAS.finditer(markup):
+        tag=match[0]
+        if cache is not None and tag in cache:
+            cache.move_to_end(tag);links.extend(cache[tag]);continue
+        parser=LinksConsulta();parser.feed(tag);links.extend(parser.links)
+        if cache is not None:
+            cache[tag]=tuple(parser.links)
+            if len(cache)>4096:cache.popitem(last=False)
+    return links
 
 
 def validar_links(data,textos,*,origens=None,cache=None):
@@ -48,14 +56,18 @@ def validar_links(data,textos,*,origens=None,cache=None):
     Cadastros, relatórios e gravações ainda não adaptados continuam bloqueados;
     não são tratados como consultas offline disponíveis.
     """
+    paginas=data.get('paginas',{})
+    pares=((origem,links_consulta(re.sub(r'<(script|style)\b[^>]*>.*?</\1\s*>','',html,flags=re.I|re.S)))
+           for origem,html in zip(paginas if origens is None else origens,textos))
+    return _validar_destinos(data,pares,cache)
+
+
+def _validar_destinos(data,pares,cache=None):
     paginas=data.get('paginas',{});perms=set(data.get('permissions',()))
     verificados=set()
     cache={} if cache is None else cache
-    for origem,html in zip(paginas if origens is None else origens,textos):
-        # Scripts/estilos não contêm links navegáveis. Evitar interpretar seu
-        # volume repetido em cada nota e checklist durante a validação da carga.
-        markup=re.sub(r'<(script|style)\b[^>]*>.*?</\1\s*>','',html,flags=re.I|re.S)
-        for href in links_consulta(markup):
+    for origem,enderecos in pares:
+        for href in enderecos:
             key=href if href.startswith(('/','http://','https://')) else (origem,href)
             if key in cache:
                 if cache[key]:verificados.add(cache[key])
@@ -76,6 +88,33 @@ def validar_links(data,textos,*,origens=None,cache=None):
             verificados.add(path)
     data['navegacao_integridade']={'destinos_consulta_verificados':len(verificados)}
     return verificados
+
+
+class AnalisePaginas:
+    """Analisa scripts/estilos comuns uma vez, sem reter seu HTML na memória."""
+    blocos=re.compile(r'<(script|style)\b[^>]*>.*?</\1\s*>',re.I|re.S)
+    estaticos=re.compile(r'[\"\']((?:/static/|/offline/assets/)[^\"\'<>\s]+)')
+    externos=re.compile(r'(?:src|href)=[\"\'](https://[^\"\']+)[\"\']')
+
+    def __init__(self):self.cache={};self.ancoras=OrderedDict()
+
+    def recursos(self,texto):
+        encontrados={unescape(u) for u in self.estaticos.findall(texto)
+                     if re.search(r'\.(?:js|css|json|png|ico|svg|webp|woff2?)(?:\?|$)',u)} if '/static/' in texto or '/offline/assets/' in texto else set()
+        for url in self.externos.findall(texto) if 'https://' in texto else ():
+            if re.search(r'\.(?:css|js)(?:\?|$)',url):raise ValueError('Dependência externa não preparada: '+url)
+        return encontrados
+
+    def analisar(self,html):
+        encontrados=set()
+        def bloco(match):
+            texto=match[0];key=hashlib.sha256(texto.encode('utf8')).digest()
+            if key not in self.cache:self.cache[key]=self.recursos(texto)
+            encontrados.update(self.cache[key])
+            return ''
+        markup=self.blocos.sub(bloco,html)
+        encontrados.update(self.recursos(markup))
+        return links_consulta(markup,self.ancoras),encontrados
 
 
 def arquivo(url):
@@ -103,17 +142,14 @@ def arquivo(url):
 def recursos(data,shell_content):
     encontrados=set(BASE);paginas=data.get('paginas',{})
     leitor=LeitorPaginas(data)
-    verificados=set();links={}
+    verificados=set();links={};analise=AnalisePaginas()
     # Inclui URLs estáticas de carregamentos tardios presentes nos scripts das telas.
     for origem,pagina in paginas.items():
         # Não manter todos os HTMLs descompactados ao mesmo tempo no worker.
         html=leitor.ler(pagina).decode()
-        verificados.update(validar_links(data,(html,),origens=(origem,),cache=links))
-        encontrados.update(unescape(u) for u in re.findall(r'[\"\']((?:/static/|/offline/assets/)[^\"\'<>\s]+)',html)
-                           if re.search(r'\.(?:js|css|json|png|ico|svg|webp|woff2?)(?:\?|$)',u))
-        externos=re.findall(r'(?:src|href)=[\"\'](https://[^\"\']+)[\"\']',html)
-        for url in externos:
-            if re.search(r'\.(?:css|js)(?:\?|$)',url):raise ValueError('Dependência externa não preparada: '+url)
+        enderecos,estaticos=analise.analisar(html)
+        verificados.update(_validar_destinos(data,((origem,enderecos),),links))
+        encontrados.update(estaticos)
     data['navegacao_integridade']={'destinos_consulta_verificados':len(verificados)}
     manifesto=[];visitados=set();pendentes=list(encontrados)
     while pendentes:

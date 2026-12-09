@@ -1,5 +1,135 @@
 # Modo Rua — carga e descarga
 
+## Velocidade — implementação local iniciada em 08/12 e concluída em 09/12/2026
+
+Validação operacional aprovada pelo operador: carga completa em 36,05 s;
+criação, edição e troca de cliente no pedido offline, com sugestões e
+oportunidades corretas; Receber Cliente, entregas, checklists e notas
+funcionando; descarga concluída corretamente. A publicação desta segunda
+otimização foi autorizada em 09/12, sem novos ajustes funcionais ou de layout.
+
+Base confirmada Live pelo operador: `e948ec7343e95dc419d70414672c398b0b2fa53e`.
+Os logs reais dessa base registraram 131,379/133,462 s de servidor, incluindo
+105,187/106,662 s em dados/páginas e 24,999/25,534 s no manifesto. SQL:
+5,112/4,851 s, 53 consultas. As cargas completas Android levaram 187/188 s,
+sem novo evento de falta de memória. A meta de 60–90 s permanece um objetivo;
+os resultados locais abaixo não comprovam sua obtenção no Render.
+
+### Alterações e garantias
+
+- As apresentações comercialmente válidas são calculadas pelo mesmo helper do
+  motor online e reutilizadas apenas dentro da fotografia da carga. Condição e
+  contexto têm chaves independentes. Histórico, preferências, segmentos e
+  exclusão das dez notas continuam individuais. Nenhum cache atravessa cargas.
+- Templates compilados são reaproveitados dentro da preparação. Scripts,
+  estilos e âncoras idênticos deixam de ser analisados repetidamente pelo
+  manifesto; o cache de âncoras é limitado a 4.096 entradas. Permanecem as
+  verificações de dependências externas, permissões, destinos e hashes.
+- Fragmentos únicos são empacotados em grupos de até 256 KiB, com gzip nível 4.
+  Cada grupo, fragmento e página mantém comprimento e SHA-256. O microensaio
+  sobre os mesmos grupos reais encontrou, respectivamente nos níveis 1/3/4/6,
+  7,53/5,30/4,98/4,71 MB e 113/271/292/393 ms de compactação local. O nível 1
+  foi descartado como configuração final pelo aumento de tamanho; o nível 4
+  foi escolhido como equilíbrio. Isso não modifica preços nem regras.
+- O leitor mantém cache de blocos limitado a 4 MiB. No Python, as fatias são
+  copiadas antes do join para não reter um bloco inteiro expulso do cache.
+- O navegador novo anuncia `paginas=blocos1` somente quando seu leitor declara
+  suporte. Clientes anteriores continuam recebendo fragmentos gzip individuais.
+  Os leitores novos também aceitam os dois formatos anteriormente publicados.
+- Todas as páginas ainda são reconstruídas e verificadas antes da ativação.
+  Somente `/` e `/pedidos/criar/` recebem cópias HTML antecipadas no CacheStorage.
+  As demais continuam completas no snapshot e usam o fallback já existente do
+  Service Worker, com verificação do hash da página. Não há consulta remota
+  como fallback nem outra versão visual das telas.
+- Estáticos públicos podem ser reaproveitados de até dois caches anteriores,
+  somente após conferir comprimento e SHA-256 contra o manifesto novo. Conteúdo
+  alterado/corrompido é buscado novamente. Dados privados, preços e saldos são
+  sempre os da fotografia nova. Nenhuma carga anterior ou fila é apagada.
+- Mantidos bloqueios entre processos, snapshot somente leitura, staging,
+  promoção atômica, identidade usuário/dispositivo e toda a descarga publicada.
+  Os logs agora discriminam renderização, adaptação, empacotamento e grupos.
+  Não houve alteração no Gunicorn, plano, timeout, models ou migrations.
+
+### Medições incrementais em Windows e Neon somente leitura
+
+| Etapa | Total servidor (s) | CPU processo (s) | Pico RSS (MiB) | JSON (MB) |
+| --- | ---: | ---: | ---: | ---: |
+| Base e948ec7 | 32,168 | 16,484 | 228,44 | 19,710 |
+| Reutilização de apresentações | 29,760 | 14,219 | 230,95 | 19,709 |
+| Análise compartilhada do manifesto/templates | 28,643 | 14,172 | 230,74 | 19,709 |
+| Grupos gzip nível 6 | 30,893 | 16,062 | 206,46 | 12,807 |
+| Ensaio nível 1 e seleção de trechos | 27,489 | 13,469 | 216,49 | 16,569 |
+| Configuração final, nível 4 | 31,344 | 13,844 | 208,02 | 13,176 |
+
+São intervenções sucessivas, não ensaios de produção. A latência SQL variou
+entre execuções, inclusive 13,84 s na última linha contra 10,96 s na base.
+Não atribuir toda variação do tempo de parede ao código. Não remover consultas
+ou proteções para produzir uma contagem menor: foram mantidos 57 comandos
+totais por requisição no cenário local.
+
+Três cargas finais no mesmo PID, sem reiniciar: 29,969/28,783/34,569 s;
+CPU 12,906/13,188/13,125 s; SQL 13,676/12,601/18,460 s; picos
+207,05/212,89/213,48 MiB. Após liberar respostas, RSS 155,80/165,72/168,16 MiB.
+Todas continham 1.346 páginas, 155 clientes, 432 produtos, 196 contas e 8 pedidos.
+Uma medição posterior de concorrência encontrou 1.347 páginas devido à
+fotografia operacional posterior, sem mudança nos critérios da carga.
+
+No Chrome local instrumentado, as cargas completas passaram de 58,82/56,84 s
+para 34,38/35,98 s. Preparação após receber os dados: aproximadamente 20,93 s
+para 3,83/3,66 s. Descompactações: 14.527 para 223. CacheStorage: 1.389 para
+45 gravações. Estáticos buscados: 42 na primeira carga e zero na segunda,
+com os mesmos hashes. Nenhuma operação comercial foi criada nessas medições.
+
+Com navegador reaberto e rede desligada na aba e no worker, a primeira abertura
+completa levou aproximadamente 1,42 s no painel, 0,46 s em Novo Pedido,
+0,23 s em Clientes, 0,11 s em Consultar Pedidos, 0,16 s em Receber Cliente,
+0,17 s em Checklist, 0,10 s na nota e 0,11 s em Locações. São tempos do notebook,
+incluindo HTML/DOM/scripts; não são previsões para Android. Nenhum template ou
+CSS foi redesenhado. O painel com dados reais apresentou transbordamento em
+320/390 px; Novo Pedido permaneceu sem transbordamento. Esse achado visual não
+foi corrigido dentro da otimização; os HTMLs originais permanecem protegidos
+por comparação byte a byte com a implementação anterior.
+Uma abertura da carga antiga, ainda com fragmentos individuais, reproduziu o
+transbordamento do painel; é preexistente e ficou fora do escopo visual.
+
+Durante a carga, as views habituais continuaram HTTP 200 e a segunda carga
+recebeu HTTP 429. Medianas antes/durante: Vendas 2,631/2,684 s; Novo Pedido
+2,564/2,499 s; Receber Cliente 4,030/4,099 s. Mesmas contagens SQL: 8/5/19.
+São leituras com duas threads no Windows, não Gunicorn Linux nem gravações
+reais simultâneas no depósito. Gravações e conflitos são testados em PostgreSQL
+descartável. As evidências privadas ficam em
+`artifacts/modo-rua-velocidade-20261208/incremental/`, fora de publicação.
+
+### Validação e situação da entrega
+
+Os cenários aprovados são reaproveitados por identificador e registrados nos
+planos privados de regressão; não se considera uma bateria interrompida como
+integralmente aprovada. A execução por métodos expôs um problema de limpeza do
+teste de collectstatic: o override externo era encerrado antes do override da
+classe Django, deixando configuração temporária para a classe seguinte.
+Os cleanups passaram a ser registrados em ordem LIFO; todas as asserções e o
+build real de estáticos foram mantidos. Não foi alterada configuração de produção.
+
+Conclusão de 09/12: 74 cenários do Modo Rua aprovados, consolidando os resultados
+válidos por identificador e reexecutando os afetados. Nos 31 cenários adicionais
+do motor, 30 passaram. A única falha é
+`MotorOportunidadesTests.test_consultas_agrupadas_com_mecanismo_fisico_e_endpoints_protegidos`:
+contagem 6 versus 5. Foi reproduzida isoladamente com o motor exato do commit
+e948ec7, sem mudar a asserção. Gate habitual: 106/106 em 75,558 s, saída zero,
+cluster parado; pip check e Django check aprovados.
+
+Após o ajuste final que impede retenção dos blocos expulsos, uma confirmação
+com três cargas no mesmo PID mediu 28,362/27,224/26,584 s, CPU
+13,172/13,203/12,828 s e pico de 207,19/213,84/214,31 MiB. As três continham
+1.347 páginas e cerca de 13,183 MB, com os mesmos 57 comandos SQL. A página
+adicional corresponde à fotografia real posterior. Após liberar as respostas,
+RSS 158,86/167,20/169,27 MiB; não houve reinício entre cargas. Esse ensaio curto
+não substitui o acompanhamento de memória prolongado no Render.
+
+Entrega local, sem commit, push ou deploy. Exige validação operacional e futura
+autorização de publicação. Não se extrapola o ganho local para garantir 60–90 s
+em produção. Nenhum dado real ou checklist antigo foi alterado.
+
 ## Otimização local após o esgotamento de memória de 08/12/2026
 
 Validação operacional aprovada em 08/12/2026: carga de 56,39 s no notebook,

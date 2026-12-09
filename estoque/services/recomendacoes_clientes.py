@@ -286,6 +286,26 @@ def _fracao_disponivel_valida(produto, unidade, disponivel):
     return None
 
 
+def _apresentacoes_oportunidade(produto, apresentacao, condicao, contexto, perfis, preparacao=None):
+    """Conversões oficiais; resultado depende só da fotografia do produto."""
+    from estoque.views import _quantidade_estoque_para_unidade_base, _estoque_disponivel_na_unidade
+    resultado=[]
+    for unidade in apresentacao['precos']:
+        if apresentacao['precos'][unidade][condicao]<=0:continue
+        saldo=_estoque_disponivel_na_unidade(produto,unidade,controle_fisico=perfis.get(produto.pk))
+        inicial=Decimal(1)
+        if 0<saldo<1 and (unidade==apresentacao['base'] or unidade in ('KG','MIL')):
+            inicial=_fracao_disponivel_valida(produto,unidade,saldo) or Decimal(1)
+        try:_quantidade_estoque_para_unidade_base(produto,inicial,unidade)
+        except ValueError:continue
+        opcao=_serializar(produto,apresentacao,unidade,inicial,condicao,contexto,perfis,preparacao=preparacao)
+        opcao['pode_adicionar']=opcao['pode_adicionar'] and opcao['atende_estoque']
+        resultado.append({chave:opcao[chave] for chave in (
+            'unidade','quantidade','preco','preco_valor','estoque','estoque_unidade',
+            'atende_estoque','pode_adicionar')})
+    return resultado
+
+
 def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='venda', produtos_incluidos=(),
                                    hoje=None, limite=6, inicio=0, janela='', categoria='', familia='', completo=False, preparacao=None):
     """Oportunidades calculadas somente por leitura; máscara obrigatória antes dos filtros e da paginação."""
@@ -360,22 +380,8 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
             tipo='ampliacao';motivo='Ampliação do mix: sem compra localizada no histórico comercial disponível.'
         a=preparacao.apresentacao(p) if preparacao else apresentacoes_produto(p)
         if not a:continue
-        apresentacoes=[]
-        # Mesmas conversões, preços e saldo físico do lançamento normal. Sem SQL.
-        for unidade in a['precos']:
-            if a['precos'][unidade][condicao]<=0:continue
-            saldo=_estoque_disponivel_na_unidade(p,unidade,controle_fisico=perfis.get(p.pk))
-            inicial=Decimal(1)
-            if 0<saldo<1 and (unidade==a['base'] or unidade in ('KG','MIL')):
-                inicial=_fracao_disponivel_valida(p,unidade,saldo) or Decimal(1)
-            try:_quantidade_estoque_para_unidade_base(p,inicial,unidade)
-            except ValueError:continue
-            opcao=_serializar(p,a,unidade,inicial,condicao,contexto,perfis,preparacao=preparacao)
-            # Oportunidades imediatas exigem estoque também em Pedidos.
-            opcao['pode_adicionar']=opcao['pode_adicionar'] and opcao['atende_estoque']
-            apresentacoes.append({chave:opcao[chave] for chave in (
-                'unidade','quantidade','preco','preco_valor','estoque','estoque_unidade',
-                'atende_estoque','pode_adicionar')})
+        apresentacoes=(preparacao.opcoes(p,a,condicao,contexto) if preparacao else
+                       _apresentacoes_oportunidade(p,a,condicao,contexto,perfis))
         escolhida=next((op for op in apresentacoes if op['pode_adicionar']),None)
         if not escolhida:continue
         u=escolhida['unidade'];qtd=Decimal(escolhida['quantidade'])

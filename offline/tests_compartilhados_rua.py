@@ -3,6 +3,20 @@ from django.test import SimpleTestCase
 from .rua_compartilhados import BlocosCompartilhados,LeitorPaginas
 
 class CompartilhadosTests(SimpleTestCase):
+ def test_grupos_limitados_preservam_hashes_utf8_e_rejeitam_faixas_corrompidas(self):
+  raw=('<script>'+('á中🟢'*30000)+'</script>').encode()
+  builder=BlocosCompartilhados(agrupar=True)
+  first=builder.empacotar(raw);second=builder.empacotar(b'<h1>Outra tela</h1>'+raw)
+  builder.finalizar()
+  data={'fragmentos_paginas':builder.fragmentos,'blocos_paginas':builder.blocos}
+  self.assertTrue(all(b['bytes']<=builder.LIMITE_GRUPO for b in builder.blocos))
+  reader=LeitorPaginas(data)
+  self.assertEqual(reader.ler(first),raw)
+  self.assertEqual(reader.ler(second),b'<h1>Outra tela</h1>'+raw)
+  self.assertLessEqual(reader.bytes,4*1024*1024)
+  builder.fragmentos[first['partes'][0]]['inicio']=-1
+  with self.assertRaises(ValueError):LeitorPaginas(data).ler(first)
+
  def test_preserva_utf8_mesmo_quando_corte_atravessa_caractere_multibyte(self):
   original=('á中🟢'*9000).encode()
   builder=BlocosCompartilhados();page=builder.empacotar(original)

@@ -18,7 +18,7 @@ class PreparacaoComercial:
     def __init__(self, clientes, produtos, hoje):
         self.produtos = produtos
         self._ordenados=sorted(produtos.values(),key=lambda p:p.pk)
-        self._efetivos={};self._apresentacoes={};self._serializados={}
+        self._efetivos={};self._apresentacoes={};self._serializados={};self._opcoes={}
         self.categorias = list(m.Categoria.objects.filter(ativa=True))
         self.perfis = motor._perfis_fisicos(set(produtos))
         self.segmentos = {s.pk: dict(nome=s.nome, categorias=[], produtos=[])
@@ -76,6 +76,12 @@ class PreparacaoComercial:
         if produto.pk not in self._apresentacoes:
             self._apresentacoes[produto.pk]=motor.apresentacoes_produto(produto)
         return self._apresentacoes[produto.pk]
+
+    def opcoes(self,produto,apresentacao,condicao,contexto):
+        key=(produto.pk,condicao,contexto)
+        if key not in self._opcoes:
+            self._opcoes[key]=motor._apresentacoes_oportunidade(produto,apresentacao,condicao,contexto,self.perfis,self)
+        return [dict(opcao) for opcao in self._opcoes[key]]
 
     def serializar(self,produto,a,unidade,quantidade,condicao,contexto,*,data=None,frequencia=0,preco_historico=None):
         from decimal import Decimal

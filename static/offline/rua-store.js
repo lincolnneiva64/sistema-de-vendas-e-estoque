@@ -116,7 +116,7 @@ export async function load(repo, actor, progress, signal) {
         const prazo=setTimeout(cancelar,180000);
         let response,bytes;
         try{
-            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device), {cache:'no-store',signal:preparo.signal});
+            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(globalThis.RuaConteudo.blocos?'&paginas=blocos1':''), {cache:'no-store',signal:preparo.signal});
             if (!response.ok){
                 let erro;try{erro=await response.json();}catch{}
                 throw new Error([401,403].includes(response.status)?'Entre novamente com o usuário autorizado. A carga anterior foi preservada.':erro?.erro||'Não foi possível preparar a carga (HTTP '+response.status+'). Tente novamente.');
@@ -133,10 +133,15 @@ export async function load(repo, actor, progress, signal) {
         progress('Preparando as telas para uso sem internet…');
         await workerReady();
         const cacheName='modo-rua-'+data.carga_id, cache=await caches.open(cacheName);
+        // Apenas arquivos estáticos públicos são reaproveitados. Preços, saldos,
+        // HTML e demais dados privados sempre pertencem à nova fotografia.
+        const previous=(await caches.keys()).filter(n=>n.startsWith('modo-rua-')&&n!==cacheName).reverse().slice(0,2);
+        const essenciais=new Set(['/','/pedidos/criar/']);
         let resourceBytes=0, promoted=false;
         try {
             const urls=new Set();
             for (const r of data.recursos) {
+                if(signal?.aborted)throw new Error('Carregamento interrompido.');
                 const target=new URL(r.url,location.origin);
                 const page=data.paginas?.[r.url];
                 if (target.origin!==location.origin || (!page && !target.pathname.startsWith('/static/') && !target.pathname.startsWith('/offline/assets/') && r.url!=='/modo-rua/shell/') || urls.has(r.url)) throw new Error('Recurso inválido na carga.');
@@ -144,18 +149,29 @@ export async function load(repo, actor, progress, signal) {
                 let res,content;
                 if(page){
                     content=await globalThis.RuaConteudo.pagina(data,page);
-                    if(typeof CompressionStream!=='undefined'){
+                    // Toda página é validada agora. As demais já estão integralmente
+                    // no snapshot e usam o reconstrutor existente do Service Worker.
+                    if(!essenciais.has(r.url))res=null;
+                    else if(typeof CompressionStream!=='undefined'){
                         const compressed=await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
                         res=new Response(compressed,{headers:{'Content-Type':'application/octet-stream','X-Modo-Rua-Gzip':'1'}});
                     }else res=new Response(content,{headers:{'Content-Type':'text/html; charset=utf-8'}});
                 }else{
-                    res=await fetch(r.url,{cache:'no-store',signal,headers:{'X-Modo-Rua-Preparar':'1'}});
-                    content=await res.clone().arrayBuffer();
+                    if(target.pathname.startsWith('/static/'))for(const name of previous){
+                        const saved=await(await caches.open(name)).match(r.url);
+                        if(!saved?.ok||saved.redirected)continue;
+                        const candidate=await saved.clone().arrayBuffer();
+                        if(candidate.byteLength===r.bytes&&await digest(candidate)===r.sha256){res=saved;content=candidate;break;}
+                    }
+                    if(!res){
+                        res=await fetch(r.url,{cache:'no-store',signal,headers:{'X-Modo-Rua-Preparar':'1'}});
+                        content=await res.clone().arrayBuffer();
+                    }
                 }
-                if (!res.ok || res.redirected) throw new Error('Uma das telas não pôde ser preparada.');
+                if (res&&(!res.ok || res.redirected)) throw new Error('Uma das telas não pôde ser preparada.');
                 if (content.byteLength !== r.bytes || await digest(content) !== r.sha256) throw new Error('As telas foram atualizadas durante a carga. Carregue novamente.');
                 resourceBytes+=content.byteLength;
-                await cache.put(r.url,res);
+                if(res)await cache.put(r.url,res);
             }
             if (!urls.has('/modo-rua/shell/') || !urls.has('/static/offline/core.js') ||
                 (data.interface_version===2 && !urls.has('/'))) throw new Error('Recursos incompletos.');

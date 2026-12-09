@@ -14,6 +14,17 @@ from . import rua,rua_recursos
 from . import tests_modo_rua as prev
 
 class EquivalenciaTests(SimpleTestCase):
+ def test_analise_reutiliza_blocos_sem_perder_urls_e_rejeita_dependencias_externas(self):
+  from .rua_recursos import AnalisePaginas
+  scan=AnalisePaginas()
+  bloco='<script src="/static/a.js">const x="/static/b.css";</script><style>x{color:red}</style>'
+  first=scan.analisar(bloco+'<a href="/pedidos/">P</a>')
+  self.assertEqual(first,(['/pedidos/'],{'/static/a.js','/static/b.css'}))
+  size=len(scan.cache)
+  self.assertEqual(scan.analisar(bloco+'<a href="/">P</a>'),(['/'],first[1]))
+  self.assertEqual(len(scan.cache),size)
+  with self.assertRaises(ValueError):scan.analisar('<script src="https://externo.invalid/x.js"></script>')
+
  def test_preselecao_de_ancoras_preserva_parser_atributos_entidades_e_comentarios(self):
   html='''<table><tr><td>Sem link</td></tr></table><!-- <a href="/inexistente/"> -->
   <A title="maior > menor" HREF='/pedidos/?a=1&amp;b=2'>Pedido</A>

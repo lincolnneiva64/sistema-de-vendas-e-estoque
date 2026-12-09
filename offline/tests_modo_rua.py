@@ -83,7 +83,7 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
         with patch('django.utils.timezone.now',return_value=instante):
             with patch.object(rua_paginas,'preparar_paginas',original.preparar_paginas):
                 antes=rua.preparar(self.user,'testserver',uuid4())
-            depois=rua.preparar(self.user,'testserver',uuid4())
+            depois=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
         self.assertEqual(set(antes['paginas']),set(depois['paginas']))
         leitor_antes=LeitorPaginas(antes);leitor_depois=LeitorPaginas(depois)
         for url in antes['paginas']:
@@ -314,7 +314,9 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
             chrome=Chrome(CHROME,profile).start()
             try:
                 tab=self.open(chrome);old=self.loaded(tab)
-                tab.evaluate('''window.originalFetch=window.fetch;window.fetch=(u,o)=>String(u)==='/static/offline/rua.css'?Promise.reject(new Error('Interrupção de teste')):originalFetch(u,o);document.querySelector('#rua-load').click();true''')
+                # Estáticos íntegros agora são reaproveitados; interromper a tela
+                # de gestão, que continua sendo conferida no servidor a cada carga.
+                tab.evaluate('''window.originalFetch=window.fetch;window.fetch=(u,o)=>String(u)==='/modo-rua/shell/'?Promise.reject(new Error('Interrupção de teste')):originalFetch(u,o);document.querySelector('#rua-load').click();true''')
                 try:tab.wait('document.querySelector("#rua-status").textContent.includes("Interrupção de teste")')
                 except AssertionError:
                     self.fail('Interrupção não identificada: '+str(tab.evaluate('({status:document.querySelector("#rua-status")?.textContent,actor:document.body.dataset.ruaActor,busy:document.querySelector("#rua-load")?.getAttribute("aria-busy")})')))

@@ -12,6 +12,7 @@ from copy import deepcopy
 from collections import defaultdict,Counter
 from decimal import Decimal
 from types import SimpleNamespace
+from time import perf_counter
 
 from django.contrib.auth.context_processors import PermWrapper
 from django import forms
@@ -141,7 +142,8 @@ def preparar_paginas(data,user,produtos,comum,environment):
             'conferencias_recolhimento':conf_recolhimento[l.pk],'tarefas_operacionais':tarefas[l.pk],'pagamentos':pagamentos[l.pk],'eventos':eventos[l.pk]}
     # As páginas têm dados privados, ficam só no cache da carga por usuário/dispositivo.
     # Nenhuma credencial ou token CSRF é serializado.
-    paginas={};compartilhados=BlocosCompartilhados()
+    paginas={};compartilhados=BlocosCompartilhados(agrupar=getattr(comum,'agrupar_paginas',False));templates={}
+    tempos_paginas=dict(render_ms=0,adaptacao_ms=0,empacotamento_ms=0)
     common=dict(user=user,perms=PermWrapper(user),offline_suspended=True,rua_shell=True,
         offline_environment_id=environment,ambiente_atual='MODO RUA',clientes=list(clientes.values()),
         produtos=list(produtos.values()),operadores_pedido=operadores,funcionarios_habilitados=operadores,
@@ -157,8 +159,12 @@ def preparar_paginas(data,user,produtos,comum,environment):
         if not user.has_perm(leitura):return
         request=RequestFactory().get(url);request.user=user;request.session={}
         def no_sql(*args,**kwargs):raise RuntimeError('Consulta SQL implícita ao preparar '+template)
+        inicio_render=perf_counter()
         with connection.execute_wrapper(no_sql):
-            html=get_template(template).render(dict(common,request=request,**context))
+            if template not in templates:templates[template]=get_template(template)
+            html=templates[template].render(dict(common,request=request,**context))
+        tempos_paginas['render_ms']+=(perf_counter()-inicio_render)*1000
+        inicio_adaptacao=perf_counter()
         html=re.sub(r'<input\b[^>]*name=[\"\']csrfmiddlewaretoken[\"\'][^>]*>','',html,flags=re.I)
         html=re.sub(r'<script\b[^>]*src=[\"\']/offline/assets/[^\"\']+[\"\'][^>]*>\s*</script>','',html,flags=re.I)
         # Somente a cópia da carga usa recursos empacotados e o guard de leitura.
@@ -188,7 +194,10 @@ def preparar_paginas(data,user,produtos,comum,environment):
         boot='<link rel="stylesheet" href="/static/offline/rua-operacional.css"><script src="/static/offline/rua-operacional.js"></script><script src="/static/offline/rua-filtros.js"></script><script src="/static/offline/rua-recebimentos-dom.js"></script><script src="/static/offline/rua-checklists-dom.js"></script><script type="module" src="/static/offline/rua-pedidos-ui.js"></script>'
         html=re.sub(r'(<head\b[^>]*>)',r'\1'+boot,html,count=1,flags=re.I) if '<head' in html else boot+html
         raw=html.encode('utf-8')
+        tempos_paginas['adaptacao_ms']+=(perf_counter()-inicio_adaptacao)*1000
+        inicio_empacotamento=perf_counter()
         paginas[url]=compartilhados.empacotar(raw)
+        tempos_paginas['empacotamento_ms']+=(perf_counter()-inicio_empacotamento)*1000
     ativos=[c for c in clientes.values() if c.ativo]
     total_estoque=sum((p.quantidade or ZERO) for p in produtos.values())
     render('/','estoque/home.html',form=form,mostrar_ativos=True,total_produtos=len(produtos),
@@ -308,6 +317,10 @@ def preparar_paginas(data,user,produtos,comum,environment):
     render(reverse('locacoes:lista'),'locacoes/lista.html',locacoes=locacoes,pagina=Paginator(locacoes,max(1,len(locacoes))).get_page(1))
     render(reverse('locacoes:checklist_operacional'),'locacoes/checklist_operacional.html',checklist=dict(grupos=grupos,total=len(pendentes)),
         data_referencia=hoje,resumo_dia=dict(pendencias=len(pendentes)),historico_dia={})
+    inicio_finalizacao=perf_counter();compartilhados.finalizar()
+    tempos_paginas['empacotamento_ms']+=(perf_counter()-inicio_finalizacao)*1000
+    if compartilhados.agrupar:data['blocos_paginas']=compartilhados.blocos
     data['fragmentos_paginas']=compartilhados.fragmentos
     data['compartilhamento']=compartilhados.estatisticas()
+    data['preparacao_paginas']={k:round(v,2) for k,v in tempos_paginas.items()}
     return paginas

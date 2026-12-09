@@ -35,7 +35,7 @@ def autorizado(user):
     return user.is_authenticated and user.is_active and user.has_perms(REQUIRED)
 
 
-def preparar(user, environment, device_id):
+def preparar(user, environment, device_id, *,agrupar=False):
     """A chamada inteira usa uma fotografia consistente, sem gravações no Neon."""
     inicio=perf_counter(); estatisticas={'consultas':0,'sql_ms':0}
     def medir(execute,sql,params,many,context):
@@ -55,6 +55,7 @@ def preparar(user, environment, device_id):
         ids=[c['id'] for c in clientes]
         produtos={p.pk:p for p in m.Produto.objects.filter(ativo=True,excluido=False).order_by('nome','pk')}
         comum=PreparacaoComercial(ids,produtos,timezone.localdate())
+        comum.agrupar_paginas=agrupar
         catalogo=[]
         from estoque.views import _estoque_disponivel_na_unidade
         for p in produtos.values():
@@ -164,9 +165,11 @@ def _snapshot(request,device):
     inicio=perf_counter();etapa='dados_e_paginas';tempos={}
     logger.info('modo_rua_preparacao inicio')
     try:
-        data=preparar(request.user,environment_id(request),device)
+        data=preparar(request.user,environment_id(request),device,agrupar=request.GET.get('paginas')=='blocos1')
         tempos[etapa]=round((perf_counter()-inicio)*1000,2)
         logger.info('modo_rua_preparacao etapa=%s ms=%.2f consultas=%s sql_ms=%.2f',etapa,tempos[etapa],data['medicoes']['consultas'],data['medicoes']['sql_ms'])
+        if detalhes:=data.get('preparacao_paginas'):
+            logger.info('modo_rua_preparacao paginas render_ms=%.2f adaptacao_ms=%.2f empacotamento_ms=%.2f grupos=%s',detalhes['render_ms'],detalhes['adaptacao_ms'],detalhes['empacotamento_ms'],len(data.get('blocos_paginas',[])))
         data['origin']=request.build_absolute_uri('/').rstrip('/')
         etapa='manifesto';start=perf_counter()
         data['recursos']=recursos(data,shell_content)

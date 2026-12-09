@@ -40,6 +40,7 @@ class ProducaoRuaBrowserTests(descarga.Common, LiveServerTestCase):
     @classmethod
     def setUpClass(cls):
         cls.collected = TemporaryDirectory(prefix='rua-collectstatic-')
+        cls.addClassCleanup(cls.collected.cleanup)
         cls.config = override_settings(
             DEBUG=False, STATIC_ROOT=cls.collected.name,
             STORAGES={**settings.STORAGES, 'staticfiles': {
@@ -50,19 +51,12 @@ class ProducaoRuaBrowserTests(descarga.Common, LiveServerTestCase):
             PREFERENCIAS_COMERCIAIS_HABILITADAS=True,
             MIDDLEWARE=[*settings.MIDDLEWARE, 'offline.tests_modo_rua.CapturarPedidosRua'])
         cls.config.enable()
-        try:
-            call_command('collectstatic', interactive=False, verbosity=0)
-            super().setUpClass()
-        except BaseException:
-            cls.config.disable(); cls.collected.cleanup()
-            raise
-
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            super().tearDownClass()
-        finally:
-            cls.config.disable(); cls.collected.cleanup()
+        # LIFO: o contexto da classe Django deve encerrar antes deste contexto
+        # externo; só depois remover os arquivos. Evita vazar ManifestStorage
+        # para a classe seguinte quando os testes são selecionados por método.
+        cls.addClassCleanup(cls.config.disable)
+        call_command('collectstatic', interactive=False, verbosity=0)
+        super().setUpClass()
 
     def test_hashes_carga_operacao_sem_rede_e_encerramento(self):
         url = staticfiles_storage.url('estoque/home.css')

@@ -1,21 +1,19 @@
 {
-  "published_commit": "c5289f7f08137b229f93dc2ea5c6c9dd90bcce14",
+  "published_commit": "e948ec7343e95dc419d70414672c398b0b2fa53e",
   "reviewed_changes": {
-    "Dockerfile": "f228ec8903cc1a6b23d60370c6a7f69f4fc2aeabe1ec5917ef919b2dbc496f5a",
-    "docs/modo-rua.md": "3b45d198054a28443bd610f1257128e7124bddd835332f15d25d3e6e2a09f704",
-    "estoque/services/recomendacoes_clientes.py": "a877d88826df6266183596564bf9acf7458e67bceecabe1c04bc5c325a9ea9a1",
-    "offline/rua.py": "14f5ee26ff4885b561c6e265225f92196aff1ddf9c66a228d9135c58552bb3b0",
-    "offline/rua_comercial.py": "7556ba49db76fdc94e45c759a4aaefb9f1a867bf5eadf48099c0df2ee6fd5905",
-    "offline/rua_paginas.py": "9b1d47fd4e9eb7569cd85bfeb79863db6277a64692b63b9ebf2ab67b4fa25c76",
-    "offline/rua_recursos.py": "a00a8dde41d305080a9bdf4a3079c4e0165a38aa5bfcbad5c45f31a0afa87dcd",
-    "offline/rua_compartilhados.py": "8685538d08f4a3b657a7e2f8f5b040fe3da19f4d5b7b05b9a3531d2d707ab415",
-    "offline/tests_modo_rua.py": "516b2e68b95db9293bb64d7a72418e6edb79689cce60a49f61d38aa15aee66c2",
-    "offline/tests_preparacao_rua.py": "8c5f70d370af316e6bc48153c797402b3928b893eeaff73dadcd27a1c4802051",
-    "offline/tests_compartilhados_rua.py": "43cc81866c34f16e33a5d61ef011d2bb4854a70197503a34ab1f9ca708fd808c",
-    "sistema/settings.py": "2b65f78e5adb027e3d81c63bbd3004cbf7344c8752e7be3ebb9d2e543fa8fcf7",
-    "sistema/gunicorn_config.py": "685e1caa3ffee489c9c8b67fa6d5415d23d34a02890e48cd0fdf3de62e574250",
-    "static/offline/rua-store.js": "ebab7334df1b97f165b2fb91090263ac8143fd9f6249c6a5a4450b6cdddb344e",
-    "static/offline/service-worker.js": "38eb1fcbe0547ca18d9f4b4eae527d369d274ef64f0cab8cb501b3e9cb990502",
-    "static/offline/rua-conteudo.js": "3b892409c247127fd6eaa216af55019d37374e958de5614c2d6eabc7d61a67c3"
+    "docs/modo-rua.md": "96112cd984b2ae7a56f977385563a3f3d21e52656d8078579257650b55a2dca8",
+    "estoque/services/recomendacoes_clientes.py": "47274494ad08ef0664ffcc5d2351cb884f921707bb089f8b650e994f7717bbcb",
+    "offline/rua.py": "4380568f51dcb98bb13c970c92158e39399af693bd408db163c84f263dd6889c",
+    "offline/rua_comercial.py": "76474a9eb2d01983ad5d48c64e02a1f513e9b1fafd15d6467e4620a09fd97e5d",
+    "offline/rua_compartilhados.py": "3aa058607da6144235fd3ff0fe56e277134b4b14e7995f0c4a6b09bdedf53c98",
+    "offline/rua_paginas.py": "5a33439787c742cd12d84a9abc22ac31bfc77a778284815cd9df25c7ee5dcb69",
+    "offline/rua_recursos.py": "b8acf060e9b57da5fc8646453fabbd02caf1d1607e313c80055277a411caaa2c",
+    "offline/tests_compartilhados_rua.py": "deffc41c03827b94b7d4b9dc736edf63e0827fbc1327ff5639a43a77e70fd192",
+    "offline/tests_estaticos_rua.py": "45e698c8ebd00078ab9bc090add0ab8d2a34f3b7b08f0a80b05b31452998132f",
+    "offline/tests_modo_rua.py": "45aee012f82699ee50f8e90af6f29acb2fb88fc8b26fe568b624da1a335d17f1",
+    "offline/tests_preparacao_rua.py": "8bbee7bea276d08309aaee2186f3c0c459b4c5e3ffcdba0b3bba3d229acbc38a",
+    "static/offline/rua-conteudo.js": "c84d6aba8587040933f199ea1c901ec84e319e8d8faa2e2f32648dbd9d8a064f",
+    "static/offline/rua-store.js": "bd7cabdb0ff355bfab124be011b80148f2c733abe0e49e0496e634f2a87e0f86",
+    "offline/tests_velocidade_rua.py": "38c762a455a943a4e8b2d8d149a7d976044a6ae4d3b4d654ddad273a20883cc1"
   }
 }
