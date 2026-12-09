@@ -1,5 +1,5 @@
 // Refresh modules inherited from upstream, including independent sales drafts.
-const CACHE = 'offline-pilot-shell-v52-cento-fraction';
+const CACHE = 'offline-pilot-shell-v54-rua-botoes';
 if(typeof importScripts==='function')importScripts('/static/offline/rua-conteudo.js');
 let ruaEnabled = false;
 // A inicialização local pertence ao contexto real de Service Worker. Sem suas
@@ -61,6 +61,9 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
     const url = new URL(event.request.url);
+    // Preparação longa pertence à conexão da página, não ao ciclo de vida
+    // do worker. Não repetir, buscar cache ou fabricar resposta para ela.
+    if(url.origin===self.location.origin && url.pathname==='/api/modo-rua/carga/')return;
     if(url.origin===self.location.origin && (ruaEnabled || !ruaBooted)) {
         event.respondWith((async()=>{
             await ruaBoot;
@@ -173,13 +176,17 @@ async function ruaRequest(request,url,active){
         const shell=await cache.match('/modo-rua/shell/',{ignoreSearch:true});
         if(!shell)return ruaUnavailable(request,'A tela de gerenciamento não está disponível nesta carga. Os registros locais foram preservados.');
         const actor=String(active.actor_id).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-        const html=(await shell.text()).replace('data-rua-actor=""','data-rua-actor="'+actor+'"')
+        const html=(await shell.text())
+            // Cargas anteriores mantêm a tela original e seus dados, mas não
+            // prendem o gerenciamento ao módulo antigo já guardado no navegador.
+            .replace(/(\/static\/offline\/rua\.(?:js|css))(?:\?[^"'<>\s]*)?/g,'$1?v=botoes-4')
+            .replace('data-rua-actor=""','data-rua-actor="'+actor+'"')
             .replace(/<button type="button" disabled title="A descarga[^"]*">Descarregar Modo Rua<\/button>/,'<button type="button" id="rua-unload" disabled>Descarregar Modo Rua</button>')
             .replace('Checklists de locações, vendas definitivas e descarga continuam bloqueados.','Vendas definitivas e checklists de locações continuam bloqueados. A descarga é somente manual.');
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
     }
     const management=['/modo-rua/shell/','/api/offline/health/','/api/offline/session/','/api/modo-rua/carga/','/service-worker.js'];
-    const managementAsset=/^\/static\/offline\/(core|rua|rua-store|rua-entry|rua-descarga|rua-testes-pedidos|rua-testes-recebimentos|rua-testes-checklists|rua-pedidos|rua-recebimentos|rua-recebimentos-core)\.(js|css)$/.test(path);
+    const managementAsset=/^\/static\/offline\/(core|rua|rua-conteudo|rua-store|rua-entry|rua-descarga|rua-testes-pedidos|rua-testes-recebimentos|rua-testes-checklists|rua-pedidos|rua-recebimentos|rua-recebimentos-core)\.(js|css)$/.test(path);
     if(management.includes(path)||managementAsset||(request.headers.get('X-Modo-Rua-Preparar')==='1'&&(path.startsWith('/static/')||path.startsWith('/offline/assets/')))) {
         try{const response=await fetch(request,{cache:'no-store'});if(!managementAsset||response.ok&&!response.redirected)return response;}catch{}
         return await cache.match(path,{ignoreSearch:true}) || Response.error();

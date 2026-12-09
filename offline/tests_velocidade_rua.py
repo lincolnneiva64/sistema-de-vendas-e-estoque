@@ -61,6 +61,7 @@ class VelocidadeBrowserTests(Fixtures,StaticLiveServerTestCase):
                     const s=await import('/static/offline/rua-store.js'),repo=await s.repository(),a=await repo.get('metadata',s.ACTIVE);
                     const cache=await caches.open(a.cache_name),css='/static/offline/rua.css';
                     await cache.put(css,new Response('corrompido'));
+                    await (await import('/static/offline/rua-descarga.js')).unload(()=>{},a.actor_id);
                     const saved=window.fetch,requests=[];window.fetch=(u,o)=>{if(String(u).startsWith('/static/'))requests.push(String(u));return saved(u,o)};
                     let r;try{r=await s.load(repo,document.body.dataset.ruaActor,()=>{})}finally{window.fetch=saved}
                     const active=await repo.get('metadata',s.ACTIVE),next=await caches.open(active.cache_name);

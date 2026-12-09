@@ -11,19 +11,20 @@ async function pending(){
     const ops=await repo.all('operations');
     const count=ops.filter(o=>isPending(o)&&String(o.actor_id)===cid&&(!env||o.environment_id===env)).length;
     $('rua-count-pending').textContent=count;
-    $('rua-load').disabled=busy||!actor||count>0||navigator.onLine===false;
+    const active=await repo.get('metadata',ACTIVE);
+    $('rua-load').disabled=busy||!!active||!actor||count>0||navigator.onLine===false;
     if(!busy){
-        $('rua-load').textContent=record?(count===0&&navigator.onLine!==false?'Atualizar carga':'Modo Rua carregado'):'Carregar Modo Rua';
+        $('rua-load').textContent=active?'Modo Rua carregado':'Carregar Modo Rua';
         $('rua-load').classList.toggle('rua-primary',!record);
     }
     if($('rua-unload'))$('rua-unload').disabled=busy||!record&&(!actor||count===0)||navigator.onLine===false;
-    $('rua-load').title=count?'Descarregue as movimentações antes de atualizar a carga.':'';
+    $('rua-load').title=active||count?'Conclua a descarga antes de carregar novamente.':'';
     $('rua-pending').textContent=count?'Movimentações preservadas, aguardando a etapa de descarga.':'Nenhuma movimentação do Modo Rua pendente de descarga.';
 }
 function show(r){
     record=r;if(!r)return;
     $('rua-mode').textContent='Modo Rua carregado';$('rua-mode').classList.add('rua-mode-active');
-    $('rua-load').textContent='Atualizar carga';$('rua-load').classList.remove('rua-primary');
+    $('rua-load').textContent='Modo Rua carregado';$('rua-load').classList.remove('rua-primary');
     $('rua-count-clients').textContent=r.data.clientes.length;$('rua-count-products').textContent=r.data.produtos.length;
     $('rua-info').textContent=r.data.actor.name+' · Carga de '+new Date(r.data.gerado_em).toLocaleString('pt-BR');
     $('rua-return').hidden=false;
@@ -56,7 +57,7 @@ $('rua-load').addEventListener('click',async()=>{
         status('Modo Rua carregado com sucesso');
         setTimeout(()=>location.assign('/'),1000);
     }catch(e){status(e.message,'error');}
-    finally{window.removeEventListener('pagehide',leave);busy=false;controller=null;$('rua-load').textContent=record?'Atualizar carga':'Carregar Modo Rua';$('rua-load').setAttribute('aria-busy','false');await pending();}
+    finally{window.removeEventListener('pagehide',leave);busy=false;controller=null;try{show(await current(repo,actor));}catch{}$('rua-load').setAttribute('aria-busy','false');await pending();}
 });
 async function connectivity(){
     let state=navigator.onLine===false?'offline':'unknown';

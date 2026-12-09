@@ -5,4 +5,5 @@ body{background:#f8fafc;color:#1e293b;font-family:system-ui,-apple-system,"Segoe
 @keyframes rua-descarga-girar{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#rua-unload[aria-busy="true"]::before{animation:none}}
 /* Após o encerramento, o comando inicial volta ao estado verde. */
-#rua-load.rua-primary{background:#15803d;border-color:#15803d;color:#fff}
+#rua-load.rua-primary:not(:disabled){background:#15803d;border-color:#15803d;color:#fff}
+.rua-actions button:disabled{background:#e5e7eb;color:#64748b;border-color:#d1d5db;cursor:not-allowed;opacity:1}

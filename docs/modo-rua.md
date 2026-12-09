@@ -1,5 +1,56 @@
 # Modo Rua — carga e descarga
 
+## Estabilidade das cargas consecutivas — 09/12/2026 (local, não publicado)
+
+O operador confirmou `b1377cc80a2532dd6fae1b372cbb7dbcd6f98d47` Live.
+Em produção, as três preparações terminaram no servidor em
+112,454/107,875/106,150 s, sem novo estouro de memória informado. Apenas a
+primeira foi confirmada no celular (~138 s); as seguintes apresentaram
+falha de conexão/recusa por concorrência. Concluir a preparação não comprova
+que o navegador recebeu, validou e ativou a carga.
+
+Diagnóstico direcionado:
+
+- `grupos=0` é o protocolo anterior, deliberadamente compatível; `grupos=170`
+  corresponde ao leitor com suporte a blocos. Não representa perda de páginas.
+  O leitor de conteúdo ficava fora da atualização de módulos de gerenciamento
+  com uma carga ativa, permitindo combinar o carregador atualizado e o leitor
+  guardado na carga anterior. O leitor agora integra essa atualização.
+- O limite explícito do carregador é 180 s, incluindo recebimento do corpo.
+  Não explica, isoladamente, as falhas relatadas aos 79–100 s. Não existe
+  repetição automática da preparação no JavaScript da página.
+- Uma carga ativa fazia o Service Worker intermediar o GET longo. Uma quebra
+  nessa conexão não interrompe necessariamente o cálculo já iniciado no servidor.
+  O bloqueio permanece corretamente ocupado até o término/rollback. Uma nova
+  requisição durante esse intervalo recebe 429; não é evidência de lock órfão.
+- Os logs apresentados não identificam a requisição responsável pela recusa
+  nem a camada que interrompeu a conexão. Não atribuir a falha a um timeout
+  específico, cache, memória ou repetição do navegador sem evidência adicional.
+
+Correção local: preparar por POST autenticado e protegido por CSRF, sem
+repetição automática ou redirecionamento de login transparente. O GET anterior
+continua compatível. A preparação segue diretamente pela rede da página,
+sem `respondWith`, fallback ou busca em cache do Service Worker. Sua atualização
+é conferida antes da preparação pesada. Não houve aumento de timeout, mudança
+de Gunicorn/Render, conteúdo, regras, compactação ou outra otimização.
+
+Cada tentativa registra UUID técnico, método, protocolo, recusa e liberação do
+bloqueio; o mesmo UUID acompanha o erro do navegador, duração e status HTTP,
+sem dados comerciais ou credenciais. Sucesso de preparação continua distinto
+de confirmação de recebimento pelo celular.
+
+Carregar permanece desabilitado com modo ativo, mesmo sem movimentações, e
+também com pendências/conflitos. A verificação existe na interface e no
+carregador compartilhado. Apenas o encerramento confirmado libera nova carga.
+Interrupções preservam snapshots, IndexedDB e operações; somente o cache
+incompleto da tentativa pode ser removido. Se a ativação já foi persistida,
+o gerenciamento a relê e mantém Carregar bloqueado.
+
+Validação em produção/Android continua necessária após futura autorização de
+publicação: carregar, encerrar com sucesso e só então carregar novamente.
+Falha de rede não autoriza apagar a base, substituir carga ativa ou remover
+o bloqueio; aguardar a preparação em andamento e tentar explicitamente depois.
+
 ## Velocidade — implementação local iniciada em 08/12 e concluída em 09/12/2026
 
 Validação operacional aprovada pelo operador: carga completa em 36,05 s;

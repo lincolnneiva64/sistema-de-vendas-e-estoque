@@ -85,14 +85,16 @@ class GestaoRuaBrowserTests(prev.Fixtures, StaticLiveServerTestCase):
             chrome=Chrome(prev.CHROME,profile).start()
             try:
                 tab=self.open(chrome);carga=self.loaded(tab)
+                tab.evaluate('document.getElementById("rua-unload").click();true')
+                tab.wait('!document.getElementById("rua-load").disabled')
                 tab.call('Network.deleteCookies',{'name':'sessionid','url':self.live_server_url})
                 prev.REQUISICOES_RUA.clear()
                 result=tab.evaluate('''(async()=>{
-                  const s=await import('/static/offline/rua-store.js'),r=await s.repository(),a=await r.get('metadata',s.ACTIVE);
-                  let rejected=false;try{await s.load(r,a.actor_id,()=>{})}catch{rejected=true}
-                  return {rejected,carga:(await s.current(r)).data.carga_id};
+                  const s=await import('/static/offline/rua-store.js'),r=await s.repository();
+                  let rejected=false;try{await s.load(r,document.body.dataset.ruaActor,()=>{})}catch{rejected=true}
+                  return {rejected,cargas:(await r.all('snapshots')).filter(s=>s.key.startsWith('modo-rua:carga:')).map(s=>s.data.carga_id)};
                 })()''')
-                self.assertTrue(result['rejected']);self.assertEqual(result['carga'],carga)
+                self.assertTrue(result['rejected']);self.assertIn(carga,result['cargas'])
                 self.assertIn(('GET','/api/offline/session/'),prev.REQUISICOES_RUA)
                 self.assertNotIn(('GET','/api/modo-rua/carga/'),prev.REQUISICOES_RUA)
             finally:chrome.stop()

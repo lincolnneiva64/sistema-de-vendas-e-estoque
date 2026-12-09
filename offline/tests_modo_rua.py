@@ -259,7 +259,7 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
 
     def test_permissoes_device_post_e_suspensao_legada_preservada(self):
         self.assertEqual(self.client.get('/api/modo-rua/carga/').status_code,400)
-        self.assertEqual(self.client.post('/api/modo-rua/carga/').status_code,405)
+        self.assertEqual(self.client.put('/api/modo-rua/carga/').status_code,405)
         leitor=get_user_model().objects.create_user('leitorRua')
         self.client.force_login(leitor)
         self.assertEqual(self.client.get('/api/modo-rua/carga/',{'device_id':str(uuid4())}).status_code,403)
@@ -306,7 +306,7 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
         tab.evaluate('document.querySelector("#rua-load").click();true')
         tab.wait('location.pathname==="/" && !!window.ModoRua?.ativo',timeout=60)
         tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
-        tab.wait('document.querySelector("#rua-load")?.textContent==="Atualizar carga" && !document.querySelector("#rua-load").disabled')
+        tab.wait('document.querySelector("#rua-load")?.textContent==="Modo Rua carregado" && document.querySelector("#rua-load").disabled')
         return tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");const r=await m.repository();return (await m.current(r)).data.carga_id})()')
 
     def test_interrupcao_preserva_anterior_operacoes_e_bloqueia_nova_carga_pendente(self):
@@ -314,21 +314,26 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
             chrome=Chrome(CHROME,profile).start()
             try:
                 tab=self.open(chrome);old=self.loaded(tab)
+                # Nova regra operacional: só iniciar outra carga após encerrar
+                # com sucesso o ciclo vazio. O snapshot anterior é preservado.
+                tab.evaluate('document.querySelector("#rua-unload").click();true')
+                tab.wait('!document.querySelector("#rua-load").disabled')
                 # Estáticos íntegros agora são reaproveitados; interromper a tela
                 # de gestão, que continua sendo conferida no servidor a cada carga.
                 tab.evaluate('''window.originalFetch=window.fetch;window.fetch=(u,o)=>String(u)==='/modo-rua/shell/'?Promise.reject(new Error('Interrupção de teste')):originalFetch(u,o);document.querySelector('#rua-load').click();true''')
                 try:tab.wait('document.querySelector("#rua-status").textContent.includes("Interrupção de teste")')
                 except AssertionError:
                     self.fail('Interrupção não identificada: '+str(tab.evaluate('({status:document.querySelector("#rua-status")?.textContent,actor:document.body.dataset.ruaActor,busy:document.querySelector("#rua-load")?.getAttribute("aria-busy")})')))
-                now=tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()')
+                preserved='(async()=>{const m=await import("/static/offline/rua-store.js");return (await (await m.repository()).get("snapshots",m.SNAPSHOT_PREFIX+"'+old+'")).data.carga_id})()'
+                now=tab.evaluate(preserved)
                 self.assertEqual(now,old)
                 # Falha de integridade e quota também não podem promover uma carga parcial.
                 tab.evaluate('''window.fetch=async(u,o)=>{const r=await originalFetch(u,o);if(String(u).startsWith('/api/modo-rua/carga/')){const b=await r.text();return new Response(b+' ',{headers:r.headers})}return r};document.querySelector('#rua-load').click();true''')
                 tab.wait('document.querySelector("#rua-status").textContent.includes("integridade")')
-                self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()'),old)
+                self.assertEqual(tab.evaluate(preserved),old)
                 tab.evaluate('''window.fetch=originalFetch;window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,...args){if(this.name==='snapshots'&&String(v.key).startsWith('modo-rua:carga:'))throw new DOMException('Quota de teste','QuotaExceededError');return originalPut.call(this,v,...args)};document.querySelector('#rua-load').click();true''')
                 tab.wait('document.querySelector("#rua-status").classList.contains("rua-error") && !document.querySelector("#rua-load").disabled')
-                self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await m.current(await m.repository())).data.carga_id})()'),old)
+                self.assertEqual(tab.evaluate(preserved),old)
                 tab.evaluate('IDBObjectStore.prototype.put=originalPut;true')
                 tab.evaluate('''(async()=>{window.fetch=originalFetch;const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-antigo',status:'pendente',payload:{preservar:true}});return true})()''')
                 new=self.loaded(tab);self.assertNotEqual(old,new)

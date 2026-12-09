@@ -102,11 +102,14 @@ export async function load(repo, actor, progress, signal) {
         if (!lock) throw new Error('Já existe um carregamento em outra aba.');
         const pending = (await repo.all('operations')).some(isPending);
         if (pending) throw new Error('Há movimentações do Modo Rua para descarregar. A carga anterior foi preservada.');
+        if (await repo.get('metadata',ACTIVE)) throw new Error('Modo Rua carregado. Conclua a descarga antes de carregar novamente.');
+        // Atualizar o worker antes da requisição longa, não após sua conclusão.
+        await workerReady();
         // Só uma carga solicitada explicitamente exige autenticação remota.
         // Navegação local não consulta nem renova a sessão do servidor.
-        const sessionBefore=await fetch('/api/offline/session/',{cache:'no-store',signal});
+        const sessionBefore=await fetch('/api/offline/session/?csrf=1',{cache:'no-store',signal});
         const beforeIdentity=await sessionBefore.json();
-        if(!sessionBefore.ok||!beforeIdentity.authenticated||beforeIdentity.actor_id!==actor)
+        if(!sessionBefore.ok||!beforeIdentity.authenticated||beforeIdentity.actor_id!==actor||!beforeIdentity.csrf_token)
             throw new Error('Entre novamente com o usuário autorizado. A carga anterior foi preservada.');
         const device = await deviceId(repo), started=performance.now();
         progress('Preparando os dados…');
@@ -114,16 +117,20 @@ export async function load(repo, actor, progress, signal) {
         if(signal?.aborted)cancelar();
         signal?.addEventListener('abort',cancelar,{once:true});
         const prazo=setTimeout(cancelar,180000);
-        let response,bytes;
+        let response,bytes;const tentativa=crypto.randomUUID();
         try{
-            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(globalThis.RuaConteudo.blocos?'&paginas=blocos1':''), {cache:'no-store',signal:preparo.signal});
+            // POST autenticado/CSRF: não é um GET elegível a repetição transparente
+            // da camada de transporte. Nenhuma operação comercial é gravada aqui.
+            response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(globalThis.RuaConteudo.blocos?'&paginas=blocos1':''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-CSRFToken':beforeIdentity.csrf_token,'X-Modo-Rua-Tentativa':tentativa},cache:'no-store',signal:preparo.signal});
             if (!response.ok){
                 let erro;try{erro=await response.json();}catch{}
                 throw new Error([401,403].includes(response.status)?'Entre novamente com o usuário autorizado. A carga anterior foi preservada.':erro?.erro||'Não foi possível preparar a carga (HTTP '+response.status+'). Tente novamente.');
             }
             bytes=await response.arrayBuffer();
         }catch(e){
+            console.warn('modo_rua_carga_interrompida',{tentativa,ms:Math.round(performance.now()-started),http:response?.status||null,erro:e.name,abortada:preparo.signal.aborted});
             if(preparo.signal.aborted&&!signal?.aborted)throw new Error('A preparação excedeu três minutos. A carga anterior foi preservada. Tente novamente.');
+            if(e instanceof TypeError)throw new Error('A conexão foi interrompida antes de confirmar a carga. Nenhuma repetição automática foi feita. A carga e as movimentações anteriores foram preservadas. Aguarde a preparação anterior terminar antes de tentar novamente.');
             throw e;
         }finally{clearTimeout(prazo);signal?.removeEventListener('abort',cancelar);}
         const sha=await digest(bytes);
@@ -131,7 +138,6 @@ export async function load(repo, actor, progress, signal) {
         const data=JSON.parse(new TextDecoder().decode(bytes));
         validate(data,device,actor,location.origin);
         progress('Preparando as telas para uso sem internet…');
-        await workerReady();
         const cacheName='modo-rua-'+data.carga_id, cache=await caches.open(cacheName);
         // Apenas arquivos estáticos públicos são reaproveitados. Preços, saldos,
         // HTML e demais dados privados sempre pertencem à nova fotografia.

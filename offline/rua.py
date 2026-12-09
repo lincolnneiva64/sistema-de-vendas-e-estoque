@@ -15,7 +15,7 @@ from django.http import HttpResponse, JsonResponse
 from django.template.loader import get_template
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
 from estoque import models as m
 from estoque.services import recomendacoes_clientes as motor
@@ -127,7 +127,7 @@ def preparar(user, environment, device_id, *,agrupar=False):
     return data
 
 
-@require_GET
+@require_http_methods(['GET', 'POST'])
 @never_cache
 def snapshot(request):
     if not autorizado(request.user):
@@ -136,7 +136,14 @@ def snapshot(request):
         from uuid import UUID
         device=UUID(request.GET.get('device_id',''))
     except (ValueError,TypeError,AttributeError):return JsonResponse({'erro':'Dispositivo inválido.'},status=400)
+    try:
+        from uuid import UUID
+        request.rua_tentativa=str(UUID(request.headers.get('X-Modo-Rua-Tentativa','')))
+    except (ValueError, TypeError, AttributeError):
+        request.rua_tentativa=str(uuid4())
+    logger.info('modo_rua_requisicao tentativa=%s evento=recebida metodo=%s protocolo=%s',request.rua_tentativa,request.method,request.GET.get('paginas')=='blocos1')
     if not _carga_em_preparacao.acquire(blocking=False):
+        logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=processo',request.rua_tentativa)
         response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
         response['Retry-After']='10'
         return response
@@ -150,20 +157,21 @@ def snapshot(request):
                     cursor.execute('SELECT pg_try_advisory_xact_lock(%s)',[0x4D4F444F525541])
                     admitida=cursor.fetchone()[0]
                 if not admitida:
-                    logger.info('modo_rua_preparacao recusada motivo=outra_preparacao')
+                    logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=banco',request.rua_tentativa)
                     response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
                     response['Retry-After']='10'
                     return response
             return _snapshot(request,device)
     finally:
         _carga_em_preparacao.release()
+        logger.info('modo_rua_requisicao tentativa=%s evento=bloqueio_liberado',request.rua_tentativa)
 
 
 def _snapshot(request,device):
     from .views import environment_id
     from .rua_recursos import recursos
     inicio=perf_counter();etapa='dados_e_paginas';tempos={}
-    logger.info('modo_rua_preparacao inicio')
+    logger.info('modo_rua_preparacao inicio tentativa=%s',getattr(request,'rua_tentativa',''))
     try:
         data=preparar(request.user,environment_id(request),device,agrupar=request.GET.get('paginas')=='blocos1')
         tempos[etapa]=round((perf_counter()-inicio)*1000,2)
@@ -181,10 +189,11 @@ def _snapshot(request,device):
         response=HttpResponse(body,content_type='application/json')
         response['X-Carga-SHA256']=hashlib.sha256(body).hexdigest()
         response['Cache-Control']='private, no-store'
-        logger.info('modo_rua_preparacao fim sucesso=1 total_ms=%.2f json_ms=%.2f bytes=%s',(perf_counter()-inicio)*1000,tempos[etapa],len(body))
+        response['X-Modo-Rua-Tentativa']=getattr(request,'rua_tentativa','')
+        logger.info('modo_rua_preparacao fim sucesso=1 total_ms=%.2f json_ms=%.2f bytes=%s tentativa=%s',(perf_counter()-inicio)*1000,tempos[etapa],len(body),getattr(request,'rua_tentativa',''))
         return response
     except Exception as exc:
-        logger.error('modo_rua_preparacao fim sucesso=0 etapa=%s total_ms=%.2f erro=%s',etapa,(perf_counter()-inicio)*1000,type(exc).__name__)
+        logger.error('modo_rua_preparacao fim sucesso=0 etapa=%s total_ms=%.2f erro=%s tentativa=%s',etapa,(perf_counter()-inicio)*1000,type(exc).__name__,getattr(request,'rua_tentativa',''))
         raise
 
 
