@@ -118,6 +118,16 @@ document.addEventListener('submit', async event => {
         const html = await response.text();
         if (response.status >= 500) throw new Error('O servidor não confirmou a operação.');
         const page = new DOMParser().parseFromString(html, 'text/html');
+        const rejeicao = page.querySelector('[data-criacao-rejeitada]');
+        if (form.hasAttribute('data-criar-conferencia') && response.ok && !response.redirected && rejeicao) {
+            form.removeAttribute('aria-busy');
+            buttons.forEach(([b, disabled, label]) => { b.disabled = disabled; b.textContent = label; });
+            feedback.textContent = rejeicao.textContent.trim();
+            feedback.className = 'erro';
+            feedback.setAttribute('role', 'alert');
+            feedback.scrollIntoView({block:'nearest'});
+            return;
+        }
         if (!response.ok || !response.redirected) {
             throw new Error(page.querySelector('.erro,[role=alert]')?.textContent.trim()
                 || 'A operação não foi confirmada. Verifique seu acesso e os campos preenchidos.');

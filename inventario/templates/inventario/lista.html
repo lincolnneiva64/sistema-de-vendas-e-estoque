@@ -8,16 +8,16 @@
 <div class="card"><span>Recontagens pendentes</span><strong data-indicador="recontagens" style="display:block;font-size:1.8rem">{{ resumo.recontagens }}</strong></div>
 </section>
 <p class="muted">Conferências em andamento ainda não foram finalizadas e enviadas. Produtos contados por conferência, somente na última rodada; recontagens pendentes também aguardam OK.</p>
-{% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
-{% if pode_criar %}<details class="card" id="nova-conferencia" {% if request.GET.nova == '1' %}open{% endif %}><summary>Nova conferência</summary><form method="post">{% csrf_token %}
+{% if erro %}<p class="erro" role="alert" data-criacao-rejeitada>{{ erro }}</p>{% endif %}
+{% if pode_criar %}<details class="card" id="nova-conferencia" {% if request.GET.nova == '1' or erro %}open{% endif %}><summary>Nova conferência</summary><form method="post" data-criar-conferencia>{% csrf_token %}
 <p class="muted">O título será gerado automaticamente com o número da conferência e a seleção escolhida.</p>
-<label>Selecionar por<select name="criterio"><option value="categoria">Categoria</option><option value="fornecedor">Fornecedor vinculado</option><option value="manual">Produtos selecionados</option></select></label>
-<div class="grid"><label>Categoria<select name="categoria"><option value="">Selecione</option>{% for categoria in categorias %}<option>{{ categoria }}</option>{% endfor %}</select></label>
-<label>Fornecedor<select name="fornecedor"><option value="">Selecione</option>{% for fornecedor in fornecedores %}<option value="{{ fornecedor.pk }}">{{ fornecedor.nome }}</option>{% endfor %}</select></label></div>
+<label>Selecionar por<select name="criterio"><option value="categoria" {% if criterio_criacao == 'categoria' %}selected{% endif %}>Categoria</option><option value="fornecedor" {% if criterio_criacao == 'fornecedor' %}selected{% endif %}>Fornecedor vinculado</option><option value="manual" {% if criterio_criacao == 'manual' %}selected{% endif %}>Produtos selecionados</option></select></label>
+<div class="grid"><label>Categoria<select name="categoria"><option value="">Selecione</option>{% for categoria in categorias %}<option {% if categoria_criacao == categoria %}selected{% endif %}>{{ categoria }}</option>{% endfor %}</select></label>
+<label>Fornecedor<select name="fornecedor"><option value="">Selecione</option>{% for fornecedor in fornecedores %}<option value="{{ fornecedor.pk }}" {% if fornecedor_criacao == fornecedor.pk|stringformat:'s' %}selected{% endif %}>{{ fornecedor.nome }}</option>{% endfor %}</select></label></div>
 <details><summary>Seleção manual de produtos</summary><label>Filtrar produtos<input type="search" id="busca-produtos" placeholder="Nome ou código"></label>
 <div id="produtos-manuais">{% for produto in produtos %}{% if not produto.conferido_recente %}{% include "inventario/produto_manual.html" %}{% endif %}{% endfor %}</div>
 <details><summary>Conferidos nas últimas 24 horas</summary>{% for produto in produtos %}{% if produto.conferido_recente %}{% include "inventario/produto_manual.html" %}{% endif %}{% endfor %}</details></details>
-<p class="muted">Será usado apenas o critério escolhido. A seleção e as regras de conversão ficam congeladas.</p><button>Criar conferência</button></form></details>{% endif %}
+<p class="muted">Será usado apenas o critério escolhido. A seleção e as regras de conversão ficam congeladas.</p><button data-processando="Criando conferência...">Criar conferência</button></form></details>{% endif %}
 <section aria-labelledby="titulo-em-andamento" id="conferencias-em-andamento"><h2 id="titulo-em-andamento">Conferências em andamento</h2>
 {% for inventario in em_andamento %}{% include 'inventario/lista_conferencia.html' %}{% empty %}<p class="muted">Nenhuma conferência em andamento.</p>{% endfor %}</section>
 <section aria-labelledby="titulo-historico" id="historico-conferencias"><h2 id="titulo-historico">Histórico de conferências finalizadas</h2>

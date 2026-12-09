@@ -1,10 +1,10 @@
 {
-  "published_commit": "71290f9f282ad5a01f24d7e7d63d311e200f87ab",
+  "published_commit": "f4e422f187c153b2da16fe739286595b8dd22ea7",
   "reviewed_changes": {
-    "inventario/ajustes_views.py": "45f413df99f0ee42608b4ed580c6622d930f0be14d233de333ddda2410f20df7",
-    "inventario/templates/inventario/ajustes.html": "b74a245cf2ab30ff08c1b99c9123cdd43c88007baee56a0f9e395688ff6dab3d",
-    "inventario/templates/inventario/situacao_atualizacao.html": "6e6dec68801dafa9fcbd039e3132359eb2838290368158c2efeb1c34a68f67ea",
-    "inventario/views.py": "ffb8c285fc2d5d1a3865db5def7af0cc26d532ab7085343913b7f1f9d1b694fb",
-    "inventario/tests_retroativa_painel.py": "b3a6e8a29210e305f088ad5856becb65be468e3ef6ff9f3253894d8aa53b2fb1"
+    "inventario/services.py": "042021a01198b9189ec8eafc9e5fcbeba17d315b7e382814deb4ddfc37dd7b88",
+    "inventario/views.py": "68726b715541fcb902a7ffe53ffd31dbadce1abedb111b5b712b9c181797c39d",
+    "inventario/templates/inventario/lista.html": "028857ff7145c417fb5fccad3b26cc8f919e0e206a1c4b6806bf4b6e10cb3b53",
+    "static/inventario/feedback.js": "6cf4bd467746946ccb72a72edd3d1690c5231d4ecd38c8918c4542ebd4023625",
+    "inventario/tests_criacao_fornecedor_feedback.py": "780eb2bd26a0a7dd7d6e28a4abf97b54c5d1c533a9c41da76918008b8540dedf"
   }
 }

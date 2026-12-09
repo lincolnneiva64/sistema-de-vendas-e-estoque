@@ -110,7 +110,11 @@ def criar_inventario(usuario, titulo=None, criterio=None, selecionados=None):
         raise ValueError("O nome selecionado excede o limite do título da conferência (160 caracteres).")
     inventario.save(update_fields=['titulo'])
     for produto in produtos:
-        item = ItemInventario.objects.create(inventario=inventario, produto=produto, cadastro=snapshot(produto), custo_base=produto.preco_compra)
+        try:
+            cadastro = snapshot(produto)
+        except ValueError as exc:
+            raise ValueError(f'Produto #{produto.pk}: {exc}') from exc
+        item = ItemInventario.objects.create(inventario=inventario, produto=produto, cadastro=cadastro, custo_base=produto.preco_compra)
         RodadaContagem.objects.create(item=item, numero=1)
     evento(inventario, "criado", usuario, quantidade=len(produtos))
     return inventario

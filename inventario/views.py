@@ -83,7 +83,7 @@ def lista(request):
             inventario = services.criar_inventario(request.user, None, criterio, selecionados)
             return redirect("inventario:detalhe", inventario.pk)
         except (ValueError, ObjectDoesNotExist) as exc:
-            erro = str(exc)
+            erro = f'Não foi possível criar a conferência. {exc} Nenhuma conferência foi criada.'
     produtos = services.produtos_disponiveis_para_inventario().order_by("nome")
     produtos_lista = list(produtos)
     recentes = conferidos_recentes([p.pk for p in produtos_lista])
@@ -96,6 +96,9 @@ def lista(request):
     return render(request, "inventario/lista.html", {
         "em_andamento": em_andamento,
         "finalizados": finalizados, "erro": erro,
+        "criterio_criacao": request.POST.get('criterio', 'categoria'),
+        "fornecedor_criacao": request.POST.get('fornecedor', ''),
+        "categoria_criacao": request.POST.get('categoria', ''),
         "categorias": produtos.exclude(categoria__isnull=True).exclude(categoria="").values_list("categoria", flat=True).distinct().order_by("categoria"),
         "fornecedores": Fornecedor.objects.filter(produtos_vinculados__ativo=True).distinct().order_by("nome"),
         "produtos": produtos_lista, "resumo": resumo_inicial(), "pode_criar": request.user.has_perm("inventario.gerenciar_inventario")})
