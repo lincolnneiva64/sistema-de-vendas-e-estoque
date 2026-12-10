@@ -1,6 +1,7 @@
 {% extends 'estoque/base.html' %}{% load static horarios_documentos horarios_recebimentos %}
 {% block title %}Recebimento confirmado{% endblock %}
 {% block content %}
+{% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 
 <style>
   .rcp-page {
@@ -538,6 +539,8 @@
       </p>
       {% horarios_recebimento operacao dinamico=True %}
     </header>
+    {% origens_rua operacao 'recebimento' %}
+    {% include 'estoque/includes/origem_modo_rua.html' with origens=operacao.origens_modo_rua detalhes=True %}
 
     {% if messages %}
       {% for message in messages %}
@@ -681,11 +684,13 @@
           <div class="rcp-route-box">
             <p class="rcp-route-title">Recebimentos do dia</p>
             <div class="rcp-route-history">
+              {% origens_rua historico_recebimentos_rota_dia 'recebimento' %}
               {% for item in historico_recebimentos_rota_dia %}
                 <div class="rcp-route-history-row {% if item.atual %}atual{% endif %}">
                   <span>{% instante_registro item.criado_em %}</span>
                   <span class="rcp-route-history-main">
                     <strong>{{ item.cliente_nome }}</strong>
+                    {% include 'estoque/includes/origem_modo_rua.html' with origens=item.origens_modo_rua %}
                     <span>{{ item.forma_pagamento }} &middot; {{ item.status_recibo }}</span>
                   </span>
                   <span class="rcp-route-history-value">{{ item.valor_recebido_formatado }}</span>

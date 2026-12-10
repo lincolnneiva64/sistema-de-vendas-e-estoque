@@ -1,6 +1,9 @@
 {% extends 'estoque/base.html' %}
+{% load static %}
 {% block title %}Entregas do Dia{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{% static 'estoque/gestao-pendencias-entrega.css' %}">
+<script src="{% static 'estoque/gestao-pendencias-entrega.js' %}" defer></script>
 <style>
   .entregas-page { color: #172033; padding: 18px 0 32px; }
   .entregas-shell { max-width: 1320px; margin: 0 auto; padding: 0 18px; }
@@ -179,6 +182,18 @@
   }
   .rota-title { margin: 0; color: #172033; font-size: 0.95rem; font-weight: 900; }
   .rota-status { color: #475569; font-size: 0.78rem; font-weight: 800; }
+  .entregas-status.rota-andamento { font-size: .88rem; font-weight: 800; padding: 6px 10px; border: 1.5px solid; }
+  .rota-andamento.aguardando { background: #fef3c7; color: #854d0e; border-color: #d97706; }
+  .rota-andamento.parcial { background: #dbeafe; color: #1e40af; border-color: #3b82f6; }
+  .rota-andamento.concluida { background: #dcfce7; color: #166534; border-color: #16a34a; }
+  .rota-andamento.substituida { background: #f1f5f9; color: #475569; border-color: #94a3b8; }
+  .planejamento-erro { color: #b91c1c; background: #fef2f2; border: 2px solid #dc2626; padding: 12px; border-radius: 9px; font-weight: 700; margin: 12px 0; }
+  .planejamento-processando { display:inline-block;width:12px;height:12px;margin-left:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:planejamento-girar .8s linear infinite; }
+  @keyframes planejamento-girar { to { transform:rotate(360deg); } }
+  .rota-progresso { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 700; color: #334155; }
+  .rota-progresso progress { width: 220px; max-width: 100%; height: 10px; accent-color: #d97706; }
+  .rota-progresso progress.parcial { accent-color: #2563eb; }
+  .rota-progresso progress.concluida { accent-color: #16a34a; }
   .rota-meta {
     display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
     color: #475569; font-size: 0.78rem; font-weight: 800;
@@ -291,15 +306,27 @@
           <h2 class="entregas-card-title">Preparar entrega</h2>
         </div>
         <div class="entregas-card-body">
-          <form class="entregas-form" method="post" data-create-form="rota" autocomplete="off">
+          <a class="entregas-btn soft" href="?data={{ data_entrega|date:'Y-m-d' }}{% if not historico_rotas %}&amp;historico=1{% endif %}">{% if historico_rotas %}Voltar às rotas vigentes{% else %}Histórico de rotas substituídas{% endif %}</a>
+          {% if erro_planejamento %}<div class="planejamento-erro" role="alert">⚠ {{ erro_planejamento }} Nenhuma rota foi criada ou modificada.</div>{% endif %}
+          <form class="entregas-form" method="post" data-create-form="rota" data-preservar-planejamento="{{ preservar_planejamento|yesno:'true,false' }}" autocomplete="off">
             {% csrf_token %}
+            <input type="hidden" name="operacao_planejamento" value="{{ operacao_planejamento }}">
+            <input type="hidden" name="planejamento" value="{{ dados_planejamento.planejamento|default:'criar' }}">
+            <input type="hidden" name="rota_alvo" value="{{ dados_planejamento.rota_alvo }}">
+            <input type="hidden" name="versao_rota" value="{{ dados_planejamento.versao_rota }}">
+            {% if editando_rota %}<strong>Editando rota #{{ editando_rota.id }}</strong>{% endif %}
+            {% if candidato_planejamento %}
+            <p>Rota #{{ candidato_planejamento.id }} sem uso registrado. A seleção abaixo será a composição completa da rota.</p>
+            <button type="button" class="entregas-btn primary" data-planejamento="editar" data-alvo="{{ candidato_planejamento.id }}" data-versao="{{ candidato_planejamento.versao }}">Atualizar rota #{{ candidato_planejamento.id }}</button>
+            <button type="button" class="entregas-btn soft" data-planejamento="substituir" data-alvo="{{ candidato_planejamento.id }}" data-versao="{{ candidato_planejamento.versao }}">Substituir rota #{{ candidato_planejamento.id }}</button>
+            {% endif %}
             <input type="hidden" name="acao" value="rota">
             <input type="hidden" name="data" value="{{ data_entrega|date:'Y-m-d' }}">
             <h3 class="entregas-form-title">Rota com varias entregas</h3>
             <div class="entregas-rota-tools">
               <div class="entregas-field">
                 <label for="nomeRota">Rota / localidade</label>
-                <input type="text" id="nomeRota" name="nome_rota" data-route-filter placeholder="Ex: Furo da Marinha">
+                <input type="text" id="nomeRota" name="nome_rota" value="{{ dados_planejamento.nome_rota }}" data-route-filter placeholder="Ex: Furo da Marinha">
                 <span class="entregas-field-hint">Digite o nome completo da rota. Ex.: Furo da Marinha</span>
               </div>
             </div>
@@ -313,8 +340,8 @@
                       data-pendencia-row
                       data-pendencia-search="{{ pendencia.localidade }} {{ pendencia.cliente }} {{ pendencia.produto }} {{ pendencia.origem }}"
                     >
-                      <input type="checkbox" name="pendencias_rota" value="{{ pendencia.id }}" hidden autocomplete="off" data-pendencia-checkbox>
-                      <input type="hidden" name="ordem_pendencia_{{ pendencia.id }}" value="" data-pendencia-order>
+                      <input type="checkbox" name="pendencias_rota" value="{{ pendencia.id }}" {% if pendencia.planejamento_selecionada %}checked{% endif %} hidden autocomplete="off" data-pendencia-checkbox>
+                      <input type="hidden" name="ordem_pendencia_{{ pendencia.id }}" value="{{ pendencia.planejamento_ordem }}" data-pendencia-order>
                       <div class="rota-pendencia-main">
                         {{ pendencia.cliente }} - {{ pendencia.produto }} - {{ pendencia.quantidade }} {{ pendencia.unidade }}
                         <span class="rota-pendencia-meta">Origem: {{ pendencia.origem }} - {{ pendencia.data|date:"d/m/Y" }}</span>
@@ -351,7 +378,7 @@
                       >
                         <td>
                           <label class="entregas-check">
-                            <input type="checkbox" name="vendas_rota" value="{{ venda.id }}" autocomplete="off" data-route-checkbox>
+                            <input type="checkbox" name="vendas_rota" value="{{ venda.id }}" {% if venda.planejamento_selecionada %}checked{% endif %} autocomplete="off" data-route-checkbox>
                             <span>#{{ venda.id }}</span>
                           </label>
                         </td>
@@ -360,7 +387,7 @@
                           {{ venda.cliente.bairro|default:"-" }}{% if venda.cliente.cidade %} - {{ venda.cliente.cidade }}{% endif %}
                         </td>
                         <td>
-                          <input class="entregas-ordem" type="number" name="ordem_{{ venda.id }}" value="" min="1" readonly data-route-order>
+                          <input class="entregas-ordem" type="number" name="ordem_{{ venda.id }}" value="{{ venda.planejamento_ordem }}" min="1" readonly data-route-order>
                           <span class="entregas-ordem-label" data-route-order-label>Sem ordem</span>
                         </td>
                       </tr>
@@ -389,10 +416,10 @@
             <p class="entregas-form-feedback warning" data-client-feedback aria-live="polite"></p>
             <div class="entregas-field" style="margin-top: 8px;">
               <label for="obsRota">Observacao</label>
-              <textarea id="obsRota" name="observacao" placeholder="Opcional"></textarea>
+              <textarea id="obsRota" name="observacao" placeholder="Opcional">{{ dados_planejamento.observacao }}</textarea>
             </div>
             <div class="rota-form-actions">
-              <button type="submit" class="entregas-btn success" data-loading-text="Criando rota...">Criar rota</button>
+              <button type="submit" class="entregas-btn success" data-loading-text="Salvando planejamento...">{% if dados_planejamento.planejamento == 'editar' %}Salvar alterações{% else %}Criar rota{% endif %}</button>
               <button type="button" class="entregas-btn soft btn-pressionavel" data-route-clear>Limpar rota</button>
             </div>
           </form>
@@ -400,6 +427,7 @@
           <form class="entregas-form" method="post" data-create-form="unitaria"{% if messages %}{% for message in messages %}{% if 'entrega-unitaria' in message.tags and 'success' in message.tags %} data-created-success="true"{% endif %}{% endfor %}{% endif %}>
             {% csrf_token %}
             <input type="hidden" name="acao" value="unitaria">
+            <input type="hidden" name="operacao_planejamento" value="{{ operacao_unitaria }}">
             <input type="hidden" name="data" value="{{ data_entrega|date:'Y-m-d' }}">
             <h3 class="entregas-form-title">Entrega unitaria</h3>
             <div class="entregas-field">
@@ -433,7 +461,7 @@
           <section class="entregas-card entregas-pendencias-card">
             <div class="entregas-card-head">
               <h2 class="entregas-card-title">Pendencias abertas</h2>
-              <span class="entregas-muted">{{ total_pendencias_entrega }} pendencia(s)</span>
+              <span class="entregas-muted" data-total-pendencias>{{ total_pendencias_entrega }} pendencia(s)</span>
             </div>
             <div class="entregas-card-body">
               <p class="entregas-pendencias-text">Existem pendencias de entrega abertas. Ao montar uma nova rota, o sistema podera sugerir pendencias relacionadas a rota/localidade.</p>
@@ -502,15 +530,21 @@
                         <h3 class="rota-title">#{{ rota.id }} - {% if rota.observacao|slice:":6" == "Rota: " %}{{ rota.observacao|slice:"6:"|linebreaksbr }}{% else %}{{ rota.get_tipo_display }}{% endif %}</h3>
                         <div class="rota-meta">
                           <span>{{ rota.data|date:"d/m/Y" }}</span>
-                          <span class="entregas-status">{{ rota.get_status_display }}</span>
+                          <span class="entregas-status rota-andamento {{ rota.andamento.codigo }}" data-rota-andamento="{{ rota.id }}">{{ rota.andamento.texto }}</span>
                           <span>{{ rota.itens_entrega|length }} venda(s)</span>
                         </div>
+                        {% if not historico_rotas %}<div class="rota-progresso" data-rota-progresso="{{ rota.id }}">
+                          <span data-progresso-contador>{{ rota.andamento.concluidas }} de {{ rota.andamento.total }} entregas concluídas</span>
+                          <progress class="{{ rota.andamento.codigo }}" value="{{ rota.andamento.concluidas }}" max="{{ rota.andamento.total|default:1 }}" aria-label="Progresso das entregas da rota #{{ rota.id }}"></progress>
+                        </div>{% endif %}
+                        {% if rota.substituicao %}<p>Substituída pela rota <a href="{% url 'estoque:entrega_rota_detalhe' rota.substituicao.vigente_id %}">#{{ rota.substituicao.vigente_id }}</a> em {{ rota.substituicao.em|date:'d/m/Y H:i' }}, por {{ rota.substituicao.usuario }}. Histórico preservado.</p>{% endif %}
                       </div>
                       <div class="rota-actions">
                         <a class="entregas-btn soft" href="{% url 'estoque:entrega_rota_detalhe' rota.id %}">Ver detalhes</a>
-                        <a class="entregas-btn primary" href="{{ rota.checklist_path }}" data-route-checklist-link data-rota-id="{{ rota.id }}">Abrir checklist</a>
+                        {% if not historico_rotas %}<a class="entregas-btn primary" href="{{ rota.checklist_path }}" data-route-checklist-link data-rota-id="{{ rota.id }}">Abrir checklist</a>{% endif %}
+                        {% if rota.pode_editar and not rua_shell and request.user.is_superuser %}<a class="entregas-btn soft" data-gestao-editar href="?data={{ data_entrega|date:'Y-m-d' }}&amp;editar_rota={{ rota.id }}">Editar rota</a>{% endif %}
                         {% if rota.pode_excluir %}
-                          <form class="rota-delete-form" method="post" action="{% url 'estoque:entrega_rota_excluir' rota.id %}" data-delete-route-form>
+                          <form class="rota-delete-form" method="post" action="{% url 'estoque:entrega_rota_excluir' rota.id %}" data-delete-route-form data-gestao-excluir>
                             {% csrf_token %}
                             <input type="hidden" name="data" value="{{ data_entrega|date:'Y-m-d' }}">
                             <button type="submit" class="entregas-btn danger">Excluir rota</button>
@@ -518,7 +552,8 @@
                         {% endif %}
                       </div>
                     </div>
-                    {% if rota.status != rota.STATUS_CONCLUIDA %}
+                    {% if not historico_rotas %}{% include 'estoque/includes/rota_pendencias.html' %}{% endif %}
+                    {% if rota.status != rota.STATUS_CONCLUIDA and not historico_rotas %}
                       <div class="rota-send-checklist" data-rota-id="{{ rota.id }}" data-checklist-url="{{ rota.checklist_url }}">
                         <div class="rota-send-fields">
                           <select class="rota-send-select" data-rota-id="{{ rota.id }}">
@@ -876,9 +911,20 @@
       applyRouteFilter();
     }
 
-    resetRouteDraftSelection();
+    if (routeForm && routeForm.dataset.preservarPlanejamento === 'true') {
+      updateRouteOrder(); applyRouteFilter();
+    } else { resetRouteDraftSelection(); }
+    document.querySelectorAll('[data-planejamento]').forEach(function(button) {
+      button.addEventListener('click', function() {
+        if (!window.confirm('Confirmar ' + (button.dataset.planejamento === 'editar' ? 'atualização' : 'substituição') + ' da rota #' + button.dataset.alvo + ' pela seleção completa abaixo?')) return;
+        routeForm.elements.planejamento.value = button.dataset.planejamento;
+        routeForm.elements.rota_alvo.value = button.dataset.alvo;
+        routeForm.elements.versao_rota.value = button.dataset.versao;
+        routeForm.requestSubmit();
+      });
+    });
     window.addEventListener("pageshow", function (event) {
-      if (event.persisted) {
+      if (event.persisted && routeForm.dataset.preservarPlanejamento !== 'true') {
         resetRouteDraftSelection();
       }
     });
@@ -987,6 +1033,7 @@
       }
 
       form.addEventListener("submit", function (event) {
+        if (form.dataset.enviando === 'true') { event.preventDefault(); return; }
         var mensagem = "";
 
         if (tipo === "unitaria") {
@@ -1024,7 +1071,12 @@
           feedback.classList.remove("has-message");
         }
         if (button) {
+          form.dataset.enviando = 'true';
+          form.querySelectorAll('[data-planejamento]').forEach(function(choice) { choice.disabled = true; });
           button.textContent = button.dataset.loadingText || "Criando...";
+          var indicador = document.createElement('span');
+          indicador.className = 'planejamento-processando'; indicador.setAttribute('aria-hidden','true');
+          button.appendChild(indicador);
           button.disabled = true;
         }
       });

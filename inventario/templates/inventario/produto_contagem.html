@@ -1,5 +1,5 @@
 {% load horarios_documentos l10n %}
-<article class="card{% if produto.conferido %} produto-conferido{% endif %}" id="produto-{{ produto.id }}" data-ordem="{{ forloop.counter0 }}"><h2>{{ produto.nome }}</h2><p class="muted">{{ produto.codigo }}</p>
+<article class="card{% if produto.conferido %} produto-conferido{% endif %}" id="produto-{{ produto.id }}" data-ordem="{{ forloop.counter0|unlocalize }}" data-classe="{{ produto.classe }}"><h2>{{ produto.nome }}</h2><p class="muted">{{ produto.codigo }}</p>
 <p class="estado-produto" role="status">{% if produto.conferido %}Conferido{% endif %}</p>
 <p class="quantidade-confirmada">{% if produto.ultimo_ok %}Último OK salvo: {{ produto.ultimo_ok.embalagens }} {{ produto.base }}{% if produto.fracionado or produto.avulsos_fisicos %} + {{ produto.ultimo_ok.avulsos }} {{ produto.secundaria }} avulsos{% endif %}{% endif %}</p>
 <p>Confirmação registrada: <strong data-horario-ultimo-ok style="color:#1e293b;font-size:12px;font-weight:700">{% instante_registro produto.ultimo_ok.ok_em %}</strong></p>

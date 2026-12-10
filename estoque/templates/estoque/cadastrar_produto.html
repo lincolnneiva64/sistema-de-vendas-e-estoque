@@ -958,6 +958,22 @@ select.campo-obrigatorio-piscando:focus,
     box-shadow: 0 0 0 0.18rem rgba(220, 53, 69, 0.18) !important;
 }
 
+#unidade_fracionada_visual[aria-invalid="true"],
+#fator_visual[aria-invalid="true"],
+#unidade_fracionada_visual[aria-invalid="true"] + .produto-mobile-select-trigger {
+    border-color: #dc3545 !important;
+}
+
+#erro-unidades-iguais, #erro-fator-conversao {
+    color: #b02a37;
+    font-weight: 700;
+    margin-top: 6px;
+}
+
+#erro-unidades-iguais::before, #erro-fator-conversao::before {
+    content: "⚠ ";
+}
+
 </style>
 
 
@@ -1631,7 +1647,7 @@ prepararSelectsMobileProduto();
 const campos = Array.from(
     form?.querySelectorAll("input, select, textarea, .produto-mobile-select-trigger") || []
 ).filter(campo => campo.type !== "hidden" && campo.id !== "id_criar_mais_produtos");
-    const campoNome = campos[0];
+    const campoNome = document.getElementById("id_nome");
     const campoPrecoCompra = document.getElementById("id_preco_compra");
     const campoPrecoCompraFracionado = document.getElementById("id_preco_compra_fracionado");
 
@@ -1659,8 +1675,8 @@ const campoPercentualPrazoFracionado = document.getElementById("percentual_prazo
 const campoPrecoVistaFracionado = document.getElementById("preco_vista_fracionado");
 const campoPrecoPrazoFracionado = document.getElementById("preco_prazo_fracionado");
 const criarMaisProdutos = document.getElementById("id_criar_mais_produtos");
-if (criarMaisProdutos?.checked) {
-    setTimeout(() => campoNome?.focus(), 80);
+if (criarMaisProdutos?.checked && (document.activeElement === document.body || document.activeElement === campoNome)) {
+    campoNome?.focus();
 }
 
     function isProdutoMobileSelectAtivo() {
@@ -1942,8 +1958,11 @@ camposFracionados.forEach(campo => {
         campoNome.insertAdjacentElement("afterend", erroNome);
     }
 
+    let versaoConsultaNome = 0;
+    let validacaoNomePendente = null;
     async function verificarNomeDuplicado() {
         const nome = campoNome.value.trim();
+        const versao = ++versaoConsultaNome;
 
         if (!nome) {
             erroNome.innerText = "";
@@ -1954,23 +1973,26 @@ camposFracionados.forEach(campo => {
             const produtoId = "{{ form.instance.pk|default_if_none:'' }}";
 const response = await fetch("{% url 'estoque:verificar_produto' %}?nome=" + encodeURIComponent(nome) + "&produto_id=" + encodeURIComponent(produtoId));
             const data = await response.json();
+            if (versao !== versaoConsultaNome || campoNome.value.trim() !== nome) return null;
 
             if (data.existe) {
                 erroNome.innerText = "Já existe um produto com esse nome.";
-                campoNome.focus();
-                campoNome.select();
+                if (document.activeElement === campoNome) campoNome.select();
                 return true;
             } else {
                 erroNome.innerText = "";
                 return false;
             }
         } catch (error) {
+            if (versao !== versaoConsultaNome || campoNome.value.trim() !== nome) return null;
             erroNome.innerText = "";
             return false;
         }
     }
 
     campoNome.addEventListener("input", function () {
+        versaoConsultaNome++;
+        validacaoNomePendente = null;
         erroNome.innerText = "";
     });
             function vincularEventos(campo, callback) {
@@ -2113,6 +2135,15 @@ atualizarVisibilidadeFracionado();
 }
         if (e.key === "Enter") {
             e.preventDefault();
+            if (campo.id === "id_codigo" && !campo.required) {
+                e.stopPropagation();
+                const categoria = document.getElementById("id_categoria");
+                const destino = isProdutoMobileSelectAtivo()
+                    ? document.querySelector('[data-produto-select-trigger="id_categoria"]')
+                    : categoria;
+                (destino || categoria)?.focus();
+                return;
+            }
 if (campo.id && (campo.id.includes("preco") || campo.id.includes("compra"))) {
     const valor = String(campo.value || "").replace(",", ".").trim();
 
@@ -2148,9 +2179,19 @@ if (campo.tagName === "SELECT") {
         return;
     }
 }
-            if (index === 0) {
-                const duplicado = await verificarNomeDuplicado();
-                if (duplicado) {
+            if (campo === campoNome) {
+                if (!campoNome.reportValidity()) return;
+                const nome = campoNome.value;
+                if (!validacaoNomePendente || validacaoNomePendente.nome !== nome) {
+                    validacaoNomePendente = {nome, promessa: verificarNomeDuplicado()};
+                }
+                const consulta = validacaoNomePendente;
+                const duplicado = await consulta.promessa;
+                // Uma resposta antiga nunca deve desfazer a navegação do usuário.
+                if (validacaoNomePendente !== consulta) return;
+                validacaoNomePendente = null;
+                if (campoNome.value !== nome || document.activeElement !== campoNome) return;
+                if (duplicado !== false) {
                     return;
                 }
             }
@@ -2990,6 +3031,7 @@ document.addEventListener("DOMContentLoaded", function () {
         <div class="bloco-estoque-item">
           <label for="fator_visual">Fator de conversão</label>
           <input type="text" id="fator_visual" inputmode="decimal">
+          <div id="erro-fator-conversao" class="campo-erro" role="alert" hidden></div>
         </div>
 
         <div class="bloco-estoque-item" id="item-qtd-fracionada">
@@ -3025,6 +3067,7 @@ document.addEventListener("DOMContentLoaded", function () {
         <div class="bloco-estoque-item" id="item-unidade-fracionada">
           <label for="unidade_fracionada_visual">Unidade fracionada</label>
           <select id="unidade_fracionada_visual"></select>
+          <div id="erro-unidades-iguais" class="campo-erro" role="alert" hidden></div>
           <button type="button"
                   class="btn-unidade-nao-encontrada"
                   data-unidade-destino="unidade_fracionada_visual">
@@ -3078,6 +3121,22 @@ document.addEventListener("DOMContentLoaded", function () {
       var unFrac = textoUnidadeSelecionada(unidadeFracionadaVisual, campoUnidadeFracionada, "unidade fracionada");
       var fator = numero(fatorVisual.value);
       var fracionado = vendeFracionadoAtivo(vendeFracionadoVisual);
+      var unidadesIguais = fracionado && unidadeCompraVisual.value !== "" &&
+        unidadeCompraVisual.value === unidadeFracionadaVisual.value;
+      var mensagemUnidades = unidadesIguais ? "A unidade fracionada deve ser diferente da unidade de compra." : "";
+      unidadeFracionadaVisual.setCustomValidity(mensagemUnidades);
+      unidadeFracionadaVisual.setAttribute("aria-invalid", String(unidadesIguais));
+      var erroUnidades = document.getElementById("erro-unidades-iguais");
+      erroUnidades.textContent = mensagemUnidades;
+      erroUnidades.hidden = !unidadesIguais;
+      var fatorInvalido = fracionado && (!Number.isFinite(fator) || fator <= 0);
+      var mensagemFator = fatorInvalido ? "Informe um fator de conversão maior que zero." : "";
+      fatorVisual.required = fracionado;
+      fatorVisual.setCustomValidity(mensagemFator);
+      fatorVisual.setAttribute("aria-invalid", String(fatorInvalido));
+      var erroFator = document.getElementById("erro-fator-conversao");
+      erroFator.textContent = mensagemFator;
+      erroFator.hidden = !fatorInvalido;
 
       document.getElementById("label-qtd-principal").textContent = "Estoque em " + unCompra;
       document.getElementById("label-qtd-fracionada").textContent = "Estoque em " + unFrac;
@@ -3257,6 +3316,21 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     carregarDosReais();
+    // Capture antes dos handlers de gravação/prévia, inclusive nos selects mobile.
+    document.addEventListener("submit", function (event) {
+      if (event.target.id !== "form-produto") return;
+      atualizarLabelsEVisibilidade();
+      var campoInvalido = [fatorVisual, unidadeFracionadaVisual].find(function (campo) {
+        return campo.validationMessage;
+      });
+      if (campoInvalido) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var trigger = campoInvalido.nextElementSibling;
+        if (trigger && trigger.classList.contains("produto-mobile-select-trigger")) trigger.focus();
+        else campoInvalido.focus();
+      }
+    }, true);
   }
 
   window.addEventListener("load", iniciarBlocoEstoqueOrganizado);

@@ -90,7 +90,7 @@ def preparar(user, environment, device_id, *,agrupar=False):
             'id','cliente_id','cliente__nome','data_pedido','data_prevista_entrega','status','total','observacao','atualizado_em'))
         itens_pedido=list(m.ItemPedido.objects.filter(pedido_id__in=[p['id'] for p in pedidos]).values(
             'id','pedido_id','produto_id','produto__nome','quantidade','unidade','preco_unitario','valor_total','observacao'))
-        entregas=list(m.EntregaRotaItem.objects.filter(entrega_concluida=False,
+        entregas=list(m.EntregaRotaItem.objects.exclude(rota__status=m.EntregaRota.STATUS_SUBSTITUIDA).filter(entrega_concluida=False,
             status__in=('pendente','carregada','parcial'),venda__cancelada=False).order_by('rota_id','ordem_entrega','pk').values(
             'id','rota_id','rota__data','rota__status','venda_id','venda__cliente_id','venda__cliente__nome',
             'status','ordem_entrega','observacao','conferido_cliente'))

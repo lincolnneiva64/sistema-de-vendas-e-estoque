@@ -25,6 +25,11 @@ class OperacaoSincronizacao(models.Model):
     declared_operator = models.CharField(max_length=140, default="", db_default="", blank=True)
 
     class Meta:
+        indexes = [models.Index(
+            models.F("type"), models.fields.json.KeyTransform("record_id", "resultado"),
+            condition=models.Q(status="confirmada", type__in=["modo_rua.pedido", "modo_rua.recebimento", "modo_rua.checklist_entrega"]),
+            name="offline_rua_registro_idx",
+        )]
         constraints = [models.CheckConstraint(
             condition=((models.Q(origin="authenticated", actor__isnull=False, local_owner="") & ~models.Q(type="venda_local"))
                        | (models.Q(origin="local", type="venda_local", local_owner__regex=r"^[0-9a-f]{64}$")

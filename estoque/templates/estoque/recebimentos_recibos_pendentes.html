@@ -1,6 +1,7 @@
 {% extends 'estoque/base.html' %}{% load horarios_documentos horarios_recebimentos %}
 {% block title %}Recibos pendentes{% endblock %}
 {% block content %}
+{% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 
 <style>
   .recibos-page {
@@ -294,6 +295,7 @@
     </header>
 
     <section class="recibos-lista" id="recibosPendentesLista" aria-label="Recibos pendentes">
+      {% origens_rua pendencias 'recebimento' 'operacao' %}
       {% for pendencia in pendencias %}
         <article
           class="recibo-card"
@@ -305,6 +307,7 @@
           <div class="recibo-head">
             <div>
               <h2 class="recibo-cliente">{{ pendencia.cliente_nome }}</h2>
+              {% include 'estoque/includes/origem_modo_rua.html' with origens=pendencia.operacao.origens_modo_rua %}
               <span class="recibo-status">{{ pendencia.operacao.get_status_recibo_display }}</span>
             </div>
             <div class="recibo-valor">{{ pendencia.valor_recebido_formatado }}</div>

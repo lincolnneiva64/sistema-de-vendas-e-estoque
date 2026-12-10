@@ -1,5 +1,5 @@
 // Refresh modules inherited from upstream, including independent sales drafts.
-const CACHE = 'offline-pilot-shell-v55-rua-preparacao-idempotente';
+const CACHE = 'offline-pilot-shell-v57-checklist-observacoes';
 if(typeof importScripts==='function')importScripts('/static/offline/rua-conteudo.js');
 let ruaEnabled = false;
 // A inicialização local pertence ao contexto real de Service Worker. Sem suas
@@ -231,7 +231,16 @@ async function ruaRequest(request,url,active){
         const dia=valida?informada:data.entregas_dia_padrao;
         if(!data.entregas_dia_datas.includes(dia))return ruaUnavailable(request,'Esta data não está disponível na carga atual. Nenhuma consulta foi enviada ao servidor.');
         const pagina=await ruaPage(cache,'/entregas/?data='+dia,data,false);
-        return pagina||ruaUnavailable(request,'A consulta desta data está incompleta. Carregue novamente o Modo Rua.');
+        if(!pagina)return ruaUnavailable(request,'A consulta desta data está incompleta. Carregue novamente o Modo Rua.');
+        const locais=await ruaChecklistsLocais(active);
+        const byId=new Map(locais.filter(l=>!l.nao_descarregar&&!l.arquivado_descarga).map(l=>[l.bloco_id,l]));
+        const andamentos={};
+        const rotasDia=new Set(data.entregas.filter(e=>e.rota__data===dia).map(e=>String(e.rota_id)));
+        for(const id of rotasDia){const rota=data.checklists_operacionais?.[id];if(rota)andamentos[id]=RuaChecklists.progress(rota.blocos.map(b=>RuaChecklists.state(b,byId.get(b.id))),rota.progresso_delegado);}
+        let html=await pagina.text();
+        const raw=JSON.stringify(andamentos).replace(/</g,'\\u003c');
+        html=html.replace('</head>',()=>'<script id="rua-andamento-entregas" type="application/json">'+raw+'</script></head>');
+        return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
     }
     const response=await ruaPage(cache,normalized,data);
     if(response){
@@ -292,14 +301,18 @@ async function ruaFinancas(active,base){
     return {data:{...base,contas,clientes_interface},ledgers};
 }
 
-async function ruaChecklistConfig(active,data,rota,bloco){
- const ledgers=await new Promise((resolve,reject)=>{
+async function ruaChecklistsLocais(active){
+ return new Promise((resolve,reject)=>{
   const r=indexedDB.open('vendas-offline-pilot',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{
    const db=r.result,tx=db.transaction('snapshots'),prefix='modo-rua:checklist:'+JSON.stringify([active.environment_id,active.actor_id,active.device_id])+':';
    const get=tx.objectStore('snapshots').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
             get.onsuccess=()=>resolve(get.result.filter(l=>!l.arquivado_descarga));get.onerror=()=>reject(get.error);tx.oncomplete=()=>db.close();
   };
  });
+}
+
+async function ruaChecklistConfig(active,data,rota,bloco){
+ const ledgers=await ruaChecklistsLocais(active);
  const byId=new Map(ledgers.filter(l=>!l.nao_descarregar&&!l.arquivado_descarga).map(l=>[l.bloco_id,l]));
  return {carga_id:active.carga_id,rota_id:Number(rota),bloco_id:bloco?Number(bloco):null,
   pode_salvar:['estoque.view_entregarota','estoque.change_entregachecklistitem'].every(p=>data.permissions.includes(p)),

@@ -8,6 +8,8 @@ const environment = indicator?.dataset.environment;
 let connected = false, probing = null;
 function showConnection(ok) {
     connected = ok;
+    const aviso = document.getElementById('checklist-online-only');
+    if (aviso) aviso.hidden = ok;
     if (indicator) {
         const offline = !ok && navigator.onLine === false;
         indicator.dataset.connection = indicator.dataset.state = ok ? 'online' : 'offline';

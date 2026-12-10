@@ -1095,10 +1095,12 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
         EntregaChecklistItem.objects.filter(
             rota_item__is_pendencia=True,
             rota_item__origem_pendencia_id__isnull=False,
-        ).values_list("rota_item__origem_pendencia_id", "item_venda_id")
+        ).exclude(rota_item__rota__status=EntregaRota.STATUS_SUBSTITUIDA).exclude(
+            rota_item__status=EntregaRotaItem.STATUS_CANCELADA).values_list("rota_item__origem_pendencia_id", "item_venda_id")
     )
     itens_rota = (
         EntregaRotaItem.objects.select_related("rota", "venda", "venda__cliente", "origem_pendencia")
+        .exclude(rota__status=EntregaRota.STATUS_SUBSTITUIDA)
         .prefetch_related("checklist_itens__item_venda__produto")
         .order_by("-rota__data", "-rota_id", "ordem_entrega", "id")
     )
@@ -1128,10 +1130,7 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
         if itens_pendentes:
             for checklist in itens_pendentes:
                 item_venda = checklist.item_venda
-                if (
-                    not item_rota.is_pendencia
-                    and (item_rota.id, item_venda.id if item_venda else None) in pendencias_reprogramadas
-                ):
+                if (item_rota.id, item_venda.id if item_venda else None) in pendencias_reprogramadas:
                     continue
                 cliente = item_rota.venda.cliente
                 produto = item_venda.produto.nome if item_venda and item_venda.produto else "Produto nao identificado"
@@ -1395,7 +1394,7 @@ def checklists_validos_rota_item(item_rota, *, checklists_por_origem=None):
 
 
 def entrega_rota_item_ativo(item_rota):
-    return item_rota.status != EntregaRotaItem.STATUS_CANCELADA and not item_rota.venda.cancelada
+    return item_rota.rota.status != EntregaRota.STATUS_SUBSTITUIDA and item_rota.status != EntregaRotaItem.STATUS_CANCELADA and not item_rota.venda.cancelada
 
 
 def calcular_total_itens_venda(venda, excluir_item_id=None):
@@ -21586,8 +21585,40 @@ def conta_receber_receber(request, pk):
 
 @ensure_csrf_cookie
 def entregas_dia(request):
+    from uuid import uuid4
+    from .services import planejamento_rotas as planejamento
+    from .services import gestao_pendencias_entrega as gestao
+    if request.method == 'POST' and request.POST.get('acao') == 'gestao_pendencia':
+        try:
+            resultado = gestao.executar(usuario=request.user, post=request.POST)
+        except ValueError as exc:
+            return JsonResponse({'erro':str(exc), 'realizada':False}, status=409)
+        rota = get_object_or_404(EntregaRota.objects.prefetch_related(
+            'itens__venda__cliente','itens__checklist_itens__item_venda'), pk=resultado['rota_origem_id'])
+        from .services.andamento_entregas import preparar_andamento
+        preparar_andamento([rota])
+        gestao.preparar_cards([rota])
+        html = render_to_string('estoque/includes/rota_pendencias.html',
+            {'rota':rota, 'hoje_gestao':timezone.localdate()}, request=request)
+        return JsonResponse(dict(resultado, realizada=True, html=html, andamento=rota.andamento,
+            planejamento_bloqueado=rota.tem_reprogramacoes or not rota_pode_ser_excluida(rota),
+            total_pendencias=len(listar_pendencias_entrega())))
+    erro_planejamento = candidato_planejamento = editando = None
+    dados_planejamento = request.POST.copy()
+    historico = request.method == 'GET' and request.GET.get('historico') == '1'
+    if request.method == 'GET' and request.GET.get('editar_rota', '').isdigit():
+        try:
+            editando, versao_rota = planejamento.preparar_edicao(int(request.GET['editar_rota']), request.user)
+            dados_planejamento.update({'nome_rota': (editando.observacao or '').split('\n')[0].removeprefix('Rota: '),
+                'observacao': '\n'.join((editando.observacao or '').split('\n')[1:]),
+                'planejamento': 'editar', 'rota_alvo': str(editando.pk), 'versao_rota': versao_rota})
+            dados_planejamento.setlist('vendas_rota', [str(b.venda_id) for b in editando.itens.all()])
+            for b in editando.itens.all(): dados_planejamento[f'ordem_{b.venda_id}'] = str(b.ordem_entrega)
+        except planejamento.ErroPlanejamento as exc:
+            erro_planejamento = str(exc)
+            editando = None
     hoje = timezone.localdate()
-    data_texto = (request.POST.get("data") if request.method == "POST" else request.GET.get("data", "")).strip()
+    data_texto = (request.POST.get("data", "") if request.method == "POST" else request.GET.get("data", "")).strip()
     data_entrega = parse_date(data_texto) if data_texto else hoje
     if not data_entrega:
         data_entrega = hoje
@@ -21608,23 +21639,14 @@ def entregas_dia(request):
                 messages.warning(request, "Selecione uma venda valida para criar a entrega.", extra_tags="entrega-unitaria")
                 return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}")
 
-            if EntregaRotaItem.objects.filter(venda=venda).exists():
-                messages.warning(request, "Essa venda ja possui entrega criada.", extra_tags="entrega-unitaria")
+            try:
+                resultado = planejamento.salvar(usuario=request.user, data=data_entrega,
+                    tipo=EntregaRota.TIPO_UNITARIA, observacao=observacao,
+                    sequencia=[('normal', venda, None)], post=request.POST)
+                messages.success(request, resultado['mensagem'], extra_tags='entrega-unitaria')
                 return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}")
-
-            with transaction.atomic():
-                rota = EntregaRota.objects.create(
-                    data=data_entrega,
-                    tipo=EntregaRota.TIPO_UNITARIA,
-                    observacao=observacao,
-                )
-                EntregaRotaItem.objects.create(
-                    rota=rota,
-                    venda=venda,
-                    ordem_entrega=1,
-                )
-            messages.success(request, f"Entrega unitaria #{rota.id} criada para a venda #{venda.id}.", extra_tags="entrega-unitaria")
-            return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}")
+            except planejamento.ErroPlanejamento as exc:
+                erro_planejamento = str(exc)
 
         if acao == "rota":
             nome_rota = request.POST.get("nome_rota", "").strip()
@@ -21732,55 +21754,19 @@ def entregas_dia(request):
                 for _, ___, checklists_pendencia in pendencias_por_cliente.get(chave_cliente, []):
                     sequencia_rota.append(("pendencia", checklists_pendencia[0].rota_item.venda, checklists_pendencia))
 
-            with transaction.atomic():
-                from .services.regularizacao_pendencias_entrega import validar_reprogramacao
-                if not validar_reprogramacao(pendencia_ids_selecionados):
-                    messages.warning(request, "As pendências selecionadas mudaram ou foram regularizadas. Atualize a lista antes de criar a rota.", extra_tags="rota-entrega")
-                    return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}")
-                rota = EntregaRota.objects.create(
-                    data=data_entrega,
-                    tipo=EntregaRota.TIPO_ROTA,
-                    observacao=observacao_rota,
-                )
-                for ordem_entrega, (tipo_item, venda, checklists_origem) in enumerate(sequencia_rota, start=1):
-                    if tipo_item == "normal":
-                        EntregaRotaItem.objects.create(
-                            rota=rota,
-                            venda=venda,
-                            ordem_entrega=ordem_entrega,
-                        )
-                        continue
-
-                    checklists_para_criar = checklists_pendencia_selecionados(
-                        checklists_origem,
-                        pendencia_ids_selecionados,
-                    )
-                    if not checklists_para_criar:
-                        continue
-
-                    origem = checklists_origem[0].rota_item
-                    item_pendencia = EntregaRotaItem.objects.create(
-                        rota=rota,
-                        venda=venda,
-                        ordem_entrega=ordem_entrega,
-                        is_pendencia=True,
-                        origem_pendencia=origem,
-                        observacao=(
-                            f"Pendencia incluida da rota #{origem.rota_id} "
-                            f"em {origem.rota.data:%d/%m/%Y}."
-                        ),
-                    )
-                    EntregaChecklistItem.objects.bulk_create([
-                        EntregaChecklistItem(rota_item=item_pendencia, item_venda=checklist.item_venda)
-                        for checklist in checklists_para_criar
-                    ])
-            total_entregas = len(sequencia_rota)
-            messages.success(request, f"Rota #{rota.id} criada com {total_entregas} entrega(s).", extra_tags="rota-entrega")
-            return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}&rota_criada={rota.id}#rota-{rota.id}")
+            try:
+                resultado = planejamento.salvar(usuario=request.user, data=data_entrega,
+                    tipo=EntregaRota.TIPO_ROTA, observacao=observacao_rota,
+                    sequencia=sequencia_rota, post=request.POST)
+                messages.success(request, resultado['mensagem'], extra_tags='rota-entrega')
+                return redirect(f"{reverse('estoque:entregas_dia')}?data={data_entrega.isoformat()}&rota_criada={resultado['record_id']}#rota-{resultado['record_id']}")
+            except planejamento.ErroPlanejamento as exc:
+                erro_planejamento = str(exc)
+                candidato_planejamento = exc.candidato
 
     vendas_lista = list(
         Venda.objects.select_related("cliente")
-        .filter(data_venda=data_entrega)
+        .filter(Q(data_venda=data_entrega) | Q(pk__in=[int(i) for i in dados_planejamento.getlist('vendas_rota') if i.isdigit()]))
         .order_by("-id")
     )
     vendas_ids = [venda.id for venda in vendas_lista]
@@ -21795,37 +21781,56 @@ def entregas_dia(request):
             item.venda_id,
             f"{item.rota.get_tipo_display()} #{item.rota_id} - {item.get_status_display()}",
         )
+    selecionadas = set(dados_planejamento.getlist('vendas_rota'))
     for venda in vendas_lista:
+        venda.planejamento_selecionada = str(venda.pk) in selecionadas
+        venda.planejamento_ordem = dados_planejamento.get(f'ordem_{venda.pk}', '')
         venda.tem_entrega_criada = venda.id in status_por_venda
         venda.entrega_status_texto = status_por_venda.get(venda.id, "Sem entrega criada")
 
     rotas = list(
-        EntregaRota.objects.filter(data=data_entrega)
+        EntregaRota.objects.filter(data=data_entrega).filter(Q(status=EntregaRota.STATUS_SUBSTITUIDA) if historico else ~Q(status=EntregaRota.STATUS_SUBSTITUIDA))
         .prefetch_related("itens__venda__cliente", "itens__checklist_itens__item_venda__produto")
         .order_by("-id")
     )
+    from .services.andamento_entregas import preparar_andamento
+    preparar_andamento(rotas)
+    gestao.preparar_cards(rotas)
+    planejamento.historico_substituicoes(rotas)
     for rota in rotas:
-        itens = [item_rota for item_rota in rota.itens.all() if entrega_rota_item_ativo(item_rota)]
+        itens = [item_rota for item_rota in rota.itens.all() if historico or entrega_rota_item_ativo(item_rota)]
         for item in itens:
             item.resumo_pendencia = resumo_pendencia_rota_item(item)
         rota.itens_entrega = itens
         rota.itens_carregamento = list(reversed(itens))
         rota.checklist_path = reverse("estoque:entrega_rota_checklist", kwargs={"pk": rota.id})
         rota.checklist_url = montar_checklist_url(request, rota.id)
-        rota.pode_excluir = rota_pode_ser_excluida(rota)
+        rota.pode_excluir = not getattr(rota,'tem_reprogramacoes',False) and not any(b.is_pendencia for b in rota.itens.all()) and rota_pode_ser_excluida(rota)
+        rota.pode_editar = rota.pode_excluir and not any(b.is_pendencia for b in rota.itens.all())
 
+    sugestoes = pendencias_sugeriveis_entrega()
+    selecionadas_pendencias = set(dados_planejamento.getlist('pendencias_rota'))
+    for sugestao in sugestoes:
+        sugestao['planejamento_selecionada'] = str(sugestao['id']) in selecionadas_pendencias
+        sugestao['planejamento_ordem'] = dados_planejamento.get('ordem_pendencia_' + str(sugestao['id']), '')
     return render(
         request,
         "estoque/entregas_dia.html",
         {
+            "erro_planejamento": erro_planejamento, "candidato_planejamento": candidato_planejamento,
+            "dados_planejamento": dados_planejamento, "editando_rota": editando,
+            "preservar_planejamento": bool(erro_planejamento or editando), "historico_rotas": historico,
+            "operacao_planejamento": dados_planejamento.get('operacao_planejamento') or str(uuid4()),
+            "operacao_unitaria": str(uuid4()),
             "data_entrega": data_entrega,
+            "hoje_gestao": timezone.localdate(),
             "vendas": vendas_lista,
             "rotas": rotas,
             "total_vendas": len(vendas_lista),
             "funcionarios_habilitados": Funcionario.habilitados_para_checklist(),
             "rota_criada_id": request.GET.get("rota_criada", ""),
             "total_pendencias_entrega": len(listar_pendencias_entrega()),
-            "pendencias_sugeridas": pendencias_sugeriveis_entrega(),
+            "pendencias_sugeridas": sugestoes,
         },
     )
 
@@ -22013,6 +22018,16 @@ def entrega_rota_excluir(request, pk):
         .first()
     )
     with transaction.atomic():
+        from .services import planejamento_rotas as planejamento
+        planejamento.travar_planejamento()
+        ids = EntregaRotaItem.objects.filter(rota=rota).values_list('venda_id', flat=True)
+        list(Venda.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
+        list(EntregaRotaItem.objects.select_for_update().filter(rota=rota).order_by('pk'))
+        list(EntregaChecklistItem.objects.select_for_update().filter(rota_item__rota=rota).order_by('pk'))
+        rota = planejamento.carregar_rota(rota.pk, bloquear=True)
+        if not planejamento.pode_alterar(rota):
+            messages.error(request, 'O planejamento possui uso registrado ou reentregas vinculadas. Nenhuma rota foi excluida.')
+            return redirect('estoque:entrega_rota_detalhe', pk=rota.pk)
         rota.delete()
 
     messages.success(request, f"Rota #{rota_id} excluida com sucesso.")
@@ -22031,7 +22046,14 @@ def entrega_rota_detalhe(request, pk):
         ),
         pk=pk,
     )
-    itens_entrega = [item_rota for item_rota in rota.itens.all() if entrega_rota_item_ativo(item_rota)]
+    from .services.planejamento_rotas import historico_substituicoes, historico_edicoes
+    historico_substituicoes([rota])
+    historico_edicoes(rota)
+    from .services.andamento_entregas import preparar_andamento
+    from .services.gestao_pendencias_entrega import preparar_cards
+    preparar_andamento([rota])
+    preparar_cards([rota])
+    itens_entrega = [item_rota for item_rota in rota.itens.all() if rota.status == EntregaRota.STATUS_SUBSTITUIDA or entrega_rota_item_ativo(item_rota)]
     for item_rota in itens_entrega:
         item_rota.checklists_ordenados = checklists_validos_rota_item(item_rota)
         item_rota.resumo_pendencia = resumo_pendencia_rota_item(item_rota)
@@ -22060,9 +22082,19 @@ def entrega_rota_checklist(request, pk):
         ),
         pk=pk,
     )
+    if rota.status == EntregaRota.STATUS_SUBSTITUIDA:
+        messages.error(request, f'Rota #{rota.pk} substituída. Nenhuma conferência foi gravada; consulte a rota vigente.')
+        return redirect('estoque:entrega_rota_detalhe', pk=rota.pk)
     itens_entrega = [item_rota for item_rota in rota.itens.all() if entrega_rota_item_ativo(item_rota)]
 
     with transaction.atomic():
+        list(Venda.objects.select_for_update().filter(pk__in=[i.venda_id for i in itens_entrega]).order_by('pk'))
+        atual = EntregaRota.objects.filter(pk=rota.pk).values('status', 'atualizado_em').first()
+        if not atual or atual['status'] == EntregaRota.STATUS_SUBSTITUIDA:
+            return redirect('estoque:entrega_rota_detalhe', pk=rota.pk)
+        if atual['atualizado_em'] != rota.atualizado_em:
+            messages.warning(request, 'O planejamento mudou durante a abertura. Confira a rota atualizada.')
+            return redirect('estoque:entrega_rota_checklist', pk=rota.pk)
         for item_rota in itens_entrega:
             itens_venda = list(item_rota.venda.itens.all())
             existentes = {
@@ -22075,7 +22107,7 @@ def entrega_rota_checklist(request, pk):
                 if item_venda.id not in existentes and not item_rota.is_pendencia
             ]
             if novos:
-                EntregaChecklistItem.objects.bulk_create(novos)
+                EntregaChecklistItem.objects.bulk_create(novos, ignore_conflicts=True)
 
     rota = get_object_or_404(
         EntregaRota.objects.prefetch_related(
@@ -22111,20 +22143,25 @@ def entrega_rota_checklist(request, pk):
         for checklist in checklist_qs:
             checklists_por_bloco[checklist.rota_item_id].append(checklist)
         if bloco_fase in CHECKLIST_FASE_MARKERS:
-            with transaction.atomic():
-                for item_rota in itens_entrega:
-                    if item_rota.id not in rota_item_ids:
-                        continue
-                    checks = checklists_por_bloco[item_rota.id]
-                    prefixo = 'carregado' if bloco_fase == 'carregamento' else 'entregue'
-                    salvar_fase(
-                        item_rota, checks, bloco_fase,
-                        {c.item_venda_id: f'{prefixo}_{c.id}' in request.POST for c in checks},
-                        conferido=f'conferido_{item_rota.id}' in request.POST,
-                        concluida=f'concluida_{item_rota.id}' in request.POST,
-                        registrar_fase=bloco_valido,
-                        usuario=request.user,
-                    )
+            try:
+                with transaction.atomic():
+                    list(Venda.objects.select_for_update().filter(pk__in=[i.venda_id for i in itens_entrega if i.id in rota_item_ids]).order_by('pk'))
+                    for item_rota in itens_entrega:
+                        if item_rota.id not in rota_item_ids:
+                            continue
+                        checks = checklists_por_bloco[item_rota.id]
+                        prefixo = 'carregado' if bloco_fase == 'carregamento' else 'entregue'
+                        salvar_fase(
+                            item_rota, checks, bloco_fase,
+                            {c.item_venda_id: f'{prefixo}_{c.id}' in request.POST for c in checks},
+                            conferido=f'conferido_{item_rota.id}' in request.POST,
+                            concluida=f'concluida_{item_rota.id}' in request.POST,
+                            registrar_fase=bloco_valido,
+                            usuario=request.user,
+                        )
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect('estoque:entrega_rota_detalhe', pk=rota.pk)
 
         redirect_url = reverse("estoque:entrega_rota_checklist", kwargs={"pk": rota.id})
         if bloco_valido and bloco_fase in {"carregamento", "entrega"}:
@@ -23389,7 +23426,7 @@ def venda_detalhe(request, pk):
                 "motivo": "Este ajuste foi criado antes do controle de reversão automática. Não é possível desfazer automaticamente.",
             }
 
-    entrega_existente = EntregaRotaItem.objects.filter(venda=venda).select_related("rota").first()
+    entrega_existente = EntregaRotaItem.objects.filter(venda=venda).exclude(rota__status=EntregaRota.STATUS_SUBSTITUIDA).select_related("rota").first()
     entrega_info = None
     if entrega_existente:
         rota = entrega_existente.rota
@@ -25490,25 +25527,14 @@ def venda_criar_entrega(request, pk):
     if bloqueio:
         return bloqueio
 
-    # Verificar se já existe entrega para esta venda
-    if EntregaRotaItem.objects.filter(venda=venda).exists():
-        messages.warning(request, "Esta venda já possui entrega criada.")
-        return redirect("estoque:venda_detalhe", pk=venda.pk)
-
-    # Criar entrega unitária
-    with transaction.atomic():
-        rota = EntregaRota.objects.create(
-            data=timezone.localdate(),
-            tipo=EntregaRota.TIPO_UNITARIA,
-            observacao=f"Entrega criada automaticamente da venda #{venda.pk}",
-        )
-        EntregaRotaItem.objects.create(
-            rota=rota,
-            venda=venda,
-            ordem_entrega=1,
-        )
-
-    messages.success(request, f"Entrega unitária #{rota.pk} criada para a venda #{venda.pk}.")
+    from .services import planejamento_rotas as planejamento
+    try:
+        resultado = planejamento.salvar(usuario=request.user, data=timezone.localdate(),
+            tipo=EntregaRota.TIPO_UNITARIA, observacao=f'Entrega criada automaticamente da venda #{venda.pk}',
+            sequencia=[('normal', venda, None)], post=request.POST)
+        messages.success(request, resultado['mensagem'])
+    except planejamento.ErroPlanejamento as exc:
+        messages.error(request, str(exc) + ' Nenhuma entrega foi criada.')
     return redirect("estoque:venda_detalhe", pk=venda.pk)
 
 

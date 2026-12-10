@@ -17,7 +17,7 @@
     const area=block.querySelector('.check-stop-save');
     if(area){
      let notes=area.querySelector('textarea[data-rua-observacao]');
-     if(!notes){const label=document.createElement('label');label.textContent='Observações';notes=document.createElement('textarea');notes.dataset.ruaObservacao='1';notes.name='observacao_'+b.id+'_'+phase;notes.rows=2;notes.style.cssText='display:block;width:100%;box-sizing:border-box';label.append(notes);area.prepend(label);}
+     if(!notes){const label=document.createElement('label');label.className='check-client-notes-label';label.textContent='Observação adicional';notes=document.createElement('textarea');notes.dataset.ruaObservacao='1';notes.name='observacao_'+b.id+'_'+phase;notes.rows=2;notes.style.cssText='display:block;width:100%;box-sizing:border-box';label.append(notes);area.prepend(label);}
      notes.value=b.observacoes[phase]||'';notes.disabled=locked;
      const edit=area.querySelector('[data-edit-block]');if(edit)edit.hidden=!locked;
      for(const button of area.querySelectorAll('[data-send-client-checklist],[data-confirm-client-checklist]')){button.disabled=true;button.title='Envio e confirmação do checklist dependem da descarga.';}
@@ -46,5 +46,15 @@
   const block=selected&&cfg.blocos.find(b=>b.last_operation===selected);
   if(block)requestAnimationFrame(()=>document.getElementById('bloco-'+block.id+'-'+block.last_phase)?.scrollIntoView({block:'nearest'}));
  };
- document.addEventListener('DOMContentLoaded',()=>{if(!document.getElementById('checklistForm'))window.prepararChecklistRua();});
+ document.addEventListener('DOMContentLoaded',()=>{
+  const andamentos=JSON.parse(document.getElementById('rua-andamento-entregas')?.textContent||'null');
+  for(const [id,a] of Object.entries(andamentos||{})){
+   const status=document.querySelector('[data-rota-andamento="'+id+'"]'),area=document.querySelector('[data-rota-progresso="'+id+'"]');
+   if(status){status.textContent=a.texto;status.classList.remove('aguardando','parcial','concluida');status.classList.add(a.codigo);}
+   if(area){area.querySelector('[data-progresso-contador]').textContent=a.concluidas+' de '+a.total+' entregas concluídas';const bar=area.querySelector('progress');bar.max=a.total||1;bar.value=a.concluidas;bar.className=a.codigo;}
+   const resumo=document.querySelector('[data-gestao-rota="'+id+'"] [data-pendencias-summary]');
+   if(resumo)resumo.textContent=(a.pendentes??a.total-a.concluidas)+' entrega(s) pendente(s) · '+a.concluidas+' concluída(s)';
+  }
+  if(!document.getElementById('checklistForm'))window.prepararChecklistRua();
+ });
 })();

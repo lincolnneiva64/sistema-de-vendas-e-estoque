@@ -1,7 +1,8 @@
-{% load horarios_documentos horarios_recebimentos %}
+{% load horarios_documentos horarios_recebimentos origem_modo_rua %}
 ﻿<!DOCTYPE html>
 <html lang="pt-br">
 <head>
+    {% include 'estoque/includes/origem_modo_rua_estilo.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Detalhe do Pedido #{{ pedido.id }} - Sistema de Vendas e Estoque</title>
@@ -493,8 +494,9 @@
 <body>
 <p style="font-size:12px;color:#334155">Horário de Belém (PA). Datas comerciais/informadas permanecem separadas dos registros no sistema.</p>
     <div class="container">
+        {% origens_rua pedido 'pedido' %}
         <div class="header">
-            <h1>Pedido #{{ pedido.id }}</h1>
+            <h1>Pedido #{{ pedido.id }} {% include 'estoque/includes/origem_modo_rua.html' with origens=pedido.origens_modo_rua destaque=True %}</h1>
             <span class="header-badge">
                 <span class="status-badge status-{% if pedido.status == 'aberto' %}aberto{% elif pedido.status == 'cancelado' %}cancelado{% elif pedido.status == 'parcial' %}parcial{% elif pedido.status == 'encerrado' %}cancelado{% else %}convertido{% endif %}">
                     {{ pedido.get_status_display }}
@@ -502,6 +504,7 @@
             </span>
         </div>
 
+        {% include 'estoque/includes/origem_modo_rua.html' with origens=pedido.origens_modo_rua detalhes=True ocultar_etiqueta=True %}
         <div class="acoes acoes-topo">
             <a href="{% url 'estoque:pedidos' %}" class="btn btn-voltar">Voltar para Consulta de Pedidos</a>
             {% if voltar_proxima_cobranca_url %}
@@ -701,7 +704,7 @@
         </div>
         
         <div class="card">
-            <div class="card-titulo">Histórico</div>
+            <div class="card-titulo">Histórico {% include 'estoque/includes/origem_modo_rua.html' with origens=pedido.origens_modo_rua destaque=True %}</div>
             
             <div class="info-grid">
                 <div class="info-item">

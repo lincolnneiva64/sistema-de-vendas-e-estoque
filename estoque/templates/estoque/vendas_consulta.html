@@ -1,6 +1,7 @@
 ﻿{% extends 'estoque/base.html' %}
 {% block title %}Consultar Vendas{% endblock %}
 {% block content %}
+{% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 <style>
   .vendas-consulta-page { color: #172033; padding: 18px 0 32px; }
   .vendas-consulta-shell { max-width: 1320px; margin: 0 auto; padding: 0 18px; }
@@ -763,9 +764,10 @@
               </tr>
             </thead>
             <tbody>
+              {% origens_rua vendas 'venda' %}
               {% for venda in vendas %}
                 <tr class="vendas-consulta-row {% if venda.cancelada %}cancelada{% endif %}">
-                  <td><span class="venda-numero">#{{ venda.id }}</span></td>
+                  <td><span class="venda-numero">#{{ venda.id }}</span> {% include 'estoque/includes/origem_modo_rua.html' with origens=venda.origens_modo_rua %}</td>
                   <td class="venda-muted">{{ venda.data_venda|date:"d/m/Y" }}</td>
                   <td>
                     <div class="venda-cliente">{{ venda.cliente.nome|default:"Consumidor" }}</div>

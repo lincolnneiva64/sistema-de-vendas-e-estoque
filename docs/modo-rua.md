@@ -1,5 +1,46 @@
 # Modo Rua — carga e descarga
 
+## Identificação permanente da origem — implementação local de 10/12/2026
+
+As consultas internas de pedidos, recebimentos, vendas originadas de pedidos e
+checklists de entrega reutilizam os comprovantes `OperacaoSincronizacao`, somente
+dos tipos `modo_rua.*` confirmados. A etiqueta roxa “Modo Rua”, com caminhão,
+identifica cada recebimento individualmente. A origem não depende de celular,
+usuário, rota, data, total ou sessão do navegador. Não há novos campos comerciais.
+
+Os detalhes distinguem `comando.created_at` (horário informado pelo dispositivo)
+de `concluido_em` (confirmação do servidor), apresentam usuário e UUID da operação
+e seguem o fuso documental existente, America/Belem. Horários ausentes não são
+substituídos por estimativas. Checklists mantêm os comprovantes de cada fase.
+
+Conversões novas de pedido em venda registram a referência do pedido no evento
+`venda_gravada` já existente, na mesma transação e sem outra consulta/gravação.
+Vendas parciais antigas podem reutilizar a referência explícita de seu evento.
+Vendas integrais históricas sem referência confiável não recebem origem inferida.
+O horário da efetivação da venda permanece separado do horário do pedido na rua.
+
+Leituras agrupadas: uma consulta por conjunto de pedidos/recebimentos/checklists
+e até duas por conjunto de vendas. A renderização da carga (`rua_shell`) não
+executa essas consultas por página. A apresentação vale nas consultas internas
+online; não acrescenta metadados aos snapshots comerciais nem altera a fila,
+o protocolo ou a descarga. Notas e recibos para WhatsApp continuam independentes.
+
+A migration `offline.0006_indice_origem_rua` apenas prepara um índice parcial
+concorrente no PostgreSQL sobre tipo e ID do registro no comprovante confirmado.
+Não cria campos nem altera registros. **Não foi executada**; sua aplicação depende
+de autorização específica. A consulta local funciona sem o índice, mas seu custo
+sobre um histórico grande depende dessa aplicação antes da publicação.
+
+Validação: 22 testes direcionados aprovados em PostgreSQL descartável com
+identidade conferida, incluindo navegador desktop/mobile, descarga/reenvio,
+concorrência, pagamentos mistos, fases do checklist, releitura da origem e
+reaproveitamento da carga. Imagens da nota e do comprovante de recebimento
+permaneceram idênticas antes/depois da identificação interna. A comparação de
+SQL para 1 e 100 entradas manteve 1 consulta de origem para pedidos e 2 para
+vendas com pedido comprovado; a tag na carga não executou consultas. Não são
+medições operacionais do Neon. Nenhuma movimentação real, migration executada,
+commit, push ou deploy nesta etapa.
+
 ## Preparação idempotente — correção local de 09/12/2026
 
 Após a publicação de `141f9f6b24ca228a54be39e52499a8caf0b32a63`, os logs

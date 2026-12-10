@@ -87,8 +87,10 @@ def lista(request):
     produtos = services.produtos_disponiveis_para_inventario().order_by("nome")
     produtos_lista = list(produtos)
     recentes = conferidos_recentes([p.pk for p in produtos_lista])
+    produtos_marcados = set(request.POST.getlist('produtos'))
     for produto in produtos_lista:
         produto.conferido_recente = recentes.get(produto.pk)
+        produto.selecionado_criacao = str(produto.pk) in produtos_marcados
     inventarios = Inventario.objects.order_by('-criado_em', '-pk')
     em_andamento = list(inventarios.filter(finalizada_em__isnull=True, cancelada_em__isnull=True))
     finalizados = list(inventarios.filter(finalizada_em__isnull=False, cancelada_em__isnull=True))
@@ -105,6 +107,12 @@ def lista(request):
 
 
 def linhas_revisao(inventario):
+    from estoque.services.estoque_fisico import consulta_controles
+    with consulta_controles(itens_incluidos(inventario).values('produto_id')):
+        return _linhas_revisao(inventario)
+
+
+def _linhas_revisao(inventario):
     linhas = []
     itens = list(itens_incluidos(inventario).select_related("produto").prefetch_related(
         Prefetch("rodadas", queryset=RodadaContagem.objects.select_related(
@@ -304,9 +312,9 @@ def detalhe(request, inventario_id, *, consulta_auditoria=False):
                 sucesso = "Participantes salvos. Atribuição concluída. Entregue cada link somente ao funcionário indicado."
                 if gerados:
                     acesso, token = gerados[0]
-                    link = "https://sistema-de-vendas-e-estoque.onrender.com" + reverse("inventario:convite", args=[token])
+                    link = request.build_absolute_uri(reverse("inventario:convite", args=[token]))
                     links_adicionais = [{"nome": a.funcionario_nome,
-                        "link": "https://sistema-de-vendas-e-estoque.onrender.com" + reverse("inventario:convite", args=[t])}
+                        "link": request.build_absolute_uri(reverse("inventario:convite", args=[t]))}
                         for a, t in gerados[1:]]
             elif acao == "reabrir_conferencia":
                 services.reabrir_conferencia(request.user, inventario.pk, request.POST.get("motivo", ""))
@@ -316,7 +324,7 @@ def detalhe(request, inventario_id, *, consulta_auditoria=False):
                     services.revogar_acesso(request.user, acesso.pk)
                 else:
                     acesso, token = services.renovar_acesso(request.user, acesso.pk)
-                    link = "https://sistema-de-vendas-e-estoque.onrender.com" + reverse("inventario:convite", args=[token])
+                    link = request.build_absolute_uri(reverse("inventario:convite", args=[token]))
                     sucesso = "Acesso renovado. O link anterior foi invalidado; copie o novo link abaixo."
             elif acao == "recontar":
                 services.recontar(request.user, rodada_id, request.POST.get("motivo", ""))
@@ -517,6 +525,7 @@ def payload_cego(rodada):
             pass
     return {"total_convertido": total, "exibir_total": exibir_total,
         "id": rodada.pk, "nome": cadastro["nome"], "codigo": cadastro["codigo"], "base": cadastro["base"],
+        "classe": (cadastro.get('categoria') or '').strip(),
         "secundaria": cadastro["secundaria"], "fracionado": cadastro["fracionado"],
         "avulsos_fisicos": avulsos_fisicos(cadastro), "fator": cadastro["fator"],
         "solicitar_relacao": not cadastro["fracionado"] and cadastro["base"] in BASES and not avulsos_fisicos(cadastro),
@@ -540,6 +549,8 @@ def mobile(request):
     estado = estado_conferencia(acesso)
     if acesso.ciclo != acesso.inventario.ciclo:
         rodadas = rodadas.none()
+    rodadas = list(rodadas)
+    carregar_relacoes([r.item for r in rodadas])
     produtos = [dict(payload_cego(r), chave_sinalizacao=str(uuid4())) for r in sorted(rodadas, key=lambda rodada: chave_produto(rodada.item))]
     progresso = {"total": len(produtos), "conferidos": sum(p["conferido"] for p in produtos)}
     progresso["faltam"] = progresso["total"] - progresso["conferidos"]
@@ -683,9 +694,12 @@ def editar_contagem_admin(request, inventario_id, rodada_id):
             return JsonResponse({'erro': str(exc)}, status=403 if isinstance(exc, PermissionDenied) else 409)
         messages.error(request, str(exc))
     else:
+        texto = ('Nova contagem física registrada. Histórico preservado e estoque inalterado.'
+                 if request.POST.get('tipo') == 'nova' else
+                 'Contagem anterior corrigida. Horário e referência do OK preservados; estoque inalterado.')
+        messages.success(request, texto)
         if 'application/json' in request.headers.get('Accept', ''):
-            return JsonResponse({'destino': destino})
-        messages.success(request, 'Contagem administrativa confirmada. OK anterior preservado e estoque inalterado.')
+            return JsonResponse({'destino': destino, 'mensagem': texto})
     return redirect(destino)
 
 

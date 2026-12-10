@@ -409,6 +409,12 @@ def atualizar(usuario, inventario_id, previa, confirmacao=False, observacao=''):
 
 
 def projetar_resultado(linhas_revisao):
+    from estoque.services.estoque_fisico import consulta_controles
+    with consulta_controles([l['item'].produto_id for l in linhas_revisao]):
+        return _projetar_resultado(linhas_revisao)
+
+
+def _projetar_resultado(linhas_revisao):
     """Light read model, not an authorization or a documentary validation.
 
     Reuse the rounds already read by the detail page. Fetch only recorded

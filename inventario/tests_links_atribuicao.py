@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -116,3 +116,29 @@ class LinksAtribuicaoTests(TestCase):
                                                      'rodadas': self.rodadas, 'horas': horas})
                 self.assertContains(response, 'Informe uma validade inteira entre 1 e 168 horas.')
         self.assertFalse(AcessoInventario.objects.exists())
+
+    def test_link_local_usa_mesmo_host_porta_e_token_da_requisicao(self):
+        response=self.client.post(self.url,dict(acao='acesso',versao=self.inv.versao,
+            funcionario=self.funcionario.pk,rodadas=self.rodadas,horas='24'),HTTP_HOST='127.0.0.1:8000')
+        self.assertEqual(response.status_code,200)
+        link=response.context['link']
+        token=link.rstrip('/').split('/')[-1]
+        self.assertEqual(link,'http://127.0.0.1:8000'+reverse('inventario:convite',args=[token]))
+        self.assertEqual(services.acesso_token(token).inventario_id,self.inv.pk)
+        self.assertEqual(AcessoInventario.objects.count(),1)
+
+    @override_settings(ALLOWED_HOSTS=['testserver','sistema-de-vendas-e-estoque.onrender.com'])
+    def test_link_publicado_preserva_https_e_host_do_render(self):
+        response=self.client.post(self.url,dict(acao='acesso',versao=self.inv.versao,
+            funcionario=self.funcionario.pk,rodadas=self.rodadas,horas='24'),
+            HTTP_HOST='sistema-de-vendas-e-estoque.onrender.com',secure=True)
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.context['link'].startswith('https://sistema-de-vendas-e-estoque.onrender.com/inventario/acesso/'))
+
+    def test_renovacao_local_usa_host_local_preservando_atribuicoes(self):
+        acesso,token=self.atribuir()
+        antes=list(AtribuicaoContagem.objects.values())
+        response=self.client.post(self.url,dict(acao='renovar',acesso=acesso.pk),HTTP_HOST='127.0.0.1:8000')
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.context['link'].startswith('http://127.0.0.1:8000/inventario/acesso/'))
+        self.assertEqual(list(AtribuicaoContagem.objects.values()),antes)

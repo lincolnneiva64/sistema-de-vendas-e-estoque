@@ -154,6 +154,7 @@ class OrdemHTTPTests(Fixture, TestCase):
         normal=views.payload_cego(r)
         lote=RodadaContagem.objects.select_related('item').prefetch_related(Prefetch('confirmacoes',
             queryset=ConfirmacaoContagem.objects.order_by('-versao_entrada'),to_attr='confirmacoes_mobile')).get(pk=r.pk)
+        views.carregar_relacoes([lote.item])
         with self.assertNumQueries(0): self.assertEqual(views.payload_cego(lote),normal)
         r.versao=0; lote.versao=0
         self.assertEqual(views.payload_cego(lote),views.payload_cego(r))
@@ -197,20 +198,27 @@ class OrdemBrowserTests(Fixture, StaticLiveServerTestCase):
                     tab.wait("!!document.querySelector('form button')")
                     tab.evaluate("document.querySelector('form button').click();true")
                     tab.wait('window.inventarioContagemPronta===true')
+                    tab.evaluate("document.querySelector('#ordem-produtos [value=alfabetica]').click();true")
                 abrir()
                 seletor='article.card > h2'
-                self.assertEqual(self.nomes(tab,seletor),ESPERADOS)
+                def verificar_ordem():
+                    self.assertCountEqual(self.nomes(tab,seletor),ESPERADOS)
+                    for lista in ('#produtos-pendentes', '#lista-produtos-conferidos'):
+                        nomes = self.nomes(tab,lista+' '+seletor)
+                        self.assertEqual(nomes,[nome for nome in ESPERADOS if nome in nomes])
+                verificar_ordem()
                 r=self.rodadas[NOMES[3]]
                 tab.evaluate("window.formOrdem=document.getElementById('produto-"+str(r.pk)+"').querySelector('form.contagem');formOrdem.elements.embalagens.value='10';formOrdem.querySelector('button[value=ok]').click();true")
                 tab.wait("formOrdem.dataset.confirmado==='true'")
-                self.assertEqual(self.nomes(tab,seletor),ESPERADOS)
-                self.assertIn('6 de 8',tab.evaluate("document.querySelector('#progresso-contagem').textContent"))
+                verificar_ordem()
+                self.assertEqual(tab.evaluate("document.querySelector('[data-total-conferidos]').textContent"),'6')
                 tab.evaluate("document.querySelector('#verificar-acesso').click();true")
                 tab.wait("!document.querySelector('#verificar-acesso').disabled")
-                self.assertEqual(self.nomes(tab,seletor),ESPERADOS)
+                verificar_ordem()
                 tab.call('Page.reload'); tab.wait('window.inventarioContagemPronta===true')
-                self.assertEqual(self.nomes(tab,seletor),ESPERADOS)
+                tab.evaluate("document.querySelector('#ordem-produtos [value=alfabetica]').click();true")
+                verificar_ordem()
                 services.recontar(self.gestor,self.rodadas[NOMES[2]].pk,'Mobile recontagem sintetica')
                 self.acesso,self.token=self.atribuir(); abrir()
-                self.assertEqual(self.nomes(tab,seletor),ESPERADOS)
+                verificar_ordem()
             finally: chrome.stop()

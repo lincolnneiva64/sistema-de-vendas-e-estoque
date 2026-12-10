@@ -120,16 +120,18 @@ main:has(.painel-inventario){max-width:1360px}
 /* Native dialog follows the existing inventory modal pattern. */
 .edicao-contagem-admin{display:block;margin-top:10px;white-space:normal}
 .edicao-contagem-admin>button{font-size:.88rem}
-.modal-contagem-admin{box-sizing:border-box;width:min(34rem,calc(100% - 24px));max-height:85dvh;overflow-y:auto;margin:auto;padding:24px;border:1px solid #d8e2e5;border-radius:12px;background:#fff;color:#182f39;text-align:left;white-space:normal;box-shadow:0 16px 48px #182f3933}
+.modal-contagem-admin{box-sizing:border-box;width:min(28rem,calc(100% - 24px));max-height:90dvh;overflow-y:auto;margin:auto;padding:18px;border:1px solid #d8e2e5;border-radius:12px;background:#fff;color:#182f39;text-align:left;white-space:normal;box-shadow:0 16px 48px #182f3933}
 .modal-contagem-admin::backdrop{background:#0008}
-.modal-contagem-admin h2{font-size:1.3rem;line-height:1.35;margin:0;overflow-wrap:anywhere}
+.modal-contagem-admin h2{font-size:1.12rem;line-height:1.3;margin:0;overflow-wrap:anywhere}
 .modal-contagem-admin form{width:100%;min-width:0;box-sizing:border-box}
-.modal-contagem-admin label{display:block;font-size:1rem;margin-top:14px}
-.modal-contagem-admin input{box-sizing:border-box;width:100%;min-height:44px;font-size:1.1rem;margin-top:6px}
+.modal-contagem-admin label{display:block;font-size:.95rem;margin-top:10px}
+.modal-contagem-admin input:not([type=hidden]){box-sizing:border-box;width:100%;min-height:42px;font-size:1rem;margin-top:5px}
 .modal-contagem-admin button{min-height:44px;margin:6px 6px 0 0;white-space:normal;max-width:100%}
-.modal-contagem-admin output{font-size:1.2rem;font-weight:700}
+.modal-contagem-admin output{font-size:1.1rem;font-weight:700}
 .modal-contagem-admin [data-mensagem-admin]{overflow-wrap:anywhere}
-@media(max-width:480px){.modal-contagem-admin{padding:18px}.modal-contagem-admin button{width:100%;margin-right:0}}
+.modal-contagem-admin h3{font-size:1rem;margin:12px 0 6px}.modal-contagem-admin p{margin:8px 0;font-size:.9rem;line-height:1.4}.modal-contagem-admin details{margin:10px 0 0}.modal-contagem-admin summary{padding:7px 0;font-size:.9rem}.modal-contagem-admin [data-mensagem-admin]:empty{display:none}.modal-contagem-admin .erro-contagem{color:#b91c1c;font-weight:700}.acoes-contagem-admin{display:flex;gap:8px;flex-wrap:wrap}.acoes-contagem-admin button{margin:0}.acoes-contagem-admin button[type=submit]{flex:1}.modal-contagem-admin [hidden]{display:none!important}
+.modal-contagem-admin [aria-busy=true] button[type=submit]::after{content:'';display:inline-block;width:12px;height:12px;margin-left:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:contagem-girar .8s linear infinite}@keyframes contagem-girar{to{transform:rotate(360deg)}}
+@media(max-width:480px){.modal-contagem-admin{padding:14px}.modal-contagem-admin .acoes-contagem-admin button{width:auto;margin-right:0}.modal-contagem-admin .acoes-contagem-admin [data-fechar-edicao-admin]{flex:0}}
 /* Direct adjustment preview and verified receipt, in the inventory visual style. */
 .ajustes-diretos{padding:22px;white-space:normal}.revisar-estoque-principal{width:100%;min-height:58px;font-size:1.15rem;font-weight:750}
 .modal-ajustes-estoque{box-sizing:border-box;width:min(52rem,calc(100% - 24px));max-height:85dvh;overflow-y:auto;margin:auto;padding:24px;border:1px solid #d8e2e5;border-radius:12px;background:#fff;color:#182f39;box-shadow:0 16px 48px #182f3933;white-space:normal;overflow-wrap:anywhere}

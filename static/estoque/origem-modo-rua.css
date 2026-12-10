@@ -1,0 +1,5 @@
+.origem-modo-rua{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid #ddd0f0;border-radius:12px;background:#f3edfa;color:#6b3894;font-size:12px;font-weight:650;line-height:1.5;white-space:nowrap;vertical-align:middle}
+.rastro-modo-rua{margin:8px 0;padding:10px 12px;border-left:3px solid #8b5ab3;background:#faf7fd;color:#49345b;font-size:13px;overflow-wrap:anywhere}
+.rastro-modo-rua p{margin:4px 0}.rastro-modo-rua dl{margin:6px 0}.rastro-modo-rua dt{font-weight:650}.rastro-modo-rua dd{margin:0 0 6px}
+.origem-modo-rua-maior{font-size:14px;padding:4px 9px;gap:5px}.origem-modo-rua-maior>span{font-size:16px}
+@media print{.origem-modo-rua,.rastro-modo-rua{display:none!important}}

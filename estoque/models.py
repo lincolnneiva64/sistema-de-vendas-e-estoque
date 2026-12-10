@@ -3301,6 +3301,7 @@ class DespesaRotaConferencia(models.Model):
 
 
 class EntregaRota(models.Model):
+    STATUS_SUBSTITUIDA = "substituida"
     TIPO_UNITARIA = "unitaria"
     TIPO_ROTA = "rota"
     TIPO_CHOICES = [
@@ -3317,6 +3318,7 @@ class EntregaRota(models.Model):
         (STATUS_EM_CARREGAMENTO, "Em carregamento"),
         (STATUS_SAIU_PARA_ENTREGA, "Saiu para entrega"),
         (STATUS_CONCLUIDA, "Concluida"),
+        (STATUS_SUBSTITUIDA, "Substituída"),
     ]
 
     data = models.DateField(default=timezone.localdate)

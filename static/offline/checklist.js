@@ -11,6 +11,7 @@ document.addEventListener('submit', event => {
     }
 }, true);
 document.addEventListener('click', event => {
+    if (event.target.closest('[data-local-note]')) return;
     const form = event.target.closest('form');
     if (form && !form.matches('[data-local-note]') && blocked()) {
         event.preventDefault(); event.stopImmediatePropagation();
@@ -60,10 +61,14 @@ for (const panel of panels) {
     const kind = panel.dataset.checklistKind || 'observacao_operacional';
     const task = identityMatches(snapshot) && snapshot.tasks.find(t => t.id === panel.dataset.checklistTask && (t.kind || 'observacao_operacional') === kind);
     if (!task) { panel.textContent = 'Observações offline indisponíveis: prepare esta tarefa online com permissão.'; continue; }
-    panel.innerHTML = '<form data-local-note><label>Observação adicional (não confirma entrega/recolhimento)<textarea required maxlength="2000" rows="3"></textarea></label><button type="submit">Salvar neste dispositivo</button><p role="status"></p></form><details><summary>Pendências locais</summary><ul></ul></details>';
-    const form = panel.querySelector('form');
+    // O checklist de vendas já possui um formulário. A observação usa um
+    // botão próprio nesse caso, sem aninhar forms nem enviar a conferência.
+    const inline = !!panel.closest('#checklistForm');
+    const tag = inline ? 'div' : 'form';
+    panel.innerHTML = '<'+tag+' data-local-note><label>Observação adicional (não confirma entrega/recolhimento)<textarea'+(inline?'':' required')+' maxlength="2000" rows="3"></textarea></label><button type="'+(inline?'button':'submit')+'">Salvar neste dispositivo</button><p role="status"></p></'+tag+'><details><summary>Pendências locais</summary><ul></ul></details>';
+    const form = panel.querySelector('[data-local-note]');
     let saving = false;
-    form.addEventListener('submit', async event => {
+    (inline ? form.querySelector('button') : form).addEventListener(inline ? 'click' : 'submit', async event => {
         event.preventDefault();
         if (saving) return;
         saving = true;
@@ -99,6 +104,7 @@ async function render() {
     }
     for (const form of document.querySelectorAll('form:not([data-local-note])')) {
         for (const button of form.querySelectorAll('input, select, textarea, button')) {
+            if (button.closest('[data-local-note]')) continue;
             if (blocked()) {
                 if (!button.hasAttribute('data-offline-blocked')) button.dataset.wasDisabled = String(button.disabled);
                 button.dataset.offlineBlocked = 'true'; button.disabled = true;

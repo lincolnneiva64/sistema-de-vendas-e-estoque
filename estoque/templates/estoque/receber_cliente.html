@@ -2,6 +2,7 @@
 {% load relatorios %}
 {% block title %}Receber do cliente{% endblock %}
 {% block content %}
+{% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 <p class="rc-aviso-horario" style="font-size:12px;color:#334155">Horário de Belém (PA). Datas comerciais/informadas permanecem separadas dos registros no sistema.</p>
 
 <aside class="rc-atalhos-lateral{% if cliente %} rc-atalhos-cliente-selecionado{% endif %}" id="atalhosReceberCliente" aria-label="Atalhos do receber cliente">
@@ -2382,8 +2383,10 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           <p class="rc-historico-subtitle">Últimos pagamentos registrados para este cliente.</p>
           {% if pagamentos_recentes %}
             <div class="rc-historico-lista" id="historicoRecenteCliente">
+              {% origens_rua pagamentos_recentes 'recebimento' %}
               {% for pagamento in pagamentos_recentes %}
                 <div class="rc-historico-item" data-pagamento-recente-cliente-index="{{ forloop.counter0 }}">
+                  {% include 'estoque/includes/origem_modo_rua.html' with origens=pagamento.origens_modo_rua detalhes=True %}
                   <div class="rc-historico-meta">
                     <span class="rc-historico-data">{{ pagamento.data_recebimento_label|default:pagamento.data_recebimento }}</span>
                     <span>Registro no sistema: {% instante_registro pagamento.criado_em %}</span>

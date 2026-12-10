@@ -1,7 +1,8 @@
-{% load horarios_documentos tz %}
+{% load horarios_documentos tz origem_modo_rua %}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
+    {% include 'estoque/includes/origem_modo_rua_estilo.html' %}
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta charset="UTF-8">
     <title>Venda #{{ venda.id }}</title>
@@ -1825,10 +1826,11 @@
     <main class="pagina{% if entrega_contexto %} nota-mobile-checklist{% endif %}">
         <div class="nota-duas-vias">
             <article class="nota-copia">
+                {% origens_rua venda 'venda' %}
                 <header class="cabecalho">
                     <div>
                         <div style="font-size: 10.5px; font-weight: 700; color: #14532d; letter-spacing: 0.04em; text-transform: uppercase;">LA Neiva</div>
-                        <h1>Nota de Venda</h1>
+                        <h1>Nota de Venda {% include 'estoque/includes/origem_modo_rua.html' with origens=venda.origens_modo_rua destaque=True %}</h1>
                         <div style="margin-top: 1px; color: #334155; font-size: 11.5px;">Venda #{{ venda.id }}</div>
                     </div>
                     {% if entrega_contexto %}
@@ -1917,6 +1919,7 @@
                             {% endif %}
                         </div>
                     {% endif %}
+                    {% include 'estoque/includes/origem_modo_rua.html' with origens=venda.origens_modo_rua detalhes=True ocultar_etiqueta=True efetivada_em=venda.criado_em efetivada_por=venda.operador %}
                     {% if contexto_pedido_parcial and not venda.cancelada %}
                         <div class="pedido-parcial-banner">
                             <strong>Venda parcial gerada a partir do Pedido #{{ contexto_pedido_parcial.pedido_id }}</strong>
@@ -2347,6 +2350,7 @@
                         <span>R$ {{ total_ajustado_entregue|floatformat:2 }}</span>
                     </div>
                     {% endif %}
+                    {% include 'estoque/includes/origem_modo_rua.html' with origens=venda.origens_modo_rua destaque=True %}
                     {% rodape_horarios venda %}
                     </div>
 

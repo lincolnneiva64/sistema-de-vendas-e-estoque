@@ -148,6 +148,9 @@ TEMPLATES = [
         'DIRS': [],
         'APP_DIRS': True,
         'OPTIONS': { 
+            'libraries': {
+                'origem_modo_rua': 'estoque.templatetags.origem_modo_rua',
+            },
             'context_processors': [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',

@@ -1,7 +1,54 @@
 # Regularização administrativa de pendências de entrega
 
+## Investigação de sobreposição e andamento — 10/12/2026
+
+Consulta autorizada em transação PostgreSQL READ ONLY, sem exclusão, cancelamento
+ou regularização. Evidência privada em
+`artifacts/entregas-status-20261210/diagnostico-leitura.json` (não publicar).
+
+Em 04/12, Furo da Marinha possui as rotas 216 (10 vendas, criada às 16:05:12),
+217 (8 vendas, 16:09:50) e 218 (12 vendas, 16:11:38). As vendas da 217 estão na
+216, e todas estão na 218. As duas primeiras não possuem checklists nem uso
+registrado, por isso a regra existente permite exclusão. A 218 tem 47 linhas
+de checklist, 42 produtos carregados e 10 blocos com carregamento salvo; isso
+bloqueia a exclusão. Não há produtos entregues nem fase de entrega salva nessa
+rota: há evidência de uso no carregamento, sem comprovação da entrega física.
+
+A criação de rota registra cada POST como uma rota independente. A unicidade
+existente é por rota/venda/tipo de pendência, não por venda entre rotas. Não há
+vínculo de substituição, autor da criação ou motivo da repetição nesses modelos;
+não se pode atribuir o caso a duplo clique ou a um usuário sem outra evidência.
+A consulta lista todas as rotas da data. Nenhum desses comportamentos foi mudado.
+
+Foram encontrados outros 22 pares com conjuntos normais de vendas iguais ou
+contidos um no outro, na mesma data, distribuídos por 18 datas. Sete pares são
+iguais: 85/88, 91/93, 97/98, 111/112, 142/143, 176/177 e 187/188. São candidatos
+à revisão, não autorização para apagar ou consolidar registros.
+
+As rotas 216–218 não contribuem para as 39 pendências históricas então apuradas,
+pois não possuem entrega processada com falta registrada. Entretanto, todas
+entram na seleção de checklists pendentes do Modo Rua. As rotas 216 e 217
+acrescentam 18 blocos de entrega antigos à carga; não foram ocultadas nem
+excluídas. A seleção de todos os pendentes e cinco concluídos foi preservada.
+
+A rota 221 (Genipaúba, 09/12) tem seis fases de entrega salvas e confirmadas,
+seis conclusões e 39/39 produtos entregues. O novo indicador resulta em 6/6 e
+“Entregas concluídas e conferidas”, conservando o status interno `aberta`.
+
+O indicador considera entregas ativas, a confirmação da fase de entrega e a
+cobertura dos itens da nota; produtos faltantes, checklist ausente e status
+parcial impedem conclusão visual. Não conta carregamento como entrega concluída.
+O cálculo é compartilhado com a preparação da carga, sem consultas adicionais
+nessa preparação. No online acrescenta uma leitura agrupada dos IDs de itens.
+O navegador offline sobrepõe os checklists locais salvos por uma leitura de
+IndexedDB por página; não grava nem envia movimentações para calcular progresso.
+O visual novo exige a próxima carga preparada; cargas anteriores são preservadas
+e devem ser descarregadas/encerradas pelo procedimento habitual.
+
+## Implementação original de regularização administrativa
+
 Implementação local; não autoriza consulta ou regularização em produção.
-Nenhuma ocorrência real foi consultada. A quantidade real precisa ser apurada,
+Na implementação original nenhuma ocorrência real foi consultada. A quantidade real precisa ser apurada,
 sem assumir que são exatamente 35. Não há corte por data ou número de venda.
 
 ## Funcionamento

@@ -41,7 +41,7 @@ document.querySelectorAll('form[data-relacao-fisica]').forEach(form => {
             const contagem=form.closest('dialog')?.querySelector('form[data-edicao-admin]');
             if(contagem){
                 const chave='inventario-contagem-apos-relacao:'+contagem.action+':'+contagem.elements.autorizacao.value.split(':')[0];
-                try{sessionStorage.setItem(chave,JSON.stringify({embalagens:contagem.elements.embalagens.value,avulsos:contagem.elements.avulsos?.value || '0'}))}catch(e){}
+                try{sessionStorage.setItem(chave,JSON.stringify({embalagens:contagem.elements.embalagens.value,avulsos:contagem.elements.avulsos?.value || '0',tipo:contagem.elements.tipo.value}))}catch(e){}
             }
             location.reload();
         } catch(erro) {mensagem.textContent=erro.message;enviando=false;botao.disabled=false;}
@@ -55,12 +55,15 @@ document.querySelectorAll('form[data-edicao-admin]').forEach(form=>{
         const texto=sessionStorage.getItem(chave);if(!texto)return;
         sessionStorage.removeItem(chave);const dados=JSON.parse(texto);
         if(typeof dados.embalagens!=='string'||typeof dados.avulsos!=='string')return;
-        form.elements.embalagens.value=dados.embalagens;
-        if(form.elements.avulsos)form.elements.avulsos.value=dados.avulsos;
-        setTimeout(()=>{
+        const restaurar=()=>{
+            if(dados.tipo==='nova'&&form.hasAttribute('data-ok-anterior'))form.querySelector('[data-nova-contagem]')?.click();
+            form.elements.embalagens.value=dados.embalagens;
+            if(form.elements.avulsos)form.elements.avulsos.value=dados.avulsos;
             const modal=form.closest('dialog');if(!modal.open)modal.showModal();
             // Keep the optional section collapsed after reload, including saved counts.
             form.elements.embalagens.dispatchEvent(new Event('input',{bubbles:true}));
-        },0);
+        };
+        if(window.inventarioContagemAdminPronta)restaurar();
+        else document.addEventListener('DOMContentLoaded',restaurar,{once:true});
     }catch(e){}
 });

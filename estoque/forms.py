@@ -376,6 +376,22 @@ class ProdutoForm(forms.ModelForm):
             "sim",
         )
 
+        if vende_fracionado and unidade_compra_valor and (
+            cleaned_data.get("unidade_venda_2") == unidade_compra_valor
+        ):
+            self.add_error(
+                "unidade_venda_2",
+                "A unidade fracionada deve ser diferente da unidade de compra.",
+            )
+
+        if vende_fracionado and "fator_conversao" not in self.errors:
+            fator = cleaned_data.get("fator_conversao")
+            if fator is None or fator <= 0:
+                self.add_error(
+                    "fator_conversao",
+                    "Informe um fator de conversão maior que zero.",
+                )
+
         if not vende_fracionado:
             cleaned_data["fator_conversao"] = 0
             cleaned_data["preco_compra_fracionado"] = 0

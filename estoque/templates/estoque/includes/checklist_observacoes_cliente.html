@@ -1,0 +1,21 @@
+{% load horarios_documentos %}
+{% if not offline_suspended or item_rota.origens_modo_rua or item_rota.observacoes_sincronizadas %}
+<div class="check-client-notes">
+  {% include 'estoque/includes/origem_modo_rua.html' with origens=item_rota.origens_modo_rua detalhes=True %}
+  {% if not offline_suspended %}
+    <h4 class="check-client-notes-title">Observação adicional</h4>
+    <section data-checklist-task="{{ item_rota.pk }}" data-checklist-kind="entrega_venda" data-rota-id="{{ rota.pk }}" data-venda-id="{{ item_rota.venda_id }}"></section>
+  {% endif %}
+  {% if item_rota.observacoes_sincronizadas %}
+    <details class="check-offline-history" data-synced-history="{{ item_rota.pk }}">
+      <summary>Observações já sincronizadas ({{ item_rota.observacoes_sincronizadas|length }})</summary>
+      <div class="check-offline-history-list">
+        {% for observacao in item_rota.observacoes_sincronizadas %}<article>
+          <div class="check-offline-history-meta">{% instante_registro observacao.criado_em %}{% if observacao.usuario %} — {{ observacao.usuario }}{% endif %}</div>
+          <p class="check-offline-history-text">{{ observacao.texto }}</p>
+        </article>{% endfor %}
+      </div>
+    </details>
+  {% endif %}
+</div>
+{% endif %}

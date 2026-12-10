@@ -173,13 +173,17 @@ def referencia_bloco(block,rows):
 def _checklist(cmd,user,deps):
     from estoque import views as v
     from estoque.services.checklist_entrega import salvar_fase
-    p=cmd['payload'];route=m.EntregaRota.objects.get(pk=p['rota_id'])
+    p=cmd['payload']
     # Mesma ordem dos serviços de venda/regularização: venda, itens, bloco,
     # checklist. Impede que a composição mude entre a comparação e a gravação.
     sale=m.Venda.objects.select_for_update(of=('self',)).select_related('cliente').get(pk=p['venda_id'])
+    route=m.EntregaRota.objects.get(pk=p['rota_id'])
+    if route.status == m.EntregaRota.STATUS_SUBSTITUIDA:
+        raise Conflito('Rota substituída no depósito. Nenhuma conferência foi gravada; fila local preservada para revisão.')
     sale_items=list(m.ItemVenda.objects.select_for_update(of=('self',)).filter(venda=sale).select_related('produto').order_by('pk'))
     block=m.EntregaRotaItem.objects.select_for_update().get(pk=int(cmd['aggregate_id']),rota=route,venda=sale)
     block.venda=sale
+    block.rota=route
     if not v.entrega_rota_item_ativo(block):raise Conflito('Entrega cancelada ou indisponível.')
     rows=list(m.EntregaChecklistItem.objects.select_for_update(of=('self',)).filter(rota_item=block).select_related('item_venda__produto').order_by('item_venda_id'))
     for iv in sale_items:
@@ -196,7 +200,10 @@ def _checklist(cmd,user,deps):
     for c in rows:
         if not c.pk:c.save()
     changes={i['item_venda_id']:i['valor'] for i in items}
-    salvar_fase(block,rows,p['fase'],changes,conferido=p.get('conferido_cliente',False),concluida=p.get('entrega_concluida',False),registrar_fase=True,usuario=user,observacao=p.get('observacao',''))
+    instante_rua=parse_datetime(cmd['created_at'])
+    data_rua=timezone.localtime(instante_rua).date() if timezone.is_aware(instante_rua) else instante_rua.date()
+    salvar_fase(block,rows,p['fase'],changes,conferido=p.get('conferido_cliente',False),concluida=p.get('entrega_concluida',False),registrar_fase=True,usuario=user,observacao=p.get('observacao',''),bloqueado=True,
+        data_efetiva=data_rua,fonte='data de registro informada pelo dispositivo Modo Rua; confirmação pelo servidor na descarga')
     m.EventoVenda.objects.create(venda_id=block.venda_id,tipo_evento='checklist_modo_rua',canal='offline',usuario=user.get_username(),descricao=f"Rota #{route.pk}, bloco #{block.pk}, fase {p['fase']}. Operação {cmd['operation_id']}.")
     return dict(record_id=block.pk,mensagem='Checklist confirmado.',estado_checklist=referencia_bloco(block,rows))
 

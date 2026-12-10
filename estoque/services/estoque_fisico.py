@@ -4,11 +4,26 @@ Inactive until the additive migration AND explicit operational activation. No
 product is inferred from its name, ID, old decimal stock or historical documents.
 """
 from contextvars import ContextVar
+from contextlib import contextmanager
 from decimal import Decimal, ROUND_HALF_EVEN
 from django.conf import settings
 from django.db import transaction, connection
 
 _escrevendo = ContextVar('estoque_fisico_escrevendo', default=False)
+_consulta_controles = ContextVar('estoque_fisico_consulta_controles', default=None)
+
+
+@contextmanager
+def consulta_controles(produtos):
+    """Snapshot exclusivo da apresentação; nunca envolver gravações neste contexto."""
+    from estoque.models import EstoqueFisicoIndivisivel
+    controles = ({c.produto_id: c for c in EstoqueFisicoIndivisivel.objects.filter(
+        produto_id__in=produtos)} if habilitado() else {})
+    token = _consulta_controles.set(controles)
+    try:
+        yield
+    finally:
+        _consulta_controles.reset(token)
 
 
 def habilitado():
@@ -18,6 +33,9 @@ def habilitado():
 def controle(produto_id):
     if not habilitado() or produto_id is None:
         return None
+    consulta = _consulta_controles.get()
+    if consulta is not None:
+        return consulta.get(produto_id)
     from estoque.models import EstoqueFisicoIndivisivel
     return EstoqueFisicoIndivisivel.objects.filter(produto_id=produto_id).first()
 

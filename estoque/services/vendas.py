@@ -964,7 +964,8 @@ def criar_ou_atualizar_venda(*, usuario, dados):
             _registrar_evento_venda(
                 venda,
                 "venda_gravada",
-                "Venda gravada com sucesso. Estoque baixado para os itens vendidos.",
+                "Venda gravada com sucesso. Estoque baixado para os itens vendidos."
+                + (f" Pedido de origem #{pedido_origem.pk}." if pedido_origem else ""),
                 canal="sistema",
                 usuario=venda.operador,
             )

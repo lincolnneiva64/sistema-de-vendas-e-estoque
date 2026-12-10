@@ -48,6 +48,44 @@ let navegandoPendencias = false;
 const proximaPendencia = document.querySelector('#proxima-pendencia');
 const listaPendentes = document.querySelector('#produtos-pendentes');
 const listaConferidos = document.querySelector('#lista-produtos-conferidos');
+const ordemProdutos = document.querySelector('#ordem-produtos');
+let ordemProdutosPronta = false;
+const compararClasses = new Intl.Collator('pt-BR', {sensitivity:'base'});
+function ordenarProdutos() {
+    const porClasse = ordemProdutos?.querySelector('[value=classe]')?.checked;
+    ordemProdutos?.querySelectorAll('label').forEach(label => label.classList.toggle('selecionada',label.querySelector('input').checked));
+    for (const lista of [listaPendentes,listaConferidos]) {
+        if (!lista) continue;
+        const cartoes = [...lista.querySelectorAll(':scope > article.card')];
+        const classe = cartao => cartao.dataset.classe?.trim().normalize('NFC') || 'Sem classe';
+        cartoes.sort((a,b) => (porClasse
+            ? Number(classe(a)==='Sem classe')-Number(classe(b)==='Sem classe') || compararClasses.compare(classe(a),classe(b)) || (classe(a)<classe(b)?-1:classe(a)>classe(b)?1:0)
+            : 0) || Number(a.dataset.ordem)-Number(b.dataset.ordem));
+        const grupos = new Map();
+        if (porClasse) for (const cartao of cartoes) grupos.set(classe(cartao),(grupos.get(classe(cartao))||0)+1);
+        const cabecalhos = new Map([...lista.querySelectorAll(':scope > [data-cabecalho-classe]')].map(no => [no.dataset.cabecalhoClasse,no]));
+        for (const [nome,no] of cabecalhos) if (!grupos.has(nome)) { no.remove(); cabecalhos.delete(nome); }
+        const ordem = []; let anterior=null;
+        for (const cartao of cartoes) {
+            const nome=classe(cartao);
+            if (porClasse && nome!==anterior) {
+                let cabecalho=cabecalhos.get(nome);
+                if (!cabecalho) { cabecalho=document.createElement('h2');cabecalho.dataset.cabecalhoClasse=nome;cabecalho.className='cabecalho-classe-contagem'; }
+                const total=grupos.get(nome);
+                cabecalho.textContent=nome+' · '+total+(total===1?' produto':' produtos');
+                ordem.push(cabecalho); anterior=nome;
+            }
+            ordem.push(cartao);
+        }
+        // Reutiliza os mesmos nós; não recria campos, listeners ou rascunhos.
+        let seguinte=lista.firstElementChild;
+        for (const no of ordem) {
+            if (no!==seguinte) lista.insertBefore(no,seguinte);
+            seguinte=no.nextElementSibling;
+        }
+    }
+}
+ordemProdutos?.addEventListener('change',ordenarProdutos);
 document.querySelectorAll('form.contagem').forEach(form => {
     form.dataset.conferidoServidor = form.querySelector('.mensagem').dataset.confirmado;
 });
@@ -58,6 +96,7 @@ function organizarProduto(form) {
     const seguinte = [...destino.querySelectorAll(':scope > article')].find(outro =>
         Number(outro.dataset.ordem) > Number(cartao.dataset.ordem));
     destino.insertBefore(cartao, seguinte || destino.querySelector('#nenhum-produto-pendente'));
+    if (ordemProdutosPronta) ordenarProdutos();
 }
 function atualizarPendencias() {
     const formularios = [...document.querySelectorAll('form.contagem')];
@@ -444,3 +483,5 @@ window.addEventListener('beforeunload', event => {
         event.returnValue = '';
     }
 });
+ordemProdutosPronta=true;
+ordenarProdutos();

@@ -1,10 +1,16 @@
 {% extends 'estoque/base.html' %}{% load horarios_documentos %}
 {% block title %}Checklist Entrega #{{ rota.id }}{% endblock %}
 {% block content %}
+{% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
+{% origens_rua itens_entrega 'checklist' %}
 <style>
   .check-page { min-height: 100vh; background: #f4f6f9; color: #172033; padding: 12px 0 96px; overflow-x: hidden; }
   .check-page * { box-sizing: border-box; }
   .check-shell { width: min(720px, calc(100vw - 16px)); margin: 0 auto; }
+  .check-client-notes { margin-top: 12px; }
+  .check-client-notes:empty { display:none; }
+  .check-client-notes-title, .check-client-notes-label { display:block; margin: 8px 0; font-size: .88rem; line-height:1.4; font-weight:700; color:#334155; }
+  .check-client-notes-label textarea { margin-top:6px; padding:8px; border:1px solid #94a3b8; border-radius:7px; font:inherit; font-weight:400; }
   .check-offline-history { margin: 8px 0 18px; border: 1px solid #bbd7c8; border-radius: 8px; background: #f0fdf4; color: #254537; }
   .check-offline-history summary { min-height: 44px; padding: 12px; cursor: pointer; font-size: .9rem; font-weight: 700; }
   .check-offline-history-list { padding: 0 12px 12px; max-height: 320px; overflow-y: auto; }
@@ -654,6 +660,7 @@
               <span>Entrega concluida</span>
             </label>
           </div>
+          {% include 'estoque/includes/checklist_observacoes_cliente.html' %}
           <div class="check-stop-save">
             {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
@@ -733,6 +740,7 @@
               <span>Entrega concluida</span>
             </label>
           </div>
+          {% include 'estoque/includes/checklist_observacoes_cliente.html' %}
           <div class="check-stop-save">
             {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
@@ -804,26 +812,7 @@
     {% endif %}
 
     </form>
-    <section aria-label="Observações adicionais offline">
-      {% for item_rota in itens_entrega %}
-        <h2>Observação adicional — venda #{{ item_rota.venda_id }}</h2>
-        <section data-checklist-task="{{ item_rota.pk }}" data-checklist-kind="entrega_venda" data-rota-id="{{ rota.pk }}" data-venda-id="{{ item_rota.venda_id }}"></section>
-        {% if item_rota.observacoes_sincronizadas %}
-          <details class="check-offline-history" data-synced-history="{{ item_rota.pk }}">
-            <summary>Observações já sincronizadas ({{ item_rota.observacoes_sincronizadas|length }})</summary>
-            <div class="check-offline-history-list">
-              {% for observacao in item_rota.observacoes_sincronizadas %}
-                <article>
-                  <div class="check-offline-history-meta">{% instante_registro observacao.criado_em %}{% if observacao.usuario %} — {{ observacao.usuario }}{% endif %}</div>
-                  <p class="check-offline-history-text">{{ observacao.texto }}</p>
-                </article>
-              {% endfor %}
-            </div>
-          </details>
-        {% endif %}
-      {% endfor %}
-    </section>
-    {% include 'locacoes/includes/offline_checklist.html' with offline_indicator_present=True %}
+    {% include 'locacoes/includes/offline_checklist.html' with offline_indicator_present=True modo_rua_entrega=True %}
   </div>
 <div style="max-width:1100px;margin:12px auto;padding:0 12px">{% rodape_horarios rota %}{% include "estoque/includes/aviso_horarios_registro.html" %}</div>
 </main>

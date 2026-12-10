@@ -2,7 +2,11 @@
 <style>[data-checklist-task] {padding: 12px; margin: 10px 0; border: 1px solid #cbd5e1; border-radius: 8px;} [data-checklist-task] textarea {display: block; width: 100%; box-sizing: border-box;} [data-checklist-task] button {min-height: 44px;} [data-checklist-task] li {overflow-wrap: anywhere;}</style>
 {% if not offline_indicator_present %}{% include 'estoque/includes/offline_global.html' %}{% endif %}
 {% if offline_suspended %}
-{% if rua_shell %}<p>Modo Rua: consulta local disponível. Confirmações e gravações de checklists ainda não estão habilitadas.</p>{% else %}<p>Modo offline suspenso. As operações exigem conexão com o servidor.</p>{% endif %}
+{% if modo_rua_entrega %}
+  {% if not rua_shell %}<p id="checklist-online-only" hidden role="status">Esta página online precisa de conexão com o servidor. Para operar sem conexão, use uma carga preparada do Modo Rua.</p>{% endif %}
+{% else %}
+  {% if rua_shell %}<p>Modo Rua: consulta local disponível. Confirmações e gravações de checklists ainda não estão habilitadas.</p>{% else %}<p>Modo offline suspenso. As operações exigem conexão com o servidor.</p>{% endif %}
+{% endif %}
 <script type="module" src="/offline/assets/online-only-v1/online-only.js"></script>
 {% else %}
 {% if notes_disabled %}<p>Conferências e confirmações exigem conexão com o servidor.</p>{% else %}<p>Sem conexão, somente observações adicionais podem ser salvas. Conferências, confirmações e alterações de tarefa exigem conexão.</p>{% endif %}

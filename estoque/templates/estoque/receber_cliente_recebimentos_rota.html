@@ -2,6 +2,7 @@
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
+    {% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Recebimentos da rota</title>
@@ -660,11 +661,13 @@
 
       {% if historico_recebimentos_rota_dia %}
         <section class="rcr-list" aria-label="Recebimentos da rota no dia">
+          {% origens_rua historico_recebimentos_rota_dia 'recebimento' %}
           {% for item in historico_recebimentos_rota_dia %}
             <article class="rcr-row">
               <div class="rcr-row-main">
                 <div class="rcr-time">{% instante_registro item.criado_em %}{% if item.recibo_confirmado_em %}<div>Envio do recibo confirmado: {% instante_registro item.recibo_confirmado_em %}</div>{% endif %}{% if item.recibo_dispensado_em %}<div>Recibo dispensado: {% instante_registro item.recibo_dispensado_em %}</div>{% endif %}</div>
                 <strong class="rcr-client">{{ item.cliente_nome }}</strong>
+                {% include 'estoque/includes/origem_modo_rua.html' with origens=item.origens_modo_rua %}
                 <div class="rcr-money">
                   {{ item.valor_recebido_formatado }}
                   <small>Total recebido</small>

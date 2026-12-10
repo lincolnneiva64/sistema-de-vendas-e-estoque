@@ -10,5 +10,15 @@
    entrega_pendente_salva:entrega_conferida&&!!itens.length&&!entrega_completa,
    observacoes:local?.observacoes||{},version:local?.version||0,last_operation:local?.last_operation||null,last_phase:local?.last_phase||null};
  }
- root.RuaChecklists={state};
+ function progress(blocos,delegado={}){
+  const ativos=blocos.filter(b=>b.status!=='cancelada');let concluidas=delegado.concluidas||0,iniciadas=delegado.iniciadas||0;
+  for(const b of ativos){
+   const salva=b.entrega_salva||b.conferido_cliente||b.entrega_concluida||b.status==='entregue';
+   if(salva&&b.status!=='parcial'&&b.itens.length&&b.itens.every(i=>i.entregue))concluidas++;
+   if(salva||b.status==='parcial'||b.itens.some(i=>i.entregue))iniciadas++;
+  }
+  const total=ativos.length+(delegado.total||0),codigo=total&&concluidas===total?'concluida':iniciadas||delegado.concluidas?'parcial':'aguardando';
+  return {codigo,total,concluidas,pendentes:total-concluidas-(delegado.encerradas_administrativamente||0),texto:{aguardando:'Aguardando conferência',parcial:'Parcialmente conferida',concluida:'Entregas concluídas e conferidas'}[codigo]};
+ }
+ root.RuaChecklists={state,progress};
 })(globalThis);

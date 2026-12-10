@@ -1,0 +1,15 @@
+{% if origens and not ocultar_etiqueta %}<span class="origem-modo-rua{% if destaque %} origem-modo-rua-maior{% endif %}"><span aria-hidden="true">🚚</span> Modo Rua</span>{% endif %}
+{% if detalhes %}{% load horarios_documentos %}{% for origem in origens %}
+<div class="rastro-modo-rua">
+  {% if origem.fase %}<p>Checklist: {{ origem.fase }}</p>{% endif %}
+  {% if origem.pedido_id %}<p>Pedido de origem: <a href="{% url 'estoque:pedido_detalhe' origem.pedido_id %}">Pedido #{{ origem.pedido_id }}</a></p>{% endif %}
+  <dl>
+    <dt>{% if origem.pedido_id %}Pedido registrado na rua{% else %}Registro na rua{% endif %} (horário informado pelo dispositivo)</dt><dd>{% instante_registro origem.registro_rua %}</dd>
+    <dt>Descarregamento confirmado (servidor)</dt><dd>{% instante_registro origem.confirmado_servidor %}</dd>
+    <dt>Usuário responsável pelo registro na rua</dt><dd>{{ origem.usuario|default:"Não disponível" }}</dd>
+    <dt>Referência da operação</dt><dd>{{ origem.referencia }}</dd>
+  </dl>
+  <p>Horários apresentados no fuso operacional de Belém (PA).</p>
+  {% if origem.pedido_id %}<p>Venda efetivada no servidor: {% instante_registro efetivada_em %}{% if efetivada_por %} · Responsável: {{ efetivada_por }}{% endif %}</p>{% endif %}
+</div>
+{% endfor %}{% endif %}

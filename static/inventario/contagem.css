@@ -28,3 +28,9 @@ form.contagem input[readonly]{background:#edf2f1;border-color:#b9c8c4;color:#344
 .mobile #finalizar-conferencia{border-top:1px solid #a2b5ba;margin-top:24px;padding-top:16px}
 
 #estado-conferencia[hidden] { display: none !important; }
+.ordem-produtos { display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;padding:10px;border:1px solid #a2b5ba;border-radius:9px; }
+.ordem-produtos legend { padding:0 4px;font-size:.92rem;font-weight:700;color:#21493f; }
+.ordem-produtos label { display:flex;align-items:center;gap:7px;margin:0;padding:8px 12px;min-height:42px;box-sizing:border-box;border:1px solid #a2b5ba;border-radius:7px;background:#fff;font-size:.92rem;cursor:pointer; }
+.ordem-produtos input[type=radio] { width:18px;height:18px;min-height:18px;margin:0;accent-color:#17634f; }
+.ordem-produtos .selecionada { background:#e5f5eb;border-color:#17634f;color:#124f32;font-weight:750; }
+.cabecalho-classe-contagem { font-size:1rem;line-height:1.4;margin:18px 0 8px;padding:10px 12px;border-left:4px solid #17634f;border-radius:5px;background:#eaf4f2;color:#21493f;overflow-wrap:anywhere; }

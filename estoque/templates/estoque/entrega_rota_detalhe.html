@@ -1,6 +1,7 @@
-{% extends 'estoque/base.html' %}{% load horarios_documentos %}
+{% extends 'estoque/base.html' %}{% load horarios_documentos static %}
 {% block title %}Entrega #{{ rota.id }}{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{% static 'estoque/gestao-pendencias-entrega.css' %}">
 <style>
   .rota-detalhe-page { color: #172033; padding: 18px 0 32px; }
   .rota-detalhe-shell { max-width: 1180px; margin: 0 auto; padding: 0 18px; }
@@ -165,11 +166,16 @@
       </div>
       <div class="rota-detalhe-actions">
         <a class="rota-btn" href="{% url 'estoque:entregas_dia' %}?data={{ rota.data|date:'Y-m-d' }}">Voltar para Entregas do Dia</a>
-        <a id="rotaChecklistLink" class="rota-btn primary" href="{% url 'estoque:entrega_rota_checklist' rota.id %}">Abrir checklist</a>
+        {% if rota.status != rota.STATUS_SUBSTITUIDA %}<a id="rotaChecklistLink" class="rota-btn primary" href="{% url 'estoque:entrega_rota_checklist' rota.id %}">Abrir checklist</a>{% endif %}
       </div>
     </header>
 
-    {% if rota.status != rota.STATUS_CONCLUIDA %}
+    {% if rota.status == rota.STATUS_SUBSTITUIDA %}
+    <p style="padding:12px;border:2px solid #94a3b8;border-radius:9px;background:#f1f5f9;color:#475569;font-weight:800">Substituída — histórico preservado.
+      {% if rota.substituicao %}Rota vigente: <a href="{% url 'estoque:entrega_rota_detalhe' rota.substituicao.vigente_id %}">#{{ rota.substituicao.vigente_id }}</a>. Substituição confirmada em {{ rota.substituicao.em|date:'d/m/Y H:i' }}, por {{ rota.substituicao.usuario }}.{% endif %}
+    </p>
+    {% endif %}
+    {% if rota.status != rota.STATUS_CONCLUIDA and rota.status != rota.STATUS_SUBSTITUIDA %}
     <section class="rota-card">
       <div class="rota-card-head">
         <h2 class="rota-card-title">Enviar checklist para funcionario</h2>
@@ -286,6 +292,22 @@
       </div>
     </section>
 
+    {% if rota.status != rota.STATUS_SUBSTITUIDA %}{% include 'estoque/includes/rota_pendencias.html' with somente_leitura=True %}{% endif %}
+    {% if rota.historico_edicoes %}
+    <section class="rota-card">
+      <div class="rota-card-head"><h2 class="rota-card-title">Histórico de versões anteriores</h2></div>
+      <div class="rota-card-body">
+        <p>Somente a versão vigente participa da operação.</p>
+        {% for versao in rota.historico_edicoes %}
+        <details style="margin:10px 0">
+          <summary>Versão anterior à edição de {{ versao.em|date:'d/m/Y H:i' }} — {{ versao.usuario }}</summary>
+          <p>Data da rota: {{ versao.antes.data }}. {{ versao.antes.observacao|linebreaksbr }}</p>
+          <ol>{% for bloco in versao.antes.blocos %}<li>Venda #{{ bloco.venda_id }}{% if bloco.is_pendencia %} — Reentrega{% endif %}</li>{% endfor %}</ol>
+        </details>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
     <section class="rota-card">
       <div class="rota-card-head">
         <h2 class="rota-card-title">Vendas e itens</h2>

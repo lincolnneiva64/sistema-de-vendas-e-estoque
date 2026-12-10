@@ -26,4 +26,6 @@
 #resumo-conferencias{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0 8px}#resumo-conferencias .card{margin:0;padding:12px 14px}#resumo-conferencias span{font-size:.9rem}
 .conferencia-lista{overflow-wrap:anywhere}.conferencia-lista h3{font-size:1.15rem;margin:8px 0 12px}.conferencia-lista p{margin:6px 0}.conferencia-andamento{border-left:4px solid #18796c}.conferencia-lista .situacao{font-weight:650;color:#17634f}#historico-conferencias{margin-top:36px;border-top:1px solid #c4d5da;padding-top:16px}
 .conferencia-cancelada{border-left:4px solid #87969b}.conferencia-cancelada .situacao{color:#52696f}
+[data-criacao-rejeitada],#nova-conferencia [data-feedback].erro{color:#b02a37;font-weight:700;background:#fff5f5;border:1px solid #dc3545;border-left-width:4px;border-radius:8px;overflow-wrap:anywhere}
+[data-criacao-rejeitada]::before,#nova-conferencia [data-feedback].erro::before{content:"⚠ ";}
 </style>{% endblock %}{% block scripts %}{% load static %}<script src="{% static 'inventario/selecao.js' %}" defer></script>{% endblock %}

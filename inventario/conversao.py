@@ -61,10 +61,21 @@ def snapshot(produto):
     secundaria = (produto.unidade_venda_2 or "").strip().upper()
     fator = Decimal(produto.fator_conversao or 0)
     if not base:
-        raise ValueError(f"Revise a unidade principal de {produto.nome}.")
+        raise ValueError(f"{produto.nome}: unidade principal não informada. No cadastro do produto, informe a unidade de compra e confira a unidade principal antes de tentar novamente.")
     fracionado = bool(produto.vende_fracionado)
     if fracionado and (not secundaria or secundaria == base or fator <= 0):
-        raise ValueError(f"Revise a conversão de {produto.nome}.")
+        problemas = []
+        correcoes = []
+        if not secundaria:
+            problemas.append("A unidade fracionada não foi informada.")
+            correcoes.append("informe a unidade fracionada")
+        elif secundaria == base:
+            problemas.append(f"A unidade fracionada ({secundaria}) é igual à unidade principal ({base}).")
+            correcoes.append("confira a unidade de compra e a unidade fracionada, que devem ser diferentes")
+        if fator <= 0:
+            problemas.append("O fator de conversão está vazio, zerado ou negativo.")
+            correcoes.append("informe um fator de conversão maior que zero")
+        raise ValueError(f"{produto.nome}: {' '.join(problemas)} No cadastro do produto, {' e '.join(correcoes)}.")
     cadastro = {"nome": produto.nome, "codigo": produto.codigo or "", "categoria": produto.categoria or "",
             "base": base, "secundaria": secundaria if fracionado else "", "fator": str(fator),
             "fracionado": fracionado, "continua": base in CONTINUAS,

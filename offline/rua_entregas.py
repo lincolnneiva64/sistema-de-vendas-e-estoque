@@ -17,14 +17,17 @@ LIMITE_CHECKLISTS_CONCLUIDOS=5
 def preparar(data, render, *, render_nota=None, notas_preparadas=()):
     from estoque.views import (entrega_rota_item_ativo,resumo_pendencia_rota_item,
         checklists_validos_rota_item,checklist_fase_salva)
+    from estoque.services.andamento_entregas import preparar_andamento
+    from estoque.services.gestao_pendencias_entrega import preparar_cards, EVENTO, CONFERENCIA
+    from estoque.services.regularizacao_pendencias_entrega import TIPOS as TIPOS_ADMINISTRATIVOS
     hoje=timezone.localdate()
     # Datas operacionais da carga, sem transportar todo o histórico de vendas.
     datas={hoje}|{e['rota__data'] for e in data['entregas']}|{
         date.fromisoformat(n['data']) for n in data.get('notas',())}
     # A classificação é global: uma pendência antiga não pode depender das
     # datas das contas ou do status textual da rota (219 continuava "aberta").
-    rotas=list(m.EntregaRota.objects.all().order_by('-id'))
-    itens=list(m.EntregaRotaItem.objects.select_related('rota','venda','venda__cliente')
+    rotas=list(m.EntregaRota.objects.exclude(status=m.EntregaRota.STATUS_SUBSTITUIDA).order_by('-id'))
+    itens=list(m.EntregaRotaItem.objects.exclude(rota__status=m.EntregaRota.STATUS_SUBSTITUIDA).select_related('rota','venda','venda__cliente')
         .order_by('-rota__data','-rota_id','-id'))
     por_id={i.pk:i for i in itens}
     while faltantes := {i.origem_pendencia_id for i in por_id.values() if i.origem_pendencia_id}-set(por_id):
@@ -40,8 +43,9 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
         itens_venda[iv.venda_id].append(iv)
     eventos=defaultdict(list)
     for ev in m.EventoVenda.objects.filter(venda_id__in=vendas_por_id,tipo_evento__in=(
-        'observacao_offline','checklist_cliente_enviado','checklist_cliente_atualizado')).order_by('-criado_em','-id').values(
-            'venda_id','tipo_evento','descricao','canal','criado_em','usuario'):
+        'observacao_offline','checklist_cliente_enviado','checklist_cliente_atualizado',EVENTO,CONFERENCIA,
+        *TIPOS_ADMINISTRATIVOS)).order_by('-criado_em','-id').values(
+            'id','venda_id','tipo_evento','descricao','canal','criado_em','usuario'):
         eventos[ev['venda_id']].append(ev)
     for venda in vendas_por_id.values():venda._prefetched_objects_cache={'itens':itens_venda[venda.pk]}
     for item in por_id.values():
@@ -79,12 +83,17 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
             f'rota/entrega #{item.rota_id}, bloco #{item.pk}' in e['descricao']),None)
         item.checklist_cliente_enviado=bool(ultimo and ultimo['tipo_evento']=='checklist_cliente_enviado')
         por_rota[item.rota_id].append(item)
+    for rota in rotas:
+        rota._prefetched_objects_cache={'itens':sorted(por_rota[rota.pk],key=lambda i:(i.ordem_entrega,i.pk))}
+    preparar_andamento(rotas,itens_por_venda=itens_venda,checklists_por_origem=checks)
+    preparar_cards(rotas,todos_blocos=por_id,eventos=[e for lista in eventos.values() for e in lista])
     pendentes=[];concluidas=[]
     for rota in rotas:
-        ativos=por_rota[rota.pk]
+        ativos=[i for i in por_rota[rota.pk] if not getattr(i,'reprogramada_ativa',False)]
         if not ativos:continue
-        if any(not i.entrega_concluida and i.status!=m.EntregaRotaItem.STATUS_ENTREGUE and
-               (not i.entrega_conferida or i.entrega_pendente_salva) for i in ativos):
+        if any((not i.entrega_original_concluida if i.is_pendencia and i.gestao_historico else
+               not i.entrega_concluida and i.status!=m.EntregaRotaItem.STATUS_ENTREGUE and
+               (not i.entrega_conferida or i.entrega_pendente_salva)) for i in ativos):
             pendentes.append(rota)
         else:concluidas.append(rota)
     def instante_conclusao(rota):
@@ -105,12 +114,11 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
         por_data_venda[venda.data_venda].append(venda)
     for rota in rotas:
         # A ordem de itens do template online é a ordenação do próprio modelo.
-        rota.itens_entrega=sorted(por_rota[rota.pk],key=lambda i:(i.ordem_entrega,i.pk))
+        rota.itens_entrega=sorted((i for i in por_rota[rota.pk] if not getattr(i,'reprogramada_ativa',False)),key=lambda i:(i.ordem_entrega,i.pk))
         rota.itens_carregamento=list(reversed(rota.itens_entrega))
         rota.checklist_path=reverse('estoque:entrega_rota_checklist',kwargs={'pk':rota.pk})
         rota.checklist_url=rota.checklist_path
         rota.pode_excluir=False  # Gravações continuam indisponíveis nesta etapa.
-        rota._prefetched_objects_cache={'itens':rota.itens_entrega}
         por_data_rota[rota.data].append(rota)
     # Índice de URLs de consulta inclui os concluídos; não muda a fila pendente.
     data['entregas_consulta']=[dict(id=i.pk,rota_id=r.pk,venda_id=i.venda_id)
@@ -134,7 +142,10 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
                 itens=[dict(campo=c.rua_campo,id=c.pk,item_venda_id=c.item_venda_id,carregado=c.carregado,entregue=c.entregue,
                     atualizado_em=c.atualizado_em,produto=c.item_venda.produto.nome if c.item_venda.produto else 'Produto nao identificado',
                     quantidade=str(c.item_venda.quantidade),unidade=c.item_venda.unidade) for c in i.checklists_ordenados]))
-        data['checklists_operacionais'][str(rota.pk)]=dict(id=rota.pk,status=rota.status,atualizado_em=rota.atualizado_em,blocos=blocos)
+        delegadas=[i for i in rota.itens.all() if getattr(i,'reprogramada_ativa',False)]
+        data['checklists_operacionais'][str(rota.pk)]=dict(id=rota.pk,status=rota.status,atualizado_em=rota.atualizado_em,blocos=blocos,
+            progresso_delegado=dict(total=len(delegadas),concluidas=sum(i.resolvida_posteriormente or i.entrega_original_concluida for i in delegadas),encerradas_administrativamente=rota.andamento['encerradas_administrativamente'],
+                iniciadas=sum(i.entrega_conferida for i in delegadas)))
     ids_itens={i['id'] for i in data.get('itens_notas',())}
     for venda_id in {i.venda_id for i in selecionados}:
         for iv in itens_venda[venda_id]:

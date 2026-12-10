@@ -1,0 +1,274 @@
+"""Gestão de entregas por bloco, reutilizando checklists e vínculos de reentrega."""
+import hashlib
+import json
+import re
+from collections import defaultdict
+from uuid import UUID, uuid4
+from types import SimpleNamespace
+
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+
+from estoque import models as m
+from estoque.services import planejamento_rotas as planejamento
+from offline.models import OperacaoSincronizacao
+
+TIPO = 'entregas.pendencia'
+EVENTO = 'gestao_pendencia_entrega'
+CONFERENCIA = 'reentrega_checklist_registrado'
+MOTIVOS = ('Mercadoria não entregue', 'Cliente ausente', 'Mercadoria faltante', 'Outro motivo')
+
+
+def _hash(dados):
+    return hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _data(valor):
+    try:
+        return parse_date(valor)
+    except (ValueError,TypeError):
+        return None
+
+
+def _evento(bloco, dados, usuario, tipo=EVENTO):
+    m.EventoVenda.objects.create(venda_id=bloco.venda_id, tipo_evento=tipo, canal='sistema',
+        usuario=usuario.get_username(), descricao=json.dumps(dict(bloco_id=bloco.pk, **dados), ensure_ascii=False))
+
+
+def registrar_checklist(bloco, checklists, usuario, data_efetiva=None, fonte='checklist online'):
+    """Chamado dentro da transação original, sem modificar a conferência anterior."""
+    if not bloco.is_pendencia or not usuario or fonte=='confirmação no card':
+        return
+    _evento(bloco, dict(acao='conferencia', data_efetiva=str(data_efetiva or timezone.localdate()) if any(c.entregue for c in checklists) else None,
+        fonte=fonte, itens_entregues=[c.item_venda_id for c in checklists if c.entregue]), usuario, CONFERENCIA)
+
+
+def _observacao(texto):
+    texto = re.sub(r'\[checklist_[^]]+\]', '', texto or '')
+    return '\n'.join(l.strip() for l in texto.splitlines() if l.strip() and not l.startswith('Pendencia incluida da rota #'))
+
+
+def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
+    """Consultas agrupadas online; na carga reutiliza os mapas já carregados."""
+    from estoque.views import checklists_validos_rota_item, checklist_fase_salva
+    from . import regularizacao_pendencias_entrega as administrativa
+    rotas = [r for r in rotas if r.status != m.EntregaRota.STATUS_SUBSTITUIDA]
+    atuais = {b.pk:b for r in rotas for b in r.itens.all()}
+    if not atuais:
+        return
+    por_id = dict(todos_blocos) if todos_blocos is not None else dict(atuais)
+    if todos_blocos is None:
+        fronteira = set(atuais)
+        while fronteira:
+            filhos = list(m.EntregaRotaItem.objects.filter(origem_pendencia_id__in=fronteira)
+                .exclude(rota__status=m.EntregaRota.STATUS_SUBSTITUIDA).exclude(status='cancelada')
+                .select_related('rota', 'venda', 'venda__cliente').prefetch_related('checklist_itens__item_venda'))
+            fronteira = {b.pk for b in filhos} - set(por_id)
+            por_id.update({b.pk:b for b in filhos})
+    filhos = defaultdict(list)
+    for b in por_id.values():
+        if b.origem_pendencia_id and b.rota.status != m.EntregaRota.STATUS_SUBSTITUIDA and b.status != 'cancelada' and not b.venda.cancelada:
+            filhos[b.origem_pendencia_id].append(b)
+            if b.origem_pendencia_id in por_id:
+                b.origem_pendencia = por_id[b.origem_pendencia_id]
+    if eventos is None:
+        eventos = list(m.EventoVenda.objects.filter(venda_id__in={b.venda_id for b in por_id.values()},
+            tipo_evento__in=(EVENTO, CONFERENCIA)+administrativa.TIPOS).order_by('criado_em', 'pk').values('id','venda_id','descricao','usuario','criado_em','tipo_evento'))
+    administrativas=administrativa._ativas(SimpleNamespace(pk=e['id'], **e) for e in sorted(eventos,key=lambda e:e.get('id',0)) if e['tipo_evento'] in administrativa.TIPOS)
+    por_bloco = defaultdict(list)
+    for evento in eventos:
+        if evento['tipo_evento'] not in (EVENTO, CONFERENCIA):
+            continue
+        try:
+            dados = json.loads(evento['descricao'])
+            registro = dict(dados, usuario=evento['usuario'], registrado_em=evento['criado_em'],evento_id=evento['id'])
+            for chave in ('data_original','data_anterior','nova_data','data_efetiva'):
+                registro[chave+'_exibicao'] = _data(dados.get(chave))
+            por_bloco[dados['bloco_id']].append(registro)
+            if dados.get('destino_id'):
+                por_bloco[dados['destino_id']].append(registro)
+        except (ValueError, TypeError, KeyError):
+            continue
+    checks_map = {pk:list(b.checklist_itens.all()) for pk,b in por_id.items()}
+
+    def descendentes(pk, vistos=None):
+        vistos = set() if vistos is None else vistos
+        saida = []
+        for b in filhos[pk]:
+            if b.pk not in vistos:
+                vistos.add(b.pk); saida.append(b); saida.extend(descendentes(b.pk, vistos))
+        return saida
+
+    def entregues(b):
+        salva = checklist_fase_salva(b, 'entrega') or b.conferido_cliente or b.entrega_concluida or b.status in ('entregue','parcial')
+        return {c.item_venda_id for c in checklists_validos_rota_item(b, checklists_por_origem=checks_map) if c.entregue} if salva else set()
+
+    for rota in rotas:
+        pendencias = []; depois = encerradas = 0
+        for b in rota.itens.all():
+            if b.pk not in atuais or b.status=='cancelada' or b.venda.cancelada:
+                continue
+            descend = descendentes(b.pk)
+            esperados = b.itens_esperados_ids
+            recebidos = entregues(b)
+            posteriores = set().union(*(entregues(f) for f in descend)) if descend else set()
+            b.resolvida_posteriormente = bool(posteriores and not b.entrega_original_concluida and esperados and esperados <= recebidos | posteriores)
+            b.reprogramada_ativa = bool(descend)
+            depois += b.resolvida_posteriormente
+            historico = por_bloco[b.pk]
+            registros_descendentes = [e for f in descend for e in por_bloco[f.pk]]
+            completo = b.entrega_original_concluida or b.resolvida_posteriormente
+            futuros = [f for f in descend if not filhos[f.pk] and not (set(c.item_venda_id for c in checks_map[f.pk]) <= entregues(f))]
+            ultimo_motivo = next((e for e in reversed(historico) if e.get('motivo') and e.get('acao') in ('manter','reprogramar')), None)
+            motivo = ultimo_motivo['motivo'] if ultimo_motivo else _observacao(b.observacao)
+            if ultimo_motivo and ultimo_motivo.get('observacao') and ultimo_motivo['observacao']!=motivo:
+                motivo += ' — '+ultimo_motivo['observacao']
+            faltantes=[c for c in checks_map[b.pk] if not c.entregue]
+            encerrada_admin=bool(administrativas and faltantes and all(c.pk and administrativa._esta_regularizada(
+                administrativa.identificar_ocorrencia(b,c),administrativas) for c in faltantes))
+            b.gestao_versao = _hash([b.pk, b.status, b.rota.status, b.rota.atualizado_em, b.observacao,
+                b.conferido_cliente, b.entrega_concluida, b.venda.atualizado_em, b.itens_planejados,
+                [(c.pk,c.item_venda_id,c.carregado,c.entregue,c.atualizado_em) for c in checks_map[b.pk]],
+                [(f.pk,f.status,f.rota.status) for f in descend], historico])
+            b.gestao_token = str(uuid4())
+            b.gestao_historico = sorted({e['evento_id']:e for e in historico+registros_descendentes}.values(),key=lambda e:(e['registrado_em'],e['evento_id']))
+            if completo:
+                continue
+            if encerrada_admin:
+                encerradas += 1
+                continue
+            pendencias.append(dict(bloco=b, cliente=b.venda.cliente.nome if b.venda.cliente else 'Consumidor',
+                nota=b.venda_id, motivo='Pendência encerrada administrativamente; não é confirmação de entrega.' if encerrada_admin else motivo or 'Entrega sem confirmação no checklist',
+                reprogramada=futuros[0] if futuros else None,
+                permite_acao=not descend and bool(esperados) and not encerrada_admin,
+                data_minima=timezone.localdate(),
+                historico=b.gestao_historico))
+        rota.pendencias_cards = pendencias
+        rota.tem_reprogramacoes = any(getattr(b,'reprogramada_ativa',False) for b in rota.itens.all())
+        rota.andamento['concluidas_na_rota'] = rota.andamento['concluidas']
+        rota.andamento['concluidas_depois'] = depois
+        rota.andamento['encerradas_administrativamente'] = encerradas
+        rota.andamento['concluidas'] += depois
+        rota.andamento['pendentes'] = rota.andamento['total']-rota.andamento['concluidas']-encerradas
+        if rota.andamento['total'] and rota.andamento['concluidas']==rota.andamento['total']:
+            rota.andamento.update(codigo='concluida', texto='Entregas concluídas e conferidas')
+        elif depois:
+            rota.andamento.update(codigo='parcial', texto='Parcialmente conferida')
+        rota.gestao_historico = [dict(bloco=b, registros=b.gestao_historico) for b in rota.itens.all() if getattr(b,'gestao_historico',None)]
+
+
+@transaction.atomic
+def executar(*, usuario, post):
+    from estoque import views as v
+    from estoque.services.andamento_entregas import preparar_andamento
+    from estoque.services.checklist_entrega import salvar_fase
+    if not usuario.is_authenticated or not usuario.is_active or not usuario.is_superuser:
+        raise PermissionDenied
+    try:
+        token = UUID(post.get('operacao_pendencia',''))
+        bloco_id = int(post.get('bloco_id',''))
+    except (ValueError,TypeError):
+        raise ValueError('Identificação inválida. Atualize a consulta antes de tentar novamente.')
+    acao = post.get('acao_gestao','')
+    if acao not in ('confirmar','reprogramar','manter'):
+        raise ValueError('Escolha como deseja tratar a entrega pendente.')
+    payload={k:post.get(k,'') for k in ('bloco_id','acao_gestao','nova_data','data_efetiva','motivo','observacao','confirmacao','versao_entrega')}
+    digest=_hash(payload)
+    recibo,novo=OperacaoSincronizacao.objects.get_or_create(operation_id=token, defaults=dict(actor=usuario,
+        device_id=UUID(int=0),environment_id='planejamento-servidor',type=TIPO,schema_version=1,
+        aggregate_id=str(bloco_id),payload=payload,payload_hash=digest,comando=payload,status='enviando'))
+    if not novo:
+        recibo=OperacaoSincronizacao.objects.select_for_update().get(pk=recibo.pk)
+        if recibo.actor_id!=usuario.pk or recibo.type!=TIPO or recibo.payload_hash!=digest:
+            raise ValueError('Esta tentativa já foi recebida com outro conteúdo. Atualize a consulta.')
+        if recibo.status=='confirmada':
+            return recibo.resultado
+    planejamento.travar_planejamento()
+    inicial=m.EntregaRotaItem.objects.filter(pk=bloco_id).first()
+    if not inicial:
+        raise ValueError('Entrega não encontrada. Nenhuma operação foi realizada.')
+    venda=m.Venda.objects.select_for_update().get(pk=inicial.venda_id)
+    itens=list(m.ItemVenda.objects.select_for_update().filter(venda=venda).order_by('pk'))
+    list(m.EntregaRotaItem.objects.select_for_update().filter(venda=venda).order_by('pk'))
+    list(m.EntregaChecklistItem.objects.select_for_update().filter(rota_item__venda=venda).order_by('pk'))
+    bloco=m.EntregaRotaItem.objects.select_related('rota','venda','venda__cliente').prefetch_related('checklist_itens__item_venda').get(pk=bloco_id)
+    if not v.entrega_rota_item_ativo(bloco):
+        raise ValueError('Entrega cancelada ou rota substituída. Nenhuma operação foi realizada.')
+    rota=bloco.rota; rota._prefetched_objects_cache={'itens':[bloco]}
+    preparar_andamento([rota],itens_por_venda={venda.pk:itens})
+    preparar_cards([rota])
+    pendencia=next((p for p in rota.pendencias_cards if p['bloco'].pk==bloco.pk),None)
+    if not pendencia or not pendencia['permite_acao'] or bloco.gestao_versao!=post.get('versao_entrega'):
+        raise ValueError('A entrega mudou, já foi confirmada ou reprogramada. Atualize a consulta; nenhuma operação foi realizada.')
+    observacao=post.get('observacao','').strip()
+    if len(observacao)>500:
+        raise ValueError('Use até 500 caracteres na observação.')
+    checks=v.checklists_validos_rota_item(bloco)
+    if not bloco.is_pendencia and acao!='manter':
+        existentes={c.item_venda_id for c in checks}
+        m.EntregaChecklistItem.objects.bulk_create([m.EntregaChecklistItem(rota_item=bloco,item_venda=i) for i in itens if i.pk not in existentes])
+        bloco._prefetched_objects_cache={}
+        checks=v.checklists_validos_rota_item(bloco)
+    pendentes=[c for c in checks if not c.entregue]
+    raiz=bloco
+    while raiz.origem_pendencia_id:
+        raiz=m.EntregaRotaItem.objects.select_related('rota').get(pk=raiz.origem_pendencia_id)
+    dados=dict(acao=acao,data_original=str(raiz.rota.data),data_anterior=str(rota.data),observacao=observacao)
+    resultado=dict(record_id=rota.pk,bloco_id=bloco.pk,gestao_acao=acao)
+    if acao=='confirmar':
+        data=_data(post.get('data_efetiva',''))
+        if post.get('confirmacao')!='sim' or not data or data>timezone.localdate():
+            raise ValueError('Confirme que toda a entrega já foi realizada e informe a data efetiva, até hoje.')
+        if not checks:
+            raise ValueError('A nota não possui itens disponíveis para confirmação.')
+        bloco.status=m.EntregaRotaItem.STATUS_ENTREGUE
+        bloco.save(update_fields=['status'])
+        salvar_fase(bloco,checks,'entrega',{c.item_venda_id:True for c in checks},conferido=True,concluida=True,
+            usuario=usuario,bloqueado=True,data_efetiva=data,fonte='confirmação no card')
+        dados.update(data_efetiva=str(data),motivo='Entrega já realizada confirmada pelo responsável')
+        mensagem=f'Entrega da nota #{venda.pk} confirmada. A pendência foi resolvida.'
+    elif acao=='reprogramar':
+        data=_data(post.get('nova_data',''))
+        motivo=post.get('motivo','')
+        if not data or data<timezone.localdate() or data==rota.data or motivo not in MOTIVOS or motivo=='Outro motivo' and not observacao:
+            raise ValueError('Informe uma data diferente da programação atual, a partir de hoje, e o motivo. Para outro motivo, descreva a situação.')
+        if not pendentes:
+            raise ValueError('Todos os produtos estão marcados como entregues. Confirme a entrega ou revise o checklist antes de reprogramar.')
+        futuras=m.EntregaRota.objects.filter(data=data,tipo='rota',status='aberta',
+            itens__origem_pendencia__rota_id=rota.pk).distinct().prefetch_related('itens__checklist_itens')
+        destino=None
+        for candidata in futuras:
+            # Não altera os blocos existentes: congela sua conferência durante
+            # a checagem de uso e o acréscimo, inclusive se alguém abriu o
+            # checklist entre a consulta inicial e este ponto.
+            list(m.EntregaRotaItem.objects.select_for_update().filter(rota=candidata).order_by('pk'))
+            atual=planejamento.carregar_rota(candidata.pk)
+            if v.rota_pode_ser_excluida(atual):
+                destino=atual
+                break
+        antes=None
+        if destino:
+            if destino.itens.filter(venda=venda).exists():
+                raise ValueError('A nota já está programada nessa rota. Nenhuma duplicidade foi criada.')
+            antes=dict(id=destino.pk,data=str(destino.data),tipo=destino.tipo,observacao=destino.observacao,
+                blocos=list(destino.itens.values('venda_id','ordem_entrega','is_pendencia')))
+        else:
+            destino=m.EntregaRota.objects.create(data=data,tipo='rota',observacao=(rota.observacao or '').split('\n')[0])
+        ordem=max((b.ordem_entrega for b in destino.itens.all()),default=0)+1
+        futuro=m.EntregaRotaItem.objects.create(rota=destino,venda=venda,ordem_entrega=ordem,
+            is_pendencia=True,origem_pendencia=bloco,observacao=f'Pendencia incluida da rota #{rota.pk} em {rota.data:%d/%m/%Y}.')
+        m.EntregaChecklistItem.objects.bulk_create([m.EntregaChecklistItem(rota_item=futuro,item_venda_id=c.item_venda_id) for c in pendentes])
+        destino.save(update_fields=['atualizado_em'])
+        dados.update(nova_data=str(data),motivo=motivo,destino_id=futuro.pk,rota_destino_id=destino.pk)
+        resultado.update(rota_destino_id=destino.pk,antes=antes,acao='editar' if antes else 'reprogramar',record_id=destino.pk)
+        mensagem=f'Entrega da nota #{venda.pk} reprogramada para {data:%d/%m/%Y}, na rota #{destino.pk}. A nota, o estoque e o financeiro foram preservados.'
+    else:
+        dados.update(motivo=observacao)
+        mensagem=f'Nota #{venda.pk} mantida pendente. Nenhuma entrega foi confirmada.'
+    _evento(bloco,dados,usuario)
+    resultado.update(mensagem=mensagem,rota_origem_id=rota.pk)
+    recibo.status='confirmada';recibo.resultado=resultado;recibo.concluido_em=timezone.now()
+    recibo.save(update_fields=['status','resultado','concluido_em'])
+    return resultado

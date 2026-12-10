@@ -1,15 +1,19 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from django.test import TestCase
+from django.contrib.auth.models import Permission
+from django.test import TestCase, override_settings
 
 from estoque.models import Cliente, EntregaRota, EntregaRotaItem, EventoVenda, Venda
 from .tests import fixtures
 
 
+@override_settings(OFFLINE_SUSPENDED=False)
 class DeliverySyncedHistoryTests(TestCase):
     def setUp(self):
         self.user, _, task, _ = fixtures()
+        self.user.user_permissions.add(Permission.objects.get(
+            content_type__app_label='estoque', codename='view_entregarota'))
         self.sale = Venda.objects.create(data_venda=task.data_agendada, cliente=Cliente.objects.create(nome='Histórico'))
         self.route = EntregaRota.objects.create(tipo='unitaria')
         self.item = EntregaRotaItem.objects.create(rota=self.route, venda=self.sale)
@@ -39,7 +43,7 @@ class DeliverySyncedHistoryTests(TestCase):
         EventoVenda.objects.filter(pk=event.pk).update(criado_em=instant)
         response = self.client.get(self.url)
         self.assertEqual(self.history(response)[0]['texto'], text)
-        self.assertContains(response, '05/10/2026 19:41')
+        self.assertContains(response, '05/10/2026 às 19:41')
         self.assertContains(response, '— Lincoln')
         self.assertContains(response, '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; obrigado 😀')
         self.assertNotContains(response, '<script>alert("x")</script>')

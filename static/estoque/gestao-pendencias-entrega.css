@@ -1,0 +1,19 @@
+.entrega-pendencias { margin:12px 0; color:#334155; overflow-wrap:anywhere; }
+.entrega-pendencias-contador { font-weight:800; }
+.entrega-pendencia { margin:9px 0; padding:12px; border:1.5px solid #cbd5e1; border-left:4px solid #d97706; border-radius:9px; background:#fffbeb; }
+.entrega-pendencia p { margin:6px 0; font-size:.88rem; }
+.entrega-pendencias summary { cursor:pointer; font-weight:750; padding:5px 0; }
+.entrega-pendencia form { display:grid; gap:9px; margin-top:10px; }
+.entrega-pendencia fieldset { border:1px solid #cbd5e1; border-radius:7px; min-width:0; }
+.entrega-pendencia label { display:block; margin:6px 0; font-size:.9rem; }
+.entrega-pendencia input[type=date], .entrega-pendencia select, .entrega-pendencia textarea { display:block; width:100%; max-width:100%; box-sizing:border-box; padding:9px; border:1.5px solid #94a3b8; border-radius:7px; background:white; color:#172033; font:inherit; }
+.entrega-pendencia input[type=radio], .entrega-pendencia input[type=checkbox] { accent-color:#2563eb; min-width:17px; min-height:17px; vertical-align:middle; }
+.entrega-pendencias-feedback:empty { display:none; }
+.entrega-pendencias-feedback { padding:10px; border:2px solid #16a34a; border-radius:8px; background:#f0fdf4; color:#166534; font-weight:750; }
+.entrega-pendencias-feedback.erro { border-color:#dc2626; background:#fef2f2; color:#b91c1c; }
+.entrega-pendencia-reprogramada { color:#1e40af; font-weight:700; }
+.entrega-pendencias-historico { margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; }
+.entrega-pendencias-historico li { margin:8px 0; font-size:.88rem; }
+.entrega-pendencia button:disabled { opacity:.65; cursor:not-allowed; }
+.entrega-pendencia form[data-enviando] button:disabled { cursor:wait; }
+@media(max-width:600px) { .entrega-pendencia { padding:10px; } .entrega-pendencia button { width:100%; } }

@@ -130,7 +130,9 @@ class ContagemAdminTests(AdminFixture, TestCase):
 
     def test_embalagens_avulsos_unidades_discretas_continuas_e_validacao(self):
         self.assertEqual(self.corrigir('1', '6').contado_base, Decimal('1.5'))
-        for principal, avulsos in [('', '0'), ('-1', '0'), ('1.5', '0'), ('1', ''), ('1', '0.5'), ('NaN', '0'), ('1000000000', '0')]:
+        # 1,5 dúzia corresponde a 18 unidades físicas inteiras; 1,1 não.
+        self.assertEqual(self.corrigir('1.5', '0').contado_base, Decimal('1.5'))
+        for principal, avulsos in [('', '0'), ('-1', '0'), ('1.1', '0'), ('1', ''), ('1', '0.5'), ('NaN', '0'), ('1000000000', '0')]:
             with self.subTest(principal=principal, avulsos=avulsos):
                 with self.assertRaises(ValueError): self.corrigir(principal, avulsos)
         p = produto(nome='Peso sintético', unidade_compra='KG', vende_fracionado=False)
@@ -229,21 +231,29 @@ class ContagemAdminTests(AdminFixture, TestCase):
         self.assertEqual(self.client.post(endpoint, {**dados,'embalagens':'2'}, HTTP_ACCEPT='application/json').status_code, 409)
 
     def test_renderizacao_sem_n_mais_um_com_dezenas_de_produtos_confirmados(self):
+        from contextlib import nullcontext
+        from time import perf_counter
         def medir():
             self.client.get(self.url)  # Warm permission caches/session.
+            inicio = perf_counter()
             with CaptureQueriesContext(connection) as queries:
                 resposta = self.client.get(self.url)
-            return len(queries), resposta
+            return list(queries), resposta, perf_counter() - inicio
         self.corrigir()
-        pequeno, _ = medir()
+        pequeno, _, _ = medir()
         for i in range(28):
             p = produto(nome=f'Produto adicional {i:02}')
             p.refresh_from_db()
             item = ItemInventario.objects.create(inventario=self.inv, produto=p, cadastro=snapshot(p))
             r = RodadaContagem.objects.create(item=item, numero=1)
             self.corrigir(rodada=r)
-        grande, resposta = medir()
-        self.assertLessEqual(grande, pequeno + 2)
+        with patch('estoque.services.estoque_fisico.consulta_controles', return_value=nullcontext()):
+            anterior, _, tempo_anterior = medir()
+        grande, resposta, tempo_atual = medir()
+        self.assertLessEqual(len(grande), len(pequeno) + 2,
+                             '\n'.join(q['sql'] for q in grande))
+        print(f'Conferência fictícia, 30 produtos: antes={len(anterior)} SQL/{tempo_anterior:.3f}s; '
+              f'depois={len(grande)} SQL/{tempo_atual:.3f}s; base de 2 produtos={len(pequeno)} SQL.')
         self.assertContains(resposta, 'data-edicao-admin', count=30)
 
 

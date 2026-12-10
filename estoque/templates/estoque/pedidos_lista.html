@@ -1,4 +1,4 @@
-{% load horarios_documentos horarios_recebimentos %}
+{% load horarios_documentos horarios_recebimentos origem_modo_rua %}
 
 <style>
 /* Ajuste seguro do topo da tela Pedidos */
@@ -248,6 +248,7 @@
 ﻿<!DOCTYPE html>
 <html lang="pt-br">
 <head>
+    {% include 'estoque/includes/origem_modo_rua_estilo.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Consulta de Pedidos - Sistema de Vendas e Estoque</title>
@@ -265,7 +266,7 @@
         }
         
         .container {
-            max-width: 1400px;
+            max-width: 1640px;
             margin: 0 auto;
             padding: 20px;
         }
@@ -425,7 +426,7 @@
         .tabela {
             width: 100%;
             border-collapse: collapse;
-            min-width: 1080px;
+            min-width: 1200px;
             table-layout: fixed;
         }
         
@@ -591,40 +592,51 @@
         }
 
         .col-id {
-            width: 70px;
+            width: 11%;
+            text-align: center;
         }
 
+        .pedido-identidade { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+        .tabela th.col-id { text-align: center; }
+        .pedido-acoes { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+        .pedido-acoes .link-pedido { min-width: 56px; width: auto; padding: 6px 8px; }
+        .pedido-acoes form { display: inline-flex; margin: 0; }
+        .pedido-acoes .btn-cancelar-pedido-lista { background: #dc2626; border-color: #b91c1c; color: #fff; cursor: pointer; font: inherit; font-weight: 800; }
+        .pedido-acoes .btn-cancelar-pedido-lista:hover { background: #b91c1c; }
+        .form-cancelar-pedido-lista[aria-busy="true"] button::before { content: ""; width: 10px; height: 10px; margin-right: 5px; border: 2px solid #ffffff80; border-top-color: #fff; border-radius: 50%; animation: pedido-cancelando .7s linear infinite; }
+        @keyframes pedido-cancelando { to { transform: rotate(360deg); } }
+
         .col-data {
-            width: 150px;
+            width: 13%;
         }
 
         .col-cliente {
-            width: 26%;
+            width: 18%;
         }
 
         .col-localidade {
-            width: 150px;
+            width: 11%;
         }
 
         .col-status {
-            width: 120px;
+            width: 9%;
         }
 
         .col-entrega {
-            width: 130px;
+            width: 9%;
         }
 
         .col-total {
             text-align: right;
-            width: 115px;
+            width: 8%;
         }
 
         .col-operador {
-            width: 130px;
+            width: 8%;
         }
 
         .col-acoes {
-            width: 180px;
+            width: 13%;
         }
 
         .tabela th:last-child {
@@ -1181,9 +1193,10 @@
                         </tr>
                     </thead>
                     <tbody>
+                        {% origens_rua pedidos 'pedido' %}
                         {% for pedido in pedidos %}
                             <tr>
-                                <td class="col-id" data-label="Pedido"><span class="pedido-id">#{{ pedido.id }}</span></td>
+                                <td class="col-id" data-label="Pedido"><div class="pedido-identidade"><span class="pedido-id">#{{ pedido.id }}</span>{% include 'estoque/includes/origem_modo_rua.html' with origens=pedido.origens_modo_rua destaque=True %}</div></td>
                                 <td class="pedido-data" data-label="Registro e atualização" style="white-space:normal">Registro: {% instante_registro pedido.criado_em %}<div>Atualização: {% instante_registro pedido.atualizado_em %}</div></td>
                                 <td class="pedido-cliente col-cliente" data-label="Cliente">
                                     {% if pedido.cliente %}
@@ -1220,7 +1233,17 @@
                                 <td class="total" data-label="Total">R$ {{ pedido.total|floatformat:"2" }}</td>
                                 <td class="pedido-operador col-operador" data-label="Operador">{{ pedido.operador|default:"Sem operador" }}</td>
                                 <td class="col-acoes" data-label="Acao">
+                                  <div class="pedido-acoes">
                                     <a href="{% url 'estoque:pedido_detalhe' pedido.id %}" class="link-pedido">Ver</a>
+                                    {% if request.user.is_active and request.user.is_superuser and not rua_shell %}
+                                      {% if pedido.status == 'aberto' or pedido.status == 'parcial' %}
+                                        <form method="post" action="{% url 'estoque:pedido_cancelar' pedido.id %}" class="form-cancelar-pedido-lista" onsubmit="if (!confirm('{% if pedido.status == 'parcial' %}Cancelar apenas o saldo pendente do pedido #{{ pedido.id }}? As vendas já geradas serão preservadas.{% else %}Cancelar o pedido #{{ pedido.id }}?{% endif %}')) return false; this.querySelector('button').disabled=true; this.querySelector('button').textContent='Cancelando...'; this.setAttribute('aria-busy','true');">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <button type="submit" class="link-pedido btn-cancelar-pedido-lista">Cancelar</button>
+                                        </form>
+                                      {% endif %}
+                                    {% endif %}
                                     {% if pedido.status == 'parcial' and pedido.quantidade_pendente %}
                                         <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" class="form-encerrar-pendencia-lista" onsubmit="return confirm('Encerrar a pendencia restante do pedido #{{ pedido.id }}?');">
                                             {% csrf_token %}
@@ -1228,6 +1251,7 @@
                                             <button type="submit" class="link-pedido btn-encerrar-pendencia-lista">Encerrar</button>
                                         </form>
                                     {% endif %}
+                                  </div>
                                 </td>
                             </tr>
                         {% endfor %}
@@ -1242,6 +1266,13 @@
         {% endif %}
     </div>
     <script>
+        window.addEventListener('pageshow', function () {
+            document.querySelectorAll('.form-cancelar-pedido-lista[aria-busy="true"]').forEach(function (form) {
+                form.removeAttribute('aria-busy');
+                const botao = form.querySelector('button');
+                botao.disabled = false; botao.textContent = 'Cancelar';
+            });
+        });
         (function () {
             const form = document.getElementById("form-filtros-pedidos");
             if (!form) return;
