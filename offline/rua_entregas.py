@@ -43,7 +43,7 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
         itens_venda[iv.venda_id].append(iv)
     eventos=defaultdict(list)
     for ev in m.EventoVenda.objects.filter(venda_id__in=vendas_por_id,tipo_evento__in=(
-        'observacao_offline','checklist_cliente_enviado','checklist_cliente_atualizado',EVENTO,CONFERENCIA,
+        'observacao_offline','checklist_cliente_enviado','checklist_cliente_atualizado',EVENTO,CONFERENCIA,'conferencia_entrega_registrada','pendencia_parcial_corrigida',
         *TIPOS_ADMINISTRATIVOS)).order_by('-criado_em','-id').values(
             'id','venda_id','tipo_evento','descricao','canal','criado_em','usuario'):
         eventos[ev['venda_id']].append(ev)
@@ -51,6 +51,8 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
     for item in por_id.values():
         item._prefetched_objects_cache={'checklist_itens':checks[item.pk]}
         if item.origem_pendencia_id:item.origem_pendencia=por_id.get(item.origem_pendencia_id)
+    from estoque.services.checklist_entrega import preparar_quantidades
+    preparar_quantidades(por_id.values(),eventos=[e for lista in eventos.values() for e in lista])
     status={};por_rota=defaultdict(list);por_data_venda=defaultdict(list);por_data_rota=defaultdict(list)
     for item in itens:
         if not entrega_rota_item_ativo(item):continue
@@ -89,7 +91,7 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
     preparar_cards(rotas,todos_blocos=por_id,eventos=[e for lista in eventos.values() for e in lista])
     pendentes=[];concluidas=[]
     for rota in rotas:
-        ativos=[i for i in por_rota[rota.pk] if not getattr(i,'reprogramada_ativa',False)]
+        ativos=[i for i in por_rota[rota.pk] if not getattr(i,'reprogramada_ativa',False) and not getattr(i,'encerrada_administrativamente',False) and not getattr(i,'corrigida_documentalmente',False)]
         if not ativos:continue
         if any((not i.entrega_original_concluida if i.is_pendencia and i.gestao_historico else
                not i.entrega_concluida and i.status!=m.EntregaRotaItem.STATUS_ENTREGUE and
@@ -141,7 +143,9 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
                 carregamento_salvo=i.carregamento_salvo,entrega_salva=i.entrega_salva,
                 itens=[dict(campo=c.rua_campo,id=c.pk,item_venda_id=c.item_venda_id,carregado=c.carregado,entregue=c.entregue,
                     atualizado_em=c.atualizado_em,produto=c.item_venda.produto.nome if c.item_venda.produto else 'Produto nao identificado',
-                    quantidade=str(c.item_venda.quantidade),unidade=c.item_venda.unidade) for c in i.checklists_ordenados]))
+                    quantidade=str(c.item_venda.quantidade),unidade=c.item_venda.unidade,
+                    quantidade_entregue=str(c.quantidade_entregue) if c.quantidade_entregue is not None else None,
+                    quantidade_original=str(c.quantidade_original),quantidade_faltante=str(c.quantidade_faltante) if c.quantidade_faltante is not None else None) for c in i.checklists_ordenados]))
         delegadas=[i for i in rota.itens.all() if getattr(i,'reprogramada_ativa',False)]
         data['checklists_operacionais'][str(rota.pk)]=dict(id=rota.pk,status=rota.status,atualizado_em=rota.atualizado_em,blocos=blocos,
             progresso_delegado=dict(total=len(delegadas),concluidas=sum(i.resolvida_posteriormente or i.entrega_original_concluida for i in delegadas),encerradas_administrativamente=rota.andamento['encerradas_administrativamente'],
@@ -180,6 +184,7 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
                 venda=item.venda,cliente=item.venda.cliente,checklist_url=item.checklist_url,final_statuses=estados,
                 itens=[dict(item_venda_id=c.item_venda_id,produto_nome=c.item_venda.produto.nome if c.item_venda.produto else 'Produto nao identificado',
                     quantidade=c.item_venda.quantidade,unidade=c.item_venda.unidade,carregado=c.carregado,entregue=c.entregue,
+                    quantidade_original=c.quantidade_original,quantidade_entregue=c.quantidade_entregue,quantidade_faltante=c.quantidade_faltante,entrega_parcial=c.entrega_parcial,parcial_corrigida=c.parcial_corrigida,
                     status='Entregue' if c.entregue else 'Carregado' if c.carregado else 'Pendente',
                     registro_criado_em=c.criado_em,registro_atualizado_em=c.atualizado_em) for c in item.checklists_ordenados])
     if render_nota:

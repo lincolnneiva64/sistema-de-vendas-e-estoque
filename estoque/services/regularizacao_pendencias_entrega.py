@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import re
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from django.contrib.auth import get_user_model
@@ -46,6 +47,9 @@ def identificar_ocorrencia(bloco, checklist=None):
         "carregado": c.carregado, "entregue": c.entregue,
         "produto": c.item_venda.produto_id, "quantidade": str(c.item_venda.quantidade),
         "unidade": c.item_venda.unidade} for c in sorted(checklists, key=lambda c: c.pk)]
+    for linha,c in zip(estado['checklists'],sorted(checklists,key=lambda c:c.pk)):
+        if getattr(c,'entrega_parcial',False):
+            linha['quantidade_conferida']=format(c.quantidade_entregue,'.3f')
     # A versão protege a aprovação; a identidade delimita o fato regularizado.
     # Observação, status agregado e atualizações de timestamp não criam outro fato.
     identidade = {k: estado[k] for k in ("bloco_criado", "origem", "reentrega")}
@@ -53,6 +57,15 @@ def identificar_ocorrencia(bloco, checklist=None):
                                  for c in estado["checklists"]]
     ocorrencia = {"chave": chave, "identificador": identificador,
                   "identidade": _hash(identidade), "versao": _hash(estado)}
+    # Compatibilidade de representação, nunca arredondamento de um fato físico.
+    # O numeric(10,2) antigo passou a retornar três casas após a 0136.
+    # Mantemos assinaturas/eventos originais e a versão estrita do manifesto.
+    antigos = dict(identidade, checklists=[dict(c) for c in identidade["checklists"]])
+    if all(Decimal(c["quantidade"]) == Decimal(c["quantidade"]).quantize(Decimal('.01'))
+           for c in antigos["checklists"]):
+        for c in antigos["checklists"]:
+            c["quantidade"] = format(Decimal(c["quantidade"]), '.2f')
+        ocorrencia["identidades_compativeis"] = [_hash(antigos)]
     if checklist is None:
         # Cancelar o bloco pode trocar a linha por item pela linha geral.
         # Só cobrir essa apresentação se TODOS os itens físicos pendentes
@@ -67,7 +80,8 @@ def _chave_regularizacao(ocorrencia):
 
 
 def _esta_regularizada(ocorrencia, ativas):
-    if _chave_regularizacao(ocorrencia) in ativas:
+    if any((ocorrencia['identificador'], identidade) in ativas for identidade in
+           [ocorrencia['identidade'], *ocorrencia.get('identidades_compativeis', [])]):
         return True
     cobertura = ocorrencia.get("cobertura_itens", [])
     return bool(cobertura) and all(_chave_regularizacao(c) in ativas for c in cobertura)
@@ -133,7 +147,7 @@ def filtrar_regularizadas(pendencias):
 def consultar(identificadores=None):
     """Somente SELECT. Nenhuma suposição sobre quantidade, data ou venda."""
     from estoque.views import listar_pendencias_entrega
-    pendencias = listar_pendencias_entrega(incluir_regularizadas=True)
+    pendencias = listar_pendencias_entrega(incluir_regularizadas=True, incluir_canceladas=True)
     ativas = _ativas(_eventos({p["venda"].pk for p in pendencias}))
     selecionadas = set(identificadores or [])
     registros = []
@@ -234,7 +248,7 @@ def regularizar(manifesto, *, usuario, justificativa, executar=False, confirmaca
         if executar:
             _bloquear(registros)
         atuais = {p["ocorrencia_administrativa"]["identificador"]: p["ocorrencia_administrativa"]
-                  for p in listar_pendencias_entrega(incluir_regularizadas=True)}
+                  for p in listar_pendencias_entrega(incluir_regularizadas=True, incluir_canceladas=True)}
         ativas = _ativas(_eventos({r["chave"]["venda_id"] for r in registros}))
         lote_anterior = EventoVenda.objects.filter(tipo_evento=REGULARIZADA,
             descricao__contains=f'"lote":"{manifesto["lote"]}"')

@@ -57,6 +57,149 @@ class GestaoPendenciasTests(TransactionTestCase):
     def executar(self,post):
         return g.executar(usuario=self.user,post=post)
 
+    def test_proxima_rota_sem_data_sem_rota_antecipada_e_inclusao_unica(self):
+        from estoque import views
+        from estoque.services import planejamento_rotas, pendencias_operacionais
+        original=list(m.EntregaChecklistItem.objects.order_by('pk').values())
+        post=self.post(modalidade='proxima',nova_data='')
+        resultado=self.executar(post)
+        self.assertEqual(self.executar(post),resultado)
+        self.assertEqual(m.EntregaRota.objects.count(),1)
+        self.assertEqual(original,list(m.EntregaChecklistItem.objects.order_by('pk').values()))
+        self.assertEqual(pendencias_operacionais.resumo()['total'],0)
+        sugestoes=views.pendencias_sugeriveis_entrega()
+        self.assertEqual(len(sugestoes),2)
+        self.assertTrue(all(p['aguardando_rota'] for p in sugestoes))
+        checks=list(self.bloco.checklist_itens.filter(entregue=False))
+        selecao=QueryDict('',mutable=True)
+        selecao.setlist('pendencias_rota',[str(c.pk) for c in checks])
+        selecao['operacao_planejamento']=str(uuid4())
+        kwargs=dict(usuario=self.user,data=self.hoje,tipo='rota',observacao='Rota: Região fictícia',
+            sequencia=[('pendencia',self.venda,checks)],post=selecao)
+        rota=planejamento_rotas.salvar(**kwargs)
+        self.assertEqual(planejamento_rotas.salvar(**kwargs),rota)
+        self.assertEqual(m.EntregaRota.objects.count(),2)
+        self.assertEqual(views.pendencias_sugeriveis_entrega(),[])
+        with self.assertRaises(planejamento_rotas.ErroPlanejamento):
+            selecao['operacao_planejamento']=str(uuid4())
+            planejamento_rotas.salvar(**kwargs)
+        futuro=m.EntregaRotaItem.objects.get(rota_id=rota['record_id'])
+        self.assertEqual(set(futuro.checklist_itens.values_list('item_venda_id',flat=True)),{i.pk for i in self.itens[1:]})
+        self.assertFalse(m.MovimentoFinanceiro.objects.exists())
+        self.produto.refresh_from_db();self.assertEqual(self.produto.quantidade,20)
+
+    def test_falha_reentrega_hoje_volta_imediatamente_ao_aviso(self):
+        from estoque.services import pendencias_operacionais
+        from estoque import views
+        resultado=self.executar(self.post())
+        futuro=m.EntregaRotaItem.objects.get(rota_id=resultado['rota_destino_id'])
+        checks=list(futuro.checklist_itens.all())
+        self.assertEqual(pendencias_operacionais.resumo()['total'],0)
+        salvar_fase(futuro,checks,'entrega',{c.item_venda_id:False for c in checks},
+            conferido=True,concluida=True,usuario=self.user,observacao='Cliente ausente')
+        self.assertEqual(pendencias_operacionais.resumo()['total'],1)
+        self.assertFalse(pendencias_operacionais.grupos()[0]['programada'])
+        self.assertEqual(views.pendencias_sugeriveis_entrega(),[])
+        self.executar(self.post(bloco=futuro,modalidade='proxima',nova_data=''))
+        self.assertEqual(pendencias_operacionais.resumo()['total'],0)
+        self.assertEqual(len(views.pendencias_sugeriveis_entrega()),2)
+
+    def test_troca_de_programacao_explicita_e_carga_anterior_bloqueada(self):
+        from estoque import views
+        from offline.rua_entregas import preparar
+        resultado=self.executar(self.post())
+        futuro=m.EntregaRotaItem.objects.select_related('rota','venda').get(rota_id=resultado['rota_destino_id'])
+        checks=list(futuro.checklist_itens.all())
+        self.assertEqual(views.pendencias_sugeriveis_entrega(),[])
+        with self.assertRaisesMessage(ValueError,'explicitamente'):
+            self.executar(self.post(bloco=futuro,modalidade='proxima',nova_data=''))
+        self.executar(self.post(bloco=futuro,modalidade='proxima',nova_data='',trocar_programacao='sim'))
+        with self.assertRaisesMessage(ValueError,'aguardando inclusão'):
+            salvar_fase(futuro,checks,'entrega',{c.item_venda_id:True for c in checks},usuario=self.user)
+        dados={'entregas':[],'notas':[],'itens_notas':[]}
+        preparar(dados,lambda *a,**k:None)
+        self.assertNotIn(futuro.pk,{b['id'] for b in dados['entregas']})
+        self.assertEqual(len(views.pendencias_sugeriveis_entrega()),2)
+
+    def test_pesquisa_conserva_rota_original_e_editor_destaca_todos(self):
+        from estoque import views
+        from estoque.services.pendencias_operacionais import contexto_editor
+        contexto=contexto_editor(self.venda,self.checks[1].pk)
+        self.assertEqual(set(contexto['item_ids']),{i.pk for i in self.itens[1:]})
+        self.executar(self.post())
+        from estoque.services import pendencias_operacionais
+        futuro=m.EntregaRotaItem.objects.filter(is_pendencia=True).get()
+        self.executar(self.post(bloco=futuro,modalidade='proxima',nova_data='',trocar_programacao='sim'))
+        ps=views.pendencias_sugeriveis_entrega()
+        self.assertTrue(all('Região fictícia' in p['rota_pesquisa'] for p in ps))
+        self.assertTrue(all(p['rota_origem'].pk==self.rota.pk for p in ps))
+        self.assertTrue(pendencias_operacionais.grupos()[0]['aguardando_rota'])
+
+    def test_descarga_com_nova_falta_exige_decisao_e_reenvio_nao_duplica(self):
+        from offline.rua_descarga import processar,referencia_bloco
+        from estoque.services.pendencias_operacionais import resumo
+        resultado=self.executar(self.post())
+        futuro=m.EntregaRotaItem.objects.select_related('rota','venda').get(rota_id=resultado['rota_destino_id'])
+        rows=list(futuro.checklist_itens.select_related('item_venda'))
+        cmd=dict(operation_id=str(uuid4()),device_id=str(uuid4()),actor_id=str(self.user.pk),
+            environment_id='isolado',type='modo_rua.checklist_entrega',schema_version=1,
+            aggregate_id=str(futuro.pk),sequence=1,created_at=timezone.now().isoformat(),
+            payload=dict(rota_id=futuro.rota_id,venda_id=self.venda.pk,fase='entrega',
+                base_carga=referencia_bloco(futuro,rows),depende_de=[],
+                itens=[dict(item_venda_id=c.item_venda_id,valor=False) for c in rows],
+                conferido_cliente=True,entrega_concluida=True,observacao='Cliente ausente'))
+        self.assertEqual(resumo()['total'],0)
+        resposta,status=processar(cmd,self.user)
+        self.assertEqual(status,200,resposta)
+        self.assertEqual(resumo()['total'],1)
+        self.assertEqual(processar(cmd,self.user),(resposta,status))
+        self.assertEqual(m.EventoVenda.objects.filter(tipo_evento=g.CONFERENCIA).count(),1)
+        self.assertFalse(m.MovimentoFinanceiro.objects.exists())
+
+    def test_descarga_da_carga_antiga_apos_troca_para_proxima_rota_conflita(self):
+        from offline.rua_descarga import processar,referencia_bloco
+        resultado=self.executar(self.post())
+        futuro=m.EntregaRotaItem.objects.select_related('rota','venda').get(rota_id=resultado['rota_destino_id'])
+        rows=list(futuro.checklist_itens.select_related('item_venda'))
+        base=referencia_bloco(futuro,rows)
+        self.executar(self.post(bloco=futuro,modalidade='proxima',nova_data='',trocar_programacao='sim'))
+        cmd=dict(operation_id=str(uuid4()),device_id=str(uuid4()),actor_id=str(self.user.pk),
+            environment_id='isolado',type='modo_rua.checklist_entrega',schema_version=1,
+            aggregate_id=str(futuro.pk),sequence=1,created_at=timezone.now().isoformat(),
+            payload=dict(rota_id=futuro.rota_id,venda_id=self.venda.pk,fase='entrega',base_carga=base,
+                depende_de=[],itens=[dict(item_venda_id=c.item_venda_id,valor=True) for c in rows],
+                conferido_cliente=True,entrega_concluida=True))
+        resposta,status=processar(cmd,self.user)
+        self.assertEqual(status,409,resposta)
+        self.assertFalse(futuro.checklist_itens.filter(entregue=True).exists())
+
+    def test_fila_agrupa_consultas_com_uma_ou_dezesseis_notas(self):
+        from django.test.utils import CaptureQueriesContext
+        from estoque.views import listar_pendencias_entrega
+        from time import perf_counter
+        medidas=[]
+        for quantidade in [1,16]:
+            if quantidade>1:
+                for _ in range(15):
+                    venda=m.Venda.objects.create(cliente=self.cliente,data_venda=self.ontem,total=4)
+                    item=m.ItemVenda.objects.create(venda=venda,produto=self.produto,quantidade=1,
+                        unidade='UN',preco_unitario=4,valor_total=4)
+                    bloco=m.EntregaRotaItem.objects.create(rota=self.rota,venda=venda,status='parcial')
+                    m.EntregaChecklistItem.objects.create(rota_item=bloco,item_venda=item)
+            with CaptureQueriesContext(connection) as consultas:
+                inicio=perf_counter();ps=listar_pendencias_entrega();ms=(perf_counter()-inicio)*1000
+            medidas.append(dict(notas=quantidade,consultas=len(consultas),ms=round(ms,2)))
+        self.assertEqual(medidas[0]['consultas'],medidas[1]['consultas'])
+        print('FILA ISOLADA: '+json.dumps(medidas))
+
+    def test_contexto_editor_revalida_tambem_segundo_produto_pendente(self):
+        from estoque.services import pendencias_operacionais
+        from django.db import transaction
+        contexto=pendencias_operacionais.contexto_editor(self.venda,self.checks[1].pk)
+        m.ItemVenda.objects.filter(pk=self.itens[2].pk).update(quantidade=2)
+        with transaction.atomic(),self.assertRaisesMessage(ValueError,'produtos pendentes'):
+            pendencias_operacionais.preparar_correcao(self.venda,contexto)
+
     def test_resumo_ate_tres_e_sem_confirmacao_fallback_sem_gravacao(self):
         for _ in range(3):
             venda=m.Venda.objects.create(cliente=self.cliente,data_venda=self.ontem)
@@ -92,7 +235,7 @@ class GestaoPendenciasTests(TransactionTestCase):
         self.assertEqual(m.EntregaChecklistItem.objects.count(),5)
 
     def test_confirmar_exige_consentimento_e_data_valida(self):
-        for valores in [dict(confirmacao=''),dict(data_efetiva=''),dict(data_efetiva=str(self.hoje+timedelta(days=1)))]:
+        for valores in [dict(confirmacao=''),dict(data_efetiva='data-invalida'),dict(data_efetiva=str(self.hoje+timedelta(days=1)))]:
             with self.assertRaises(ValueError):self.executar(self.post('confirmar',**valores))
         self.checks[1].refresh_from_db();self.assertFalse(self.checks[1].entregue)
         resultado=self.executar(self.post('confirmar'))
@@ -122,7 +265,7 @@ class GestaoPendenciasTests(TransactionTestCase):
         self.assertEqual(self.preparar().pendencias_cards[0]['motivo'],'Aguardar confirmação do motorista')
 
     def test_validacoes_de_reprogramacao_e_estado_desatualizado(self):
-        for valores in [dict(nova_data=''),dict(nova_data='2026-13-70'),dict(nova_data=str(self.ontem)),dict(motivo=''),dict(motivo='Outro motivo')]:
+        for valores in [dict(nova_data=''),dict(nova_data='2026-13-70'),dict(nova_data=str(self.ontem)),dict(motivo='')]:
             with self.assertRaises(ValueError):self.executar(self.post(**valores))
         post=self.post()
         m.EntregaChecklistItem.objects.filter(pk=self.checks[1].pk).update(entregue=True)
@@ -219,7 +362,7 @@ class GestaoPendenciasTests(TransactionTestCase):
     def test_cadeia_de_reprogramacoes_preserva_historico_e_nao_duplica_pendencias(self):
         resultado=self.executar(self.post())
         primeiro=m.EntregaRotaItem.objects.select_related('rota').get(rota_id=resultado['rota_destino_id'])
-        resultado=self.executar(self.post(bloco=primeiro,nova_data=str(self.hoje+timedelta(days=2))))
+        resultado=self.executar(self.post(bloco=primeiro,nova_data=str(self.hoje+timedelta(days=2)),trocar_programacao='sim'))
         segundo=m.EntregaRotaItem.objects.select_related('rota').get(rota_id=resultado['rota_destino_id'])
         self.assertEqual(segundo.origem_pendencia_id,primeiro.pk)
         from estoque.views import listar_pendencias_entrega

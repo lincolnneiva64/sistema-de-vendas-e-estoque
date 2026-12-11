@@ -26,6 +26,8 @@ class ChecklistsRuaBrowserTests(prev.Fixtures,StaticLiveServerTestCase):
  def save_phase(self,tab,phase):
   selector='#bloco-%s-%s [data-save-button]'%(self.entrega.pk,phase)
   tab.evaluate('document.querySelector('+json.dumps(selector)+').click();true')
+  if phase=='entrega':
+   tab.evaluate('document.querySelector('+json.dumps('#bloco-%s-entrega [data-revisao-faltas]:not([hidden]) button[type=submit]'%self.entrega.pk)+')?.click();true')
   tab.wait('document.querySelector('+json.dumps('#bloco-%s-%s [data-save-feedback]'%(self.entrega.pk,phase))+')?.textContent.includes("salvo localmente")',timeout=20)
  def test_tela_original_carregar_faltas_resolver_editar_reabrir_sem_rede(self):
   before=self.snapshot()

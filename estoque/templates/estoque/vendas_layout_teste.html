@@ -284,6 +284,26 @@ h3 {
     margin-bottom: 8px;
 }
 
+.titulo-venda { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.aviso-entrega-cabecalho {
+    display: inline-flex; align-items: center; gap: 8px;
+    box-sizing: border-box; max-width: 100%; padding: 2px 7px;
+    border: 1px solid #f0dda2; border-radius: 7px;
+    background: #fff8df; color: #795619; font-size: 12px; line-height: 1.2;
+}
+.aviso-entrega-cabecalho[hidden] { display: none; }
+.aviso-entrega-cabecalho strong { min-width: 0; overflow-wrap: anywhere; }
+.aviso-entrega-cabecalho a {
+    flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 20px;
+    padding: 1px 3px; color: inherit; font-weight: 800; text-decoration: underline;
+}
+@media (max-width: 980px) {
+    .titulo-venda { flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
+    .topo-venda .titulo-venda h2 { margin-bottom: 0; }
+    .aviso-entrega-cabecalho { gap: 5px; padding: 1px 5px; font-size: 11px; }
+    .aviso-entrega-cabecalho a { min-height: 24px; }
+}
+
     input,
 select {
     height: 36px;
@@ -1880,7 +1900,15 @@ td:first-child {
 
     <div class="bloco-venda bloco-lancamento">
         <div class="topo-venda">
-        <h2>Vendas</h2>
+        <div class="titulo-venda">
+          <h2>Vendas</h2>
+          {% if request.user.is_superuser and not rua_shell %}
+          <aside id="avisoPendenciasEntrega" class="aviso-entrega-cabecalho" hidden role="status">
+            <strong data-entregas-texto></strong>
+            <a href="{% url 'estoque:pendencias_entrega' %}">Resolver</a>
+          </aside>
+          {% endif %}
+        </div>
         {% include 'estoque/includes/sessao_usuario.html' %}
 
         <div id="clienteResumo" class="cliente-resumo" aria-live="polite">
@@ -1922,6 +1950,14 @@ td:first-child {
             </div>
         {% endif %}
 
+        {% if venda_edicao.pendencia_entrega %}
+        <aside role="status" style="padding:12px;background:#fff7df;border:2px solid #e99419;border-radius:10px;margin:10px 0">
+          {% if venda_edicao.pendencia_entrega.indisponivel %}Esta pendência mudou. Volte à lista antes de corrigir a nota.
+          {% else %}<strong>Corrigir pendências desta nota:</strong> {% for item in venda_edicao.pendencia_entrega.produtos %}{{ item.produto }} · {{ item.quantidade }} {{ item.unidade }}{% if item.parcial %} (entregues: {{ item.entregue }}; retirar: {{ item.faltante }}){% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}.
+          {% if venda_edicao.pendencia_entrega.tem_parciais %}Para a entrega parcial, corrija a quantidade para o que foi efetivamente entregue. O restante poderá ser solicitado em novo pedido.{% else %}Remover o produto resolve sua pendência documental. Corrigir a quantidade mantém a conferência do restante pendente.{% endif %}{% endif %}
+          <a href="{% url 'estoque:pendencias_entrega' %}">Voltar para pendências</a>
+        </aside>
+        {% endif %}
         {% if venda_edicao %}
             <div class="venda-edicao-alerta" id="vendaEdicaoAlerta">
                 <button type="button" id="btnAlternarEdicaoVenda" class="acao-venda-btn" disabled>Editando venda #{{ venda_edicao.id }}</button>
@@ -2852,6 +2888,33 @@ td:first-child {
 {{ cliente_inicial|json_script:"clienteInicialVenda" }}
 {{ pedido_importado|json_script:"pedidoImportadoVenda" }}
 {{ venda_edicao|json_script:"vendaEdicaoVenda" }}
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  const box=document.getElementById('avisoPendenciasEntrega');
+  let consultando=false;
+  async function atualizar(){
+    if(!box||window.ModoRua?.ativo||consultando)return;
+    consultando=true;
+    try{const r=await fetch('/vendas/?pendencias_entrega=1',{credentials:'same-origin',cache:'no-store'});
+      if(!r.ok)return;const d=await r.json();box.hidden=!d.total;
+      box.querySelector('[data-entregas-texto]').textContent=d.total+(d.total===1?' pendência de entrega':' pendências de entrega');
+    }catch{}finally{consultando=false;}
+  }
+  window.addEventListener('pageshow',event=>{if(event.persisted)atualizar();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)atualizar();});
+  setTimeout(atualizar,100);
+  const data=JSON.parse(document.getElementById('vendaEdicaoVenda')?.textContent||'null');
+  const itensFoco=new Set((data?.pendencia_entrega?.item_ids||[data?.pendencia_entrega?.item_id||data?.item_foco]).filter(Boolean).map(String));
+  if(itensFoco.size){
+    const destacar=()=>document.querySelectorAll('[data-item-id]').forEach(row=>{
+      if(itensFoco.has(String(row.dataset.itemId))){
+        row.style.outline='2px solid #e99419';row.style.background='#fff7df';row.title=data?.pendencia_entrega?'Produto da pendência de entrega':'Produto selecionado para correção';
+      }
+    });
+    destacar();new MutationObserver(destacar).observe(document.body,{childList:true,subtree:true});
+  }
+});
+</script>
 <script>
 // These controls must work before offline modules and sales initialization finish.
 (function () {
@@ -6144,6 +6207,7 @@ function coletarDadosVenda() {
         venda_id: vendaEdicaoVenda?.id || null,
         ajuste_separacao_id: ajusteSeparacaoVenda?.separacao_id || null,
         next: vendaEdicaoRetornoUrl || "",
+        ...(vendaEdicaoVenda?.pendencia_entrega ? {pendencia_entrega:vendaEdicaoVenda.pendencia_entrega} : {}),
         pedido_id: pedidoImportadoVenda?.id || null,
         cliente_id: clienteId.value || null,
         data_venda: dataVenda.value,
@@ -6892,7 +6956,7 @@ async function gravarVendaAtual(dadosVendaConfirmados) {
         mostrarToastVenda(retorno.mensagem || ("Venda #" + vendaGravadaId + " gravada com sucesso."));
         if (vendaEdicaoVenda?.id && vendaEdicaoRetornoUrl && retorno.visualizar_url) {
             marcarVendaEdicaoComoSalva();
-            window.location.href = retorno.visualizar_url;
+            window.location.href = vendaEdicaoVenda?.pendencia_entrega ? vendaEdicaoRetornoUrl : retorno.visualizar_url;
             return;
         }
         mostrarBlocoVendaGravada(vendaGravadaId, vendaGravadaUrl, retorno.mensagem, retorno.separacao);

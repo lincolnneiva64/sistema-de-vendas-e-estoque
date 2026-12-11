@@ -1,6 +1,8 @@
-{% extends 'estoque/base.html' %}{% load horarios_documentos %}
+{% extends 'estoque/base.html' %}{% load horarios_documentos static %}
 {% block title %}Checklist Entrega #{{ rota.id }}{% endblock %}
 {% block content %}
+<style>.check-quantidade{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.check-quantidade button{min-width:32px;min-height:32px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#173b63;font-weight:750;padding:4px 8px}.check-quantidade [hidden]{display:none!important}.check-quantidade input[type=text]{width:85px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px}.check-row.is-parcial{background:#fff7df;border-color:#eab45a}.check-quantidade [data-quantidade-controle]{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.check-quantidade [data-quantidade-erro]{color:#b91c1c;width:100%}</style>
+<script src="{% static 'estoque/checklist-quantidades.js' %}" defer></script>
 {% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 {% origens_rua itens_entrega 'checklist' %}
 <style>
@@ -478,7 +480,7 @@
           {% with proximo=itens_entrega_pendentes.0 %}
           <div class="route-next-client">
             <span class="route-next-label">PR&Oacute;XIMA ENTREGA</span>
-            <strong class="route-next-name">{% if proximo.is_pendencia %}Pend&ecirc;ncia - {% endif %}{{ proximo.venda.cliente.nome|default:"Consumidor" }}</strong>
+            <strong class="route-next-name">{% if proximo.is_pendencia %}Reentrega pendente - {% endif %}{{ proximo.venda.cliente.nome|default:"Consumidor" }}</strong>
             <span class="route-next-meta">Venda #{{ proximo.venda.id }} &bull; Ordem {{ proximo.ordem_entrega }}</span>
           </div>
           {% endwith %}
@@ -496,13 +498,13 @@
         <ul id="routeClientList" class="route-client-list">
           {% for item_rota in itens_entrega_pendentes %}
             <li class="route-client-item{% if item_rota.is_pendencia %} is-pendencia{% endif %}">
-              <span>{% if item_rota.is_pendencia %}Pend&ecirc;ncia - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</span>
+              <span>{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</span>
               <span class="route-client-meta">Venda #{{ item_rota.venda.id }} - ordem {{ item_rota.ordem_entrega }}</span>
             </li>
           {% endfor %}
           {% for item_rota in itens_entrega_conferidos %}
             <li class="route-client-item{% if item_rota.is_pendencia %} is-pendencia{% endif %}">
-              <span>{% if item_rota.is_pendencia %}Pend&ecirc;ncia - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</span>
+              <span>{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</span>
               <span class="route-client-meta">Venda #{{ item_rota.venda.id }} - conferida</span>
             </li>
           {% endfor %}
@@ -550,8 +552,8 @@
       </div>
       {% for item_rota in itens_carregamento_pendentes %}
         <article id="bloco-{{ item_rota.id }}-carregamento" class="check-stop{% if item_rota.is_pendencia %} is-pendencia{% endif %}{% if item_rota.carregamento_conferido %} is-conferido is-locked{% endif %}{% if item_rota.carregamento_pendente_salva %} is-pendente-salva{% endif %}"{% if item_rota.carregamento_conferido %} data-locked-block="true"{% endif %}>
-          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Pendência - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
-          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Pendência</span>{% endif %}
+          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
+          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Reentrega pendente · Nota #{{ item_rota.venda_id }}</span>{% endif %}
           <div class="check-stop-meta">Venda #{{ item_rota.venda.id }} - R$ {{ item_rota.venda.total|floatformat:2 }} - entrega ordem {{ item_rota.ordem_entrega }}</div>
           <div class="check-stop-meta">Registro do bloco: {% instante_registro item_rota.criado_em %}</div>
           {% if item_rota.is_pendencia and item_rota.resumo_pendencia %}<div class="check-stop-meta">{{ item_rota.resumo_pendencia }}</div>{% endif %}
@@ -616,8 +618,8 @@
           data-confirmar-url="{% url 'estoque:confirmar_checklist_whatsapp' item_rota.venda.id %}"
           {% if item_rota.entrega_conferida %}data-locked-block="true"{% endif %}
         >
-          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Pendência - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
-          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Pendência</span>{% endif %}
+          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
+          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Reentrega pendente · Nota #{{ item_rota.venda_id }}</span>{% endif %}
           <div class="check-stop-meta">Venda #{{ item_rota.venda.id }} - R$ {{ item_rota.venda.total|floatformat:2 }}</div>
           <div class="check-stop-meta">Registro do bloco: {% instante_registro item_rota.criado_em %}</div>
           {% if item_rota.is_pendencia and item_rota.resumo_pendencia %}<div class="check-stop-meta">{{ item_rota.resumo_pendencia }}</div>{% endif %}
@@ -642,7 +644,7 @@
                 <input type="checkbox" name="entregue_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
-                  <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
+                  {% include 'estoque/includes/checklist_quantidade_entregue.html' %}
                   <span class="check-row-sub">Atualização do registro: {% instante_registro checklist.atualizado_em %}</span>
                 </span>
               </label>
@@ -696,8 +698,8 @@
           data-confirmar-url="{% url 'estoque:confirmar_checklist_whatsapp' item_rota.venda.id %}"
           {% if item_rota.entrega_conferida %}data-locked-block="true"{% endif %}
         >
-          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Pendência - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
-          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Pendência</span>{% endif %}
+          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
+          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Reentrega pendente · Nota #{{ item_rota.venda_id }}</span>{% endif %}
           <div class="check-stop-meta">Venda #{{ item_rota.venda.id }} - R$ {{ item_rota.venda.total|floatformat:2 }}</div>
           <div class="check-stop-meta">Registro do bloco: {% instante_registro item_rota.criado_em %}</div>
           {% if item_rota.is_pendencia and item_rota.resumo_pendencia %}<div class="check-stop-meta">{{ item_rota.resumo_pendencia }}</div>{% endif %}
@@ -722,7 +724,7 @@
                 <input type="checkbox" name="entregue_{{ checklist.rua_campo|default:checklist.id }}" {% if checklist.entregue %}checked{% endif %}{% if item_rota.entrega_conferida %} disabled{% endif %}>
                 <span>
                   <span class="check-row-text">{{ checklist.item_venda.produto.nome|default:"Produto nao identificado" }}</span>
-                  <span class="check-row-sub">{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}</span>
+                  {% include 'estoque/includes/checklist_quantidade_entregue.html' %}
                   <span class="check-row-sub">Atualização do registro: {% instante_registro checklist.atualizado_em %}</span>
                 </span>
               </label>
@@ -768,8 +770,8 @@
       </div>
       {% for item_rota in itens_carregamento_conferidos %}
         <article id="bloco-{{ item_rota.id }}-carregamento" class="check-stop{% if item_rota.is_pendencia %} is-pendencia{% endif %}{% if item_rota.carregamento_conferido %} is-conferido is-locked{% endif %}{% if item_rota.carregamento_pendente_salva %} is-pendente-salva{% endif %}"{% if item_rota.carregamento_conferido %} data-locked-block="true"{% endif %}>
-          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Pendência - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
-          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Pendência</span>{% endif %}
+          <h3 class="check-stop-title">{% if item_rota.is_pendencia %}Reentrega pendente - {% endif %}{{ item_rota.venda.cliente.nome|default:"Consumidor" }}</h3>
+          {% if item_rota.is_pendencia %}<span class="check-stop-badge pendencia">Reentrega pendente · Nota #{{ item_rota.venda_id }}</span>{% endif %}
           <div class="check-stop-meta">Venda #{{ item_rota.venda.id }} - R$ {{ item_rota.venda.total|floatformat:2 }} - entrega ordem {{ item_rota.ordem_entrega }}</div>
           <div class="check-stop-meta">Registro do bloco: {% instante_registro item_rota.criado_em %}</div>
           {% if item_rota.is_pendencia and item_rota.resumo_pendencia %}<div class="check-stop-meta">{{ item_rota.resumo_pendencia }}</div>{% endif %}
@@ -913,7 +915,7 @@
 
       block.classList.toggle("is-locked", locked);
       block.classList.toggle("is-editing", !locked);
-      block.querySelectorAll("input[type='checkbox'], textarea").forEach(function (field) {
+      block.querySelectorAll("input[type='checkbox'], textarea, [data-quantidade-entrega] input, [data-quantidade-entrega] button").forEach(function (field) {
         field.disabled = locked;
       });
     }
@@ -1195,6 +1197,45 @@
         if(window.ModoRua?.ativo&&!ruaConfig?.pode_salvar)return window.ModoRua.bloquearGravacao();
         var origemBloco=(event.submitter||document.activeElement)?.closest('.check-stop');
         if(window.ModoRua?.ativo&&origemBloco?.classList.contains('is-locked'))return;
+        const controlesAbertos=Array.from(origemBloco?.querySelectorAll('[data-quantidade-controle]:not([hidden])')||[]);
+        for(const controle of controlesAbertos){
+          controle.querySelector('[data-quantidade-confirmar]').click();
+          if(!controle.hidden){event.preventDefault();controle.querySelector('[data-quantidade-digitada]').focus();return;}
+        }
+        // A revisão fica no próprio cliente, antes de salvar online ou no aparelho.
+        const saveTarget=(event.submitter||document.activeElement);
+        const faseAtual=(saveTarget?.value||salvarBlocoAlvo?.value||'').split(':')[1];
+        if(origemBloco&&faseAtual==='entrega'){
+          const itens=Array.from(origemBloco.querySelectorAll('input[name^="entregue_"]'));
+          const faltas=itens.filter(i=>!i.checked);
+          const assinatura=itens.map(i=>i.name+':'+i.checked+':'+(i.closest('.check-row').querySelector('[data-quantidade-valor]')?.value||'')).join('|');
+          if(faltas.length&&origemBloco.dataset.faltasConfirmadas!==assinatura){
+            event.preventDefault();
+            const blocoId=(saveTarget.value||'').split(':')[0];
+            let panel=origemBloco.querySelector('[data-revisao-faltas]');
+            if(!panel){
+              panel=document.createElement('section');panel.dataset.revisaoFaltas='';panel.style.cssText='padding:12px;background:#fff7df;border:2px solid #e99419;border-radius:10px;margin:10px 0';
+              const texto=document.createElement('p');texto.dataset.resumoFaltas='';panel.append(texto);
+              const label=document.createElement('label');label.textContent='Motivo (se necessário)';
+              const nomeMotivo='observacao_'+blocoId+'_entrega';
+              const motivoExistente=origemBloco.querySelector('[name="'+nomeMotivo+'"]');
+              const motivo=motivoExistente||document.createElement('textarea');motivo.name=nomeMotivo;
+              const labelAnterior=motivoExistente?.closest('label');
+              motivo.maxLength=500;motivo.rows=2;motivo.style.width='100%';motivo.placeholder='Ex.: cliente ausente, produto faltante';label.append(motivo);panel.append(label);
+              if(labelAnterior)labelAnterior.remove();
+              const confirmar=document.createElement('button');confirmar.type='submit';confirmar.className='check-btn save entrega';confirmar.textContent='Salvar com essa pendência';confirmar.value=saveTarget.value;confirmar.name='salvar_bloco';confirmar.dataset.saveButton='';
+              confirmar.addEventListener('click',()=>{origemBloco.dataset.faltasConfirmadas=itens.map(i=>i.name+':'+i.checked+':'+(i.closest('.check-row').querySelector('[data-quantidade-valor]')?.value||'')).join('|');});panel.append(confirmar);
+              const voltar=document.createElement('button');voltar.type='button';voltar.className='check-btn';voltar.textContent='Revisar marcações';voltar.addEventListener('click',()=>{panel.hidden=true;faltas[0]?.focus();});panel.append(voltar);
+              origemBloco.querySelector('.check-stop-save').before(panel);
+            }
+            panel.querySelector('textarea').name='observacao_'+blocoId+'_entrega';
+            panel.hidden=false;
+            panel.querySelector('[data-resumo-faltas]').textContent=(itens.length-faltas.length)+' de '+itens.length+' produtos entregues. Ficaram pendentes: '+faltas.map(i=>{
+              const row=i.closest('.check-row');return (row.querySelector('.check-row-sub')?.textContent.trim()||'')+' de '+(row.querySelector('.check-row-text')?.textContent.trim()||'produto');
+            }).join('; ')+'. Salvar com essa pendência?';
+            panel.scrollIntoView({block:'nearest'});panel.querySelector('textarea').focus();return;
+          }
+        }
         checklistForm.dataset.submitting = "true";
 
         var clickedButton = event.submitter || document.activeElement;
@@ -1225,6 +1266,20 @@
             checklistForm.dataset.submitting='false';
             if(clickedButton){clickedButton.disabled=false;clickedButton.textContent=clickedButton.dataset.originalText||'Salvar checklist';clickedButton.classList.remove('is-saving');clickedButton.setAttribute('aria-busy','false');}
             var area=origemBloco?.querySelector('[data-save-feedback]');if(area){area.textContent=error.message;area.setAttribute('role','alert');area.style.color='#b91c1c';}
+          }
+        } else if(salvarBlocoAlvo?.value?.includes(':')) {
+          event.preventDefault();
+          try{
+            const body=new FormData(checklistForm);body.set('salvar_bloco',salvarBlocoAlvo.value);
+            clickedButton?.setAttribute('aria-busy','true');
+            const response=await fetch(checklistForm.action||location.href,{method:'POST',body,credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
+            let result;try{result=await response.json();}catch{throw Error('Resposta não confirmada. Suas marcações foram preservadas. Confira a conexão e tente novamente.');}
+            if(!response.ok||!result.sucesso)throw Error(result.erro||'Não foi possível salvar o checklist. Suas marcações foram preservadas.');
+            location.assign(result.redirect_url);
+          }catch(error){
+            checklistForm.dataset.submitting='false';
+            if(clickedButton){clickedButton.disabled=false;clickedButton.textContent=clickedButton.dataset.originalText||'Salvar checklist';clickedButton.classList.remove('is-saving');clickedButton.setAttribute('aria-busy','false');}
+            const area=origemBloco?.querySelector('[data-save-feedback]');if(area){area.textContent=error.message==='Failed to fetch'?'Resposta não confirmada. Suas marcações foram preservadas; tente novamente.':error.message;area.setAttribute('role','alert');area.style.color='#b91c1c';}
           }
         }
       });

@@ -105,6 +105,14 @@ hashes às cegas para fazer o gate passar. Para a próxima alteração, revisar 
 diff e dependências e somente então atualizar as entradas afetadas. Se a publicação
 avançar, integrar primeiro e renovar a referência após confirmar a ponta oficial.
 
+Retiradas de templates expressamente revisadas usam `reviewed_deletions`:
+chave com caminho publicado e objeto com `sha256` da base e `reason` da retirada.
+A autorização de 11/12/2026 abrange os sete templates aposentados do editor
+antigo de vendas. A candidata deve versionar a retirada e preservar os
+redirecionamentos compatíveis ao editor atual. O gate recusa referências
+literais ativas, reaparecimento e exclusões fora desse registro; dependências
+dinâmicas e regras comerciais continuam sujeitas à revisão e aos testes.
+
 O script reutiliza `pip check`, `manage.py check --fail-level=WARNING`, o runner
 PostgreSQL descartável e as suítes existentes. Não conecta testes ao banco
 habitual. Não prepara índice, não corrige arquivos, não executa migrations e

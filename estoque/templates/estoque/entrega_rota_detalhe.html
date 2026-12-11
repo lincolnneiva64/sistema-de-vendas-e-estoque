@@ -183,9 +183,9 @@
       <div class="rota-card-body">
         <div class="checklist-link-box">
           <span class="checklist-link-label">Link do checklist desta entrega</span>
-          <a id="checklistShareLink" class="checklist-link-text" href="{{ checklist_url }}" target="_blank" rel="noopener">{{ checklist_url }}</a>
+          <a id="checklistShareLink" class="checklist-link-text" href="{{ checklist_interno_url|default:checklist_url }}" target="_blank" rel="noopener">{{ checklist_interno_url|default:checklist_url }}</a>
           <div class="checklist-link-actions">
-            <button id="copiarChecklistLink" type="button" class="rota-btn">Copiar link</button>
+            <button id="copiarChecklistLink" type="button" class="rota-btn">Copiar link para compartilhar</button>
             <button id="mostrarChecklistQr" type="button" class="rota-btn">Mostrar QR Code do checklist</button>
           </div>
           <div id="checklistQrBox" class="checklist-qr-box" aria-live="polite">
@@ -507,7 +507,7 @@
           "",
           "Para visualizar melhor, abra no navegador do celular (de preferência no Chrome):",
           "",
-          checklistLink.href
+          checklistUrl
         ].join("\n");
         var whatsappUrl = "https://web.whatsapp.com/send?phone=" + telefone + "&text=" + encodeURIComponent(mensagem);
 

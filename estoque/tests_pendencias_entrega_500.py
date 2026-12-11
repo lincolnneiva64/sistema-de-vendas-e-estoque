@@ -65,18 +65,16 @@ class PendenciasEntrega500Tests(PendenciasEntregaFixtures, TestCase):
         for _ in range(2):
             bloco, checklist = self.criar()
             r = self.abrir()
-            self.assertContains(r, reverse('estoque:revisar_remocao_pendencia_da_nota', args=[checklist.pk]))
+            self.assertContains(r, '/vendas/?editar='+str(bloco.venda_id))
             self.assertContains(r, reverse('estoque:entrega_rota_checklist', args=[bloco.rota_id]))
 
     def test_cancelada_sem_id_de_checklist_renderiza_sem_link_de_remocao(self):
         bloco, _ = self.criar(status='cancelada')
         pendencias = views.listar_pendencias_entrega()
-        self.assertEqual(len(pendencias), 1)  # Regra existente, não alterada nesta correção.
-        self.assertEqual(pendencias[0]['id'], '')
+        self.assertEqual(pendencias, [])
         r = self.abrir()
-        self.assertContains(r, 'Cancelada')
         self.assertNotContains(r, 'Remover da nota')
-        self.assertContains(r, reverse('estoque:entrega_rota_checklist', args=[bloco.rota_id]))
+        self.assertTrue(EntregaRotaItem.objects.filter(pk=bloco.pk, status='cancelada').exists())
 
     def test_parcial_sem_checklist_renderiza(self):
         self.criar(sem_checklist=True)
@@ -96,10 +94,11 @@ class PendenciasEntrega500Tests(PendenciasEntregaFixtures, TestCase):
         self.criar(sem_checklist=True)
         self.criar(entregue=True)
         pendencias = views.listar_pendencias_entrega()
-        self.assertEqual(len(pendencias), 35)
+        self.assertEqual(len(pendencias), 34)
         r = self.abrir()
-        self.assertContains(r, '35 registro(s)')
-        self.assertContains(r, 'Remover da nota', count=32)
+        self.assertContains(r, '34 registro(s)')
+        self.assertContains(r, 'Corrigir nota de venda', count=32)
+        self.assertNotContains(r, 'Corrigir este produto na nota')
 
     def test_antigas_mantem_ordenacao_e_regra_sem_prazo_de_expiracao(self):
         antiga, _ = self.criar(dias=400)
@@ -135,10 +134,12 @@ class PendenciasEntrega500Tests(PendenciasEntregaFixtures, TestCase):
         with CaptureQueriesContext(connection) as muitas:
             views.listar_pendencias_entrega()
         self.assertEqual(len(poucas), len(muitas))
-        self.assertLessEqual(len(muitas), 6)  # Uma leitura em lote da auditoria administrativa.
+        # Auditoria administrativa e quantidades conferidas são lidas em lote;
+        # a quantidade de consultas permanece fixa para uma ou 35 notas.
+        self.assertLessEqual(len(muitas), 7)
 
     def test_botao_ver_todas_as_pendencias_aponta_para_rota(self):
-        self.criar(status='cancelada')
+        self.criar()
         antes = self.retrato()
         r = self.client.get(reverse('estoque:entregas_dia'))
         self.assertContains(r, 'Ver todas as pendências')
@@ -148,8 +149,9 @@ class PendenciasEntrega500Tests(PendenciasEntregaFixtures, TestCase):
 
     def test_venda_cancelada_parcial_nao_e_reclassificada_pela_correcao(self):
         self.criar(venda_cancelada=True)
-        self.assertEqual(views.listar_pendencias_entrega()[0]['id'], '')
-        self.assertContains(self.abrir(), 'Parcial')
+        self.assertEqual(views.listar_pendencias_entrega(), [])
+        self.assertEqual(views.listar_pendencias_entrega(incluir_canceladas=True)[0]['id'], '')
+        self.assertContains(self.abrir(), 'Nenhuma pendencia de entrega encontrada.')
 
 
 class PendenciasEntrega500BrowserTests(PendenciasEntregaFixtures, StaticLiveServerTestCase):
@@ -167,7 +169,7 @@ class PendenciasEntrega500BrowserTests(PendenciasEntregaFixtures, StaticLiveServ
                 tab.call('Page.enable')
                 tab.call('Network.enable')
                 tab.call('Network.setCookie', {'name':'sessionid','value':self.client.cookies['sessionid'].value,'url':self.live_server_url})
-                for estado, total in (('vazia',0), ('poucas',2), ('muitas',35), ('resolvidas',1)):
+                for estado, total in (('vazia',0), ('poucas',2), ('muitas',34), ('resolvidas',1)):
                     if estado == 'poucas':
                         self.criar()
                         self.criar()
@@ -191,19 +193,17 @@ class PendenciasEntrega500BrowserTests(PendenciasEntregaFixtures, StaticLiveServ
                             point = tab.evaluate('(()=>{const r=link.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
                             for evento in ('mousePressed','mouseReleased'):
                                 tab.call('Input.dispatchMouseEvent', {'type':evento,**point,'button':'left','clickCount':1})
-                            tab.wait('location.pathname==="/entregas/pendencias/" && document.readyState==="complete" && !!document.querySelector(".pend-card")')
+                            tab.wait('location.pathname==="/entregas/pendencias/" && document.readyState==="complete" && !!document.querySelector(".resolver-shell, .pend-card")')
                         else:
                             tab.call('Page.navigate', {'url':url+('?status=resolvidas' if estado=='resolvidas' else '')})
-                            tab.wait('document.readyState==="complete" && !!document.querySelector(".pend-card")')
+                            tab.wait('document.readyState==="complete" && !!document.querySelector(".resolver-shell, .pend-card")')
                         self.assertLessEqual(tab.evaluate('document.documentElement.scrollWidth'), width)
-                        self.assertIn(f'{total} registro(s)', tab.evaluate('document.querySelector(".pend-card").textContent'))
+                        self.assertIn(f'{total} registro(s)', tab.evaluate('document.querySelector(".resolver-shell, .pend-card").textContent'))
                         if estado == 'muitas':
-                            self.assertEqual(tab.evaluate("""document.querySelectorAll('a[href*="/remover-da-nota/"]').length"""),32)
-                            tab.evaluate("""window.panel=[...document.querySelectorAll('.pend-detail-row')].find(e=>!e.querySelector('a[href*="/remover-da-nota/"]'));panel.previousElementSibling.querySelector('.pend-tratar-toggle').click();true""")
-                            self.assertFalse(tab.evaluate('panel.hidden'))
-                            tab.evaluate('panel.previousElementSibling.querySelector(".pend-tratar-toggle").click();window.scrollTo(0,0);true')
-                        if width<600 and total:
-                            self.assertGreater(tab.evaluate('document.querySelector(".pend-table-wrap").scrollWidth'),tab.evaluate('document.querySelector(".pend-table-wrap").clientWidth'))
+                            self.assertEqual(tab.evaluate("document.querySelectorAll('[data-resolver-form]').length"),34)
+                            self.assertEqual(tab.evaluate("document.querySelectorAll('a[href*=remover-da-nota]').length"),0)
+                        if width<600 and estado!='resolvidas':
+                            self.assertLessEqual(tab.evaluate('document.documentElement.scrollWidth'),width)
                         shot=tab.call('Page.captureScreenshot', {'format':'png','captureBeyondViewport':False})['data']
                         arquivo=f'{estado}-{width}.png'
                         (out/arquivo).write_bytes(base64.b64decode(shot))

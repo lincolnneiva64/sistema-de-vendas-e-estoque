@@ -1,0 +1,135 @@
+{% extends 'estoque/base.html' %}{% load static %}
+{% block title %}Resolver pendências de entrega{% endblock %}
+{% block content %}
+<style>
+.resolver-shell{max-width:1120px;margin:22px auto;padding:0 16px;color:#172033;line-height:1.45}
+.resolver-shell,.resolver-shell *{box-sizing:border-box}
+.resolver-shell h1{margin:0;color:#173b63;font-size:1.85rem;font-weight:850;line-height:1.2}
+.resolver-links{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.resolver-nav{display:flex;gap:8px;flex-wrap:wrap}
+.resolver-intro{margin:8px 0 4px;color:#64748b}.resolver-contagem{margin:0 0 12px;font-size:.88rem;font-weight:700;color:#475569}
+.resolver-card{border:1px solid #e6d6b5;border-radius:14px;padding:0 16px 12px;margin:12px 0;background:#fffdf9;box-shadow:0 10px 24px rgba(15,23,42,.06)}
+.resolver-top{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin:0 -16px;padding:12px 16px;background:#f5e9d1;border-bottom:1px solid #e6d6b5;border-radius:13px 13px 0 0}
+.resolver-cliente{margin:0;font-size:1.2rem;font-weight:850;color:#173b63;overflow-wrap:anywhere}
+.resolver-nota{display:inline-block;margin-left:6px;padding:3px 9px;border:1px solid #d6bc86;border-radius:8px;background:#fffaf0;color:#713f12;font-size:1.02rem;white-space:nowrap}
+.resolver-data{color:#65573f;font-size:.88rem;font-weight:650}
+.resolver-meta{color:#65573f;font-size:.88rem;margin:9px 0}
+.resolver-idade{display:inline-block;margin-left:6px;padding:2px 8px;border:1px solid #fecaca;border-radius:7px;background:#fef2f2;color:#b91c1c;font-weight:800}
+.resolver-card.programada{border-color:#b8cede}.resolver-card.programada .resolver-top{background:#eaf2fa;border-color:#b8cede}
+.resolver-produto{display:flex;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eae3d6}
+.resolver-produto-info{min-width:0;overflow-wrap:anywhere}.resolver-produto strong{font-size:1.02rem;font-weight:800;color:#173b63}
+.resolver-quantidade{display:inline-block;margin-left:6px;padding:2px 8px;background:#f1f5f9;border-radius:6px;font-weight:800;color:#334155}
+.resolver-produto small{color:#64748b}.resolver-preco{text-align:right;flex-shrink:0}.resolver-valor{color:#166534;font-size:1.05rem;font-weight:850;white-space:nowrap}
+.resolver-total{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin:10px 0;color:#475569;font-size:.9rem}
+.resolver-total strong{color:#166534;font-size:1.15rem;font-weight:850}
+.resolver-acoes{margin:12px 0 0}.resolver-acoes-principais,.resolver-acoes-secundarias{display:flex;gap:8px;flex-wrap:wrap}
+.resolver-acoes-secundarias{margin-top:10px;padding-top:10px;border-top:1px solid #e8dfd0}
+.resolver-shell button,.resolver-shell .resolver-link{display:inline-flex;align-items:center;justify-content:center;min-height:42px;max-width:100%;padding:9px 14px;border:1px solid transparent;border-radius:9px;background:#1e4f85;color:#fff;font:inherit;font-size:.9rem;font-weight:800;line-height:1.3;text-align:center;text-decoration:none;cursor:pointer;transition:filter .1s ease,box-shadow .1s ease}
+.resolver-shell .resolver-nav .resolver-link{background:#fff7ed;color:#9a3412;border-color:#fed7aa;min-height:40px;font-size:.82rem;padding:8px 11px}
+.resolver-shell button[data-decisao=confirmar]{background:#166534}
+.resolver-shell button[data-decisao=reprogramar]{background:#1e4f85}
+.resolver-shell .resolver-corrigir{background:#9a3412}
+.resolver-shell button[data-decisao=encerrar]{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+.resolver-shell button[data-decisao=manter]{background:#e2e8f0;color:#334155;border-color:#cbd5e1}
+.resolver-shell button:hover:not(:disabled),.resolver-shell .resolver-link:hover{filter:brightness(.94)}
+.resolver-shell button:focus-visible,.resolver-shell a:focus-visible,.resolver-shell summary:focus-visible{outline:3px solid #d97706;outline-offset:3px}
+.resolver-shell label{display:block;margin:10px 0;font-weight:650}
+.resolver-shell input,.resolver-shell select,.resolver-shell textarea{max-width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff}
+.resolver-shell input:focus,.resolver-shell select:focus,.resolver-shell textarea:focus{outline:2px solid #d97706;outline-offset:1px}
+.resolver-shell textarea{display:block;width:100%;margin-top:5px}.resolver-shell button:disabled{opacity:.6;cursor:default}
+.resolver-feedback{margin:8px 0;color:#173b63;font-weight:650}.resolver-feedback:empty{display:none}
+.resolver-campos[hidden]{display:none}.resolver-escolha{display:none;border-top:1px solid #e8dfd0;margin-top:12px;padding-top:4px}.resolver-escolha.aberta{display:block}
+.resolver-shell details{margin-top:10px;border-top:1px solid #e8dfd0;padding-top:8px;font-size:.88rem;color:#475569}.resolver-shell summary{cursor:pointer;font-weight:750;color:#173b63}.resolver-shell details li{margin:6px 0;overflow-wrap:anywhere}
+@media(max-width:600px){.resolver-shell{margin:16px auto;padding:0 12px}.resolver-shell h1{font-size:1.55rem}.resolver-nav{width:100%;gap:6px}.resolver-nav .resolver-link{flex:1 1 130px}.resolver-card{padding:0 12px 12px}.resolver-top{margin:0 -12px;padding:10px 12px;gap:5px}.resolver-cliente{font-size:1.1rem}.resolver-nota{margin-left:0}.resolver-produto{flex-wrap:wrap;gap:6px}.resolver-preco{text-align:left}.resolver-acoes-principais,.resolver-acoes-secundarias{display:grid;grid-template-columns:1fr}.resolver-acoes-principais>*,.resolver-acoes-secundarias>*{width:100%}.resolver-idade{margin:4px 0 0}.resolver-total{align-items:flex-start}}
+</style>
+<main class="resolver-shell">
+  <div class="resolver-links"><h1>Resolver pendências de entrega</h1><nav class="resolver-nav" aria-label="Navegação de pendências"><a class="resolver-link" href="{% url 'estoque:vendas' %}">Voltar para Vendas</a><a class="resolver-link" href="{% url 'estoque:entregas_dia' %}">Voltar para Entregas</a><a class="resolver-link" href="{% url 'estoque:pendencias_entrega' %}?status=resolvidas">Histórico de resolvidas</a></nav></div>
+  <p class="resolver-intro">Confira os produtos de cada nota e escolha como tratar a entrega.</p>
+  <p class="resolver-contagem">{{ grupos|length }} registro(s) de nota(s) com pendência.</p>
+  {% for grupo in grupos %}
+  <article class="resolver-card{% if grupo.programada %} programada{% endif %}" id="nota-{{ grupo.venda.id }}">
+    <div class="resolver-top"><h2 class="resolver-cliente">{{ grupo.cliente }} <span class="resolver-nota">Nota #{{ grupo.venda.id }}</span></h2><span class="resolver-data">Venda de {{ grupo.venda.data_venda|date:'d/m/Y' }}</span></div>
+    <p class="resolver-meta">{% if grupo.aguardando_rota %}Programada para a próxima rota correspondente · Aguardando inclusão na rota{% elif grupo.programada %}Reentrega programada{% else %}Aguardando decisão <span class="resolver-idade">{{ grupo.idade }} dia(s) desde a programação mais antiga</span>{% endif %}</p>
+    {% for item in grupo.itens %}
+    <div class="resolver-produto"><span class="resolver-produto-info"><strong>{{ item.produto|default:'Conferência da entrega' }}</strong> <span class="resolver-quantidade">{{ item.quantidade }} {{ item.unidade }}</span>{% if not item.id %} · {{ item.status }}{% endif %}<br><small>Rota #{{ item.rota.id }} · {{ item.data|date:'d/m/Y' }}{% if item.rota_origem.id != item.rota.id %} · Origem: rota #{{ item.rota_origem.id }} de {{ item.rota_origem.data|date:'d/m/Y' }}{% endif %}</small></span>{% if item.entrega_parcial %}<span class="resolver-meta" style="color:#9a3412;font-weight:750">Entrega parcial · Correção da nota necessária<br>Original: {{ item.quantidade_original }} {{ item.unidade }} · Entregue: {{ item.quantidade_entregue }} {{ item.unidade }} · Retirar da nota: {{ item.quantidade_faltante }} {{ item.unidade }}</span>{% else %}<span class="resolver-meta">Produto não entregue · Correção ou reentrega</span>{% endif %}<span class="resolver-preco"><span class="resolver-valor">R$ {{ item.valor|floatformat:2 }}</span></span></div>
+    {% endfor %}
+    <p class="resolver-total"><span>Valor dos produtos pendentes</span><strong>R$ {{ grupo.valor|floatformat:2 }}</strong></p>
+    {% for pendencia in grupo.blocos %}
+    <section>
+      <p class="resolver-meta">{{ pendencia.motivo }}{% if grupo.blocos|length > 1 %} · Rota #{{ pendencia.bloco.rota_id }}{% endif %}</p>
+      {% if pendencia.permite_acao and request.user.is_superuser %}
+      <form method="post" data-resolver-form>
+        {% csrf_token %}
+        <input type="hidden" name="bloco_id" value="{{ pendencia.bloco.id }}">
+        <input type="hidden" name="operacao_pendencia" value="{{ pendencia.bloco.gestao_token }}">
+        <input type="hidden" name="versao_entrega" value="{{ pendencia.bloco.gestao_versao }}">
+        <input type="hidden" name="acao_gestao" value="">
+        <div class="resolver-acoes">
+          <div class="resolver-acoes-principais">
+          {% if not pendencia.entrega_parcial %}<button type="button" data-decisao="confirmar">Já foi entregue</button>
+          <button type="button" data-decisao="reprogramar">Programar nova entrega</button>
+          {% endif %}{% with item=grupo.itens.0 %}{% if item.editor_url %}<a class="resolver-link resolver-corrigir" href="{{ item.editor_url }}">Corrigir nota de venda</a>{% endif %}{% endwith %}
+          </div>
+          <div class="resolver-acoes-secundarias">
+          <button type="button" data-decisao="encerrar">Encerrar administrativamente</button>
+          <button type="button" data-decisao="manter">Verificar depois</button>
+          </div>
+        </div>
+        <div class="resolver-escolha">
+          <div class="resolver-campos" data-campos="confirmar" hidden>
+            <label hidden>Data em que foi entregue <input type="date" name="data_efetiva" value="{{ hoje|date:'Y-m-d' }}" max="{{ hoje|date:'Y-m-d' }}" disabled></label>
+            <label><input type="checkbox" name="confirmacao" value="sim" disabled> Confirmo que todos os produtos pendentes deste bloco foram entregues.</label>
+            <p>Se apenas alguns produtos foram entregues, use <a href="{% url 'estoque:entrega_rota_checklist' pendencia.bloco.rota_id %}?origem=pendencias#bloco-{{ pendencia.bloco.id }}-entrega">o checklist deste cliente</a>.</p>
+          </div>
+          <div class="resolver-campos" data-campos="reprogramar" hidden>
+            <label>Quando entregar? <select name="modalidade" disabled><option value="proxima">Na próxima rota correspondente</option><option value="data">Em uma data específica</option></select></label>
+            <label data-data-programacao hidden>Nova data <input type="date" name="nova_data" min="{{ hoje|date:'Y-m-d' }}" disabled></label>
+            {% if pendencia.troca_programacao %}<label><input type="checkbox" name="trocar_programacao" value="sim" disabled> Confirmo a troca da programação já vinculada à rota #{{ pendencia.bloco.rota_id }}. A equipe deve usar a nova programação.</label>{% endif %}
+            <label>Motivo <select name="motivo" disabled><option value="">Escolha</option><option>Mercadoria não entregue</option><option>Cliente ausente</option><option>Mercadoria faltante</option><option>Outro motivo</option></select></label>
+          </div>
+          <p class="resolver-campos" data-campos="encerrar" hidden>Encerra somente o acompanhamento administrativo. Não confirma entrega e não altera nota, estoque ou financeiro. Informe a justificativa.</p>
+          <p class="resolver-campos" data-campos="manter" hidden>A pendência continuará visível para conferência posterior.</p>
+          <label>Motivo ou observação <textarea name="observacao" maxlength="500" rows="2"></textarea></label>
+          <button type="submit" disabled data-resolver-salvar>Salvar decisão</button>
+        </div>
+        <p class="resolver-feedback" role="status" aria-live="polite"></p>
+      </form>
+      {% endif %}
+      {% if pendencia.historico %}<details><summary>Histórico</summary><ul>{% for registro in pendencia.historico %}<li>{{ registro.registrado_em|date:'d/m/Y H:i' }} · {{ registro.usuario }} · {{ registro.motivo }} {{ registro.observacao }}{% if registro.modalidade == 'proxima' %} · Próxima rota correspondente{% elif registro.nova_data %} · Reprogramada para {{ registro.nova_data_exibicao|date:'d/m/Y' }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+    </section>
+    {% endfor %}
+  </article>
+  {% empty %}<p>Nenhuma pendencia de entrega encontrada. Os encerramentos administrativos permanecem no histórico, sem confirmação de entrega física.</p>{% endfor %}
+</main>
+<script>
+document.querySelectorAll('[data-resolver-form]').forEach(form=>{
+  const feedback=form.querySelector('.resolver-feedback'),save=form.querySelector('[data-resolver-salvar]');
+  function programacao(){
+    const ativa=form.elements.acao_gestao.value==='reprogramar',data=ativa&&form.elements.modalidade.value==='data';
+    form.querySelector('[data-data-programacao]').hidden=!data;
+    form.elements.nova_data.disabled=!data;form.elements.nova_data.required=data;
+  }
+  form.querySelectorAll('[data-decisao]').forEach(button=>button.addEventListener('click',()=>{
+    if(form.dataset.enviando)return;
+    form.elements.acao_gestao.value=button.dataset.decisao;form.querySelector('.resolver-escolha').classList.add('aberta');
+    form.querySelectorAll('[data-campos]').forEach(area=>{area.hidden=area.dataset.campos!==button.dataset.decisao;area.querySelectorAll('input,select').forEach(input=>{input.disabled=area.hidden;input.required=!area.hidden;});});
+    form.elements.observacao.required=button.dataset.decisao==='encerrar';
+    programacao();
+    save.disabled=false;feedback.textContent='';
+    form.querySelector('.resolver-escolha').scrollIntoView({block:'nearest'});
+  }));
+  form.addEventListener('change',()=>{programacao();form.elements.observacao.required=form.elements.acao_gestao.value==='encerrar';});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if(form.dataset.enviando)return;
+    const body=new FormData(form),controls=Array.from(form.elements).map(i=>[i,i.disabled]);
+    form.dataset.enviando='1';controls.forEach(([i])=>i.disabled=true);save.textContent='Salvando decisão...';save.setAttribute('aria-busy','true');feedback.textContent='Salvando decisão...';
+    try{const r=await fetch(location.pathname,{method:'POST',body,credentials:'same-origin'});const d=await r.json();
+      if(!r.ok||!d.realizada)throw Error(d.erro||'Não foi possível salvar. Confira os dados.');
+      feedback.textContent=d.mensagem;location.assign(d.url);
+    }catch(error){feedback.textContent=error.message==='Failed to fetch'?'Resposta não confirmada. Seus dados foram preservados. Repita o mesmo envio com segurança.':error.message;
+      controls.forEach(([i,disabled])=>i.disabled=disabled);delete form.dataset.enviando;save.textContent='Salvar decisão';save.removeAttribute('aria-busy');
+    }
+  });
+});
+</script>
+{% endblock %}

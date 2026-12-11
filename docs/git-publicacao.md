@@ -11,6 +11,15 @@ Qualquer falha bloqueia o próximo passo. O modo de auditoria não aprova um SHA
 Não renovar hashes automaticamente, não ignorar fontes novos e não publicar
 backups/evidências. O roteiro abaixo continua sujeito a essa barreira.
 
+Em 11/12/2026, foi autorizado registrar a retirada dos sete templates do editor
+antigo de vendas. `reviewed_deletions` exige, para cada template, o SHA-256
+normalizado do conteúdo na base publicada e uma justificativa. O gate bloqueia
+exclusões não registradas, hashes divergentes, reaparecimento, dependências
+literais ativas e retirada ainda não versionada na candidata. Revisar também
+URLs, referências dinâmicas, histórico, Modo Rua, estoque e financeiro; a análise
+estática não substitui essa revisão nem os testes. Não autoriza excluir outros
+fontes, tabelas, campos, migrations ou registros históricos.
+
 Registrado em 25/11/2026. Este documento não autoriza commit, push, deploy ou migration.
 
 ## Decisão

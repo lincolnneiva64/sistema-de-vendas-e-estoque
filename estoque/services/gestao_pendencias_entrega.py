@@ -50,6 +50,36 @@ def _observacao(texto):
     return '\n'.join(l.strip() for l in texto.splitlines() if l.strip() and not l.startswith('Pendencia incluida da rota #'))
 
 
+def programacoes_pendentes(bloco_ids, *, eventos=None):
+    """Projeta decisões existentes; uma conferência posterior exige nova decisão."""
+    ids = set(bloco_ids)
+    if not ids:
+        return {}
+    if eventos is None:
+        eventos = m.EventoVenda.objects.filter(
+            venda_id__in=m.EntregaRotaItem.objects.filter(pk__in=ids).values('venda_id'),
+            tipo_evento__in=(EVENTO, CONFERENCIA, 'conferencia_entrega_registrada')).values('id', 'descricao')
+    estados = {}
+    for evento in sorted(eventos, key=lambda e: e['id']):
+        try:
+            dados = json.loads(evento['descricao'])
+            pk = dados.get('bloco_id')
+            if pk not in ids:
+                continue
+            # O evento genérico também registra a primeira tentativa, inclusive
+            # quando nenhuma mercadoria foi entregue.
+            if 'pendentes' in dados or dados.get('acao') in ('conferencia', 'confirmar', 'encerrar'):
+                estados.pop(pk, None)
+            elif dados.get('acao') == 'reprogramar':
+                if dados.get('modalidade') == 'proxima' and not dados.get('destino_id'):
+                    estados[pk] = dados
+                else:
+                    estados.pop(pk, None)
+        except (ValueError, TypeError):
+            continue
+    return estados
+
+
 def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
     """Consultas agrupadas online; na carga reutiliza os mapas já carregados."""
     from estoque.views import checklists_validos_rota_item, checklist_fase_salva
@@ -75,7 +105,10 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
                 b.origem_pendencia = por_id[b.origem_pendencia_id]
     if eventos is None:
         eventos = list(m.EventoVenda.objects.filter(venda_id__in={b.venda_id for b in por_id.values()},
-            tipo_evento__in=(EVENTO, CONFERENCIA)+administrativa.TIPOS).order_by('criado_em', 'pk').values('id','venda_id','descricao','usuario','criado_em','tipo_evento'))
+            tipo_evento__in=(EVENTO, CONFERENCIA, 'conferencia_entrega_registrada', 'pendencia_parcial_corrigida')+administrativa.TIPOS).order_by('criado_em', 'pk').values('id','venda_id','descricao','usuario','criado_em','tipo_evento'))
+    from .checklist_entrega import preparar_quantidades
+    preparar_quantidades(por_id.values(),eventos=eventos)
+    aguardando_rota = programacoes_pendentes(por_id, eventos=eventos)
     administrativas=administrativa._ativas(SimpleNamespace(pk=e['id'], **e) for e in sorted(eventos,key=lambda e:e.get('id',0)) if e['tipo_evento'] in administrativa.TIPOS)
     por_bloco = defaultdict(list)
     for evento in eventos:
@@ -105,8 +138,16 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
         salva = checklist_fase_salva(b, 'entrega') or b.conferido_cliente or b.entrega_concluida or b.status in ('entregue','parcial')
         return {c.item_venda_id for c in checklists_validos_rota_item(b, checklists_por_origem=checks_map) if c.entregue} if salva else set()
 
+    def encerrados(b):
+        if not administrativas:
+            return set()
+        if administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b), administrativas):
+            return {c.item_venda_id for c in checks_map[b.pk]}
+        return {c.item_venda_id for c in checks_map[b.pk] if not c.entregue and
+                administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b,c), administrativas)}
+
     for rota in rotas:
-        pendencias = []; depois = encerradas = 0
+        pendencias = []; depois = encerradas = corrigidas = 0
         for b in rota.itens.all():
             if b.pk not in atuais or b.status=='cancelada' or b.venda.cancelada:
                 continue
@@ -115,7 +156,8 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
             recebidos = entregues(b)
             posteriores = set().union(*(entregues(f) for f in descend)) if descend else set()
             b.resolvida_posteriormente = bool(posteriores and not b.entrega_original_concluida and esperados and esperados <= recebidos | posteriores)
-            b.reprogramada_ativa = bool(descend)
+            b.aguardando_rota = b.pk in aguardando_rota and not descend
+            b.reprogramada_ativa = bool(descend) or b.aguardando_rota
             depois += b.resolvida_posteriormente
             historico = por_bloco[b.pk]
             registros_descendentes = [e for f in descend for e in por_bloco[f.pk]]
@@ -126,8 +168,20 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
             if ultimo_motivo and ultimo_motivo.get('observacao') and ultimo_motivo['observacao']!=motivo:
                 motivo += ' — '+ultimo_motivo['observacao']
             faltantes=[c for c in checks_map[b.pk] if not c.entregue]
-            encerrada_admin=bool(administrativas and faltantes and all(c.pk and administrativa._esta_regularizada(
-                administrativa.identificar_ocorrencia(b,c),administrativas) for c in faltantes))
+            cobertura_documental = {c.item_venda_id for tentativa in [b,*descend] for c in checks_map[tentativa.pk] if c.parcial_corrigida}
+            saldo_documental = esperados - recebidos - posteriores
+            b.corrigida_documentalmente = bool(saldo_documental and saldo_documental <= cobertura_documental)
+            corrigidas += b.corrigida_documentalmente
+            encerrada_admin=bool(administrativas and (
+                administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b), administrativas)
+                or faltantes and all(c.pk and administrativa._esta_regularizada(
+                    administrativa.identificar_ocorrencia(b,c),administrativas) for c in faltantes)))
+            # Encerrar a tentativa vigente também encerra o acompanhamento dos
+            # ancestrais cobertos, sem converter o encerramento em prova física.
+            saldo_ids = esperados - recebidos - posteriores
+            cobertura_admin = set().union(*(encerrados(f) for f in [b, *descend]))
+            encerrada_admin = encerrada_admin or bool(saldo_ids and saldo_ids <= cobertura_admin)
+            b.encerrada_administrativamente = encerrada_admin
             b.gestao_versao = _hash([b.pk, b.status, b.rota.status, b.rota.atualizado_em, b.observacao,
                 b.conferido_cliente, b.entrega_concluida, b.venda.atualizado_em, b.itens_planejados,
                 [(c.pk,c.item_venda_id,c.carregado,c.entregue,c.atualizado_em) for c in checks_map[b.pk]],
@@ -136,12 +190,17 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
             b.gestao_historico = sorted({e['evento_id']:e for e in historico+registros_descendentes}.values(),key=lambda e:(e['registrado_em'],e['evento_id']))
             if completo:
                 continue
+            if b.corrigida_documentalmente:
+                continue
             if encerrada_admin:
                 encerradas += 1
                 continue
             pendencias.append(dict(bloco=b, cliente=b.venda.cliente.nome if b.venda.cliente else 'Consumidor',
                 nota=b.venda_id, motivo='Pendência encerrada administrativamente; não é confirmação de entrega.' if encerrada_admin else motivo or 'Entrega sem confirmação no checklist',
                 reprogramada=futuros[0] if futuros else None,
+                aguardando_rota=b.aguardando_rota,
+                entrega_parcial=b.tem_parciais,
+                troca_programacao=b.is_pendencia and not b.aguardando_rota and not checklist_fase_salva(b, 'entrega') and not b.conferido_cliente and not b.entrega_concluida and b.status not in ('parcial', 'entregue'),
                 permite_acao=not descend and bool(esperados) and not encerrada_admin,
                 data_minima=timezone.localdate(),
                 historico=b.gestao_historico))
@@ -151,7 +210,8 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None):
         rota.andamento['concluidas_depois'] = depois
         rota.andamento['encerradas_administrativamente'] = encerradas
         rota.andamento['concluidas'] += depois
-        rota.andamento['pendentes'] = rota.andamento['total']-rota.andamento['concluidas']-encerradas
+        rota.andamento['corrigidas_documentalmente'] = corrigidas
+        rota.andamento['pendentes'] = rota.andamento['total']-rota.andamento['concluidas']-encerradas-corrigidas
         if rota.andamento['total'] and rota.andamento['concluidas']==rota.andamento['total']:
             rota.andamento.update(codigo='concluida', texto='Entregas concluídas e conferidas')
         elif depois:
@@ -172,9 +232,10 @@ def executar(*, usuario, post):
     except (ValueError,TypeError):
         raise ValueError('Identificação inválida. Atualize a consulta antes de tentar novamente.')
     acao = post.get('acao_gestao','')
-    if acao not in ('confirmar','reprogramar','manter'):
+    if acao not in ('confirmar','reprogramar','manter','encerrar'):
         raise ValueError('Escolha como deseja tratar a entrega pendente.')
     payload={k:post.get(k,'') for k in ('bloco_id','acao_gestao','nova_data','data_efetiva','motivo','observacao','confirmacao','versao_entrega')}
+    payload.update({k:post[k] for k in ('modalidade', 'trocar_programacao') if post.get(k)})
     digest=_hash(payload)
     recibo,novo=OperacaoSincronizacao.objects.get_or_create(operation_id=token, defaults=dict(actor=usuario,
         device_id=UUID(int=0),environment_id='planejamento-servidor',type=TIPO,schema_version=1,
@@ -206,11 +267,16 @@ def executar(*, usuario, post):
     if len(observacao)>500:
         raise ValueError('Use até 500 caracteres na observação.')
     checks=v.checklists_validos_rota_item(bloco)
-    if not bloco.is_pendencia and acao!='manter':
+    if bloco.tem_parciais and acao in ('confirmar','reprogramar'):
+        raise ValueError('Há entrega parcial nesta nota. Corrija a nota para a quantidade efetivamente entregue; o restante poderá ser solicitado em novo pedido.')
+    if not bloco.is_pendencia and acao in ('confirmar', 'reprogramar'):
         existentes={c.item_venda_id for c in checks}
         m.EntregaChecklistItem.objects.bulk_create([m.EntregaChecklistItem(rota_item=bloco,item_venda=i) for i in itens if i.pk not in existentes])
         bloco._prefetched_objects_cache={}
+        from .checklist_entrega import preparar_quantidades
+        preparar_quantidades([bloco])
         checks=v.checklists_validos_rota_item(bloco)
+    checks=[c for c in checks if not getattr(c,'parcial_corrigida',False)]
     pendentes=[c for c in checks if not c.entregue]
     raiz=bloco
     while raiz.origem_pendencia_id:
@@ -218,7 +284,7 @@ def executar(*, usuario, post):
     dados=dict(acao=acao,data_original=str(raiz.rota.data),data_anterior=str(rota.data),observacao=observacao)
     resultado=dict(record_id=rota.pk,bloco_id=bloco.pk,gestao_acao=acao)
     if acao=='confirmar':
-        data=_data(post.get('data_efetiva',''))
+        data=_data(post.get('data_efetiva')) if post.get('data_efetiva') else timezone.localdate()
         if post.get('confirmacao')!='sim' or not data or data>timezone.localdate():
             raise ValueError('Confirme que toda a entrega já foi realizada e informe a data efetiva, até hoje.')
         if not checks:
@@ -230,12 +296,27 @@ def executar(*, usuario, post):
         dados.update(data_efetiva=str(data),motivo='Entrega já realizada confirmada pelo responsável')
         mensagem=f'Entrega da nota #{venda.pk} confirmada. A pendência foi resolvida.'
     elif acao=='reprogramar':
+        modalidade = post.get('modalidade', 'data')
         data=_data(post.get('nova_data',''))
         motivo=post.get('motivo','')
-        if not data or data<timezone.localdate() or data==rota.data or motivo not in MOTIVOS or motivo=='Outro motivo' and not observacao:
-            raise ValueError('Informe uma data diferente da programação atual, a partir de hoje, e o motivo. Para outro motivo, descreva a situação.')
+        if modalidade not in ('proxima', 'data'):
+            raise ValueError('Escolha a próxima rota correspondente ou uma data específica.')
+        if motivo not in MOTIVOS:
+            raise ValueError('Informe o motivo da nova entrega.')
+        if modalidade == 'data' and (not data or data<timezone.localdate() or data==rota.data):
+            raise ValueError('Informe uma data diferente da programação atual, a partir de hoje.')
         if not pendentes:
             raise ValueError('Todos os produtos estão marcados como entregues. Confirme a entrega ou revise o checklist antes de reprogramar.')
+        if pendencia['troca_programacao'] and post.get('trocar_programacao') != 'sim':
+            raise ValueError('Esta reentrega já está vinculada a uma rota. Confirme explicitamente a troca de programação.')
+        if modalidade == 'proxima':
+            dados.update(modalidade='proxima', motivo=motivo)
+            _evento(bloco, dados, usuario)
+            resultado.update(mensagem=f'Nota #{venda.pk} programada para a próxima rota correspondente. Inclua a reentrega ao montar a rota.',
+                rota_origem_id=rota.pk)
+            recibo.status='confirmada';recibo.resultado=resultado;recibo.concluido_em=timezone.now()
+            recibo.save(update_fields=['status','resultado','concluido_em'])
+            return resultado
         futuras=m.EntregaRota.objects.filter(data=data,tipo='rota',status='aberta',
             itens__origem_pendencia__rota_id=rota.pk).distinct().prefetch_related('itens__checklist_itens')
         destino=None
@@ -264,6 +345,20 @@ def executar(*, usuario, post):
         dados.update(nova_data=str(data),motivo=motivo,destino_id=futuro.pk,rota_destino_id=destino.pk)
         resultado.update(rota_destino_id=destino.pk,antes=antes,acao='editar' if antes else 'reprogramar',record_id=destino.pk)
         mensagem=f'Entrega da nota #{venda.pk} reprogramada para {data:%d/%m/%Y}, na rota #{destino.pk}. A nota, o estoque e o financeiro foram preservados.'
+    elif acao == 'encerrar':
+        if not observacao:
+            raise ValueError('Informe por que esta pendência pode ser encerrada administrativamente.')
+        from . import regularizacao_pendencias_entrega as administrativa
+        ocorrencias = v.listar_pendencias_entrega(venda_ids=[venda.pk])
+        identificadores = [p['ocorrencia_administrativa']['identificador'] for p in ocorrencias
+                          if p['item_rota_id'] == bloco.pk]
+        manifesto = administrativa.consultar(identificadores)
+        if not identificadores:
+            raise ValueError('Esta pendência não está mais aberta. Atualize a lista.')
+        administrativa.regularizar(manifesto, usuario=usuario, justificativa=observacao,
+            executar=True, confirmacao=manifesto['hash'])
+        dados.update(motivo=observacao)
+        mensagem=f'Pendência da nota #{venda.pk} encerrada administrativamente. Nenhuma entrega física foi confirmada.'
     else:
         dados.update(motivo=observacao)
         mensagem=f'Nota #{venda.pk} mantida pendente. Nenhuma entrega foi confirmada.'

@@ -12,7 +12,12 @@
     const pending=phase==='entrega'?b.entrega_pendente_salva:b.carregamento_pendente_salva;
     block.classList.toggle('is-conferido',locked);block.classList.toggle('is-pendente-salva',pending);
     block.classList.toggle('is-locked',locked);if(locked)block.dataset.lockedBlock='true';else delete block.dataset.lockedBlock;
-    for(const i of b.itens){const field=block.querySelector('[name="'+(phase==='entrega'?'entregue_':'carregado_')+i.campo+'"]');if(field){field.checked=phase==='entrega'?i.entregue:i.carregado;field.disabled=locked;}}
+    for(const i of b.itens){const field=block.querySelector('[name="'+(phase==='entrega'?'entregue_':'carregado_')+i.campo+'"]');if(field){field.checked=phase==='entrega'?i.entregue:i.carregado;field.disabled=locked;}
+     if(phase==='entrega'){
+      const widget=block.querySelector('[name="quantidade_entregue_'+i.campo+'"]')?.closest('[data-quantidade-entrega]');
+      if(widget){const value=widget.querySelector('[data-quantidade-valor]');value.value=i.quantidade_entregue??'';value.disabled=locked;widget.querySelector('[data-quantidade-abrir]').disabled=locked;window.ChecklistQuantidades?.atualizar(widget);}
+     }
+    }
     for(const [name,value] of [['conferido',b.conferido_cliente],['concluida',b.entrega_concluida]]){const field=block.querySelector('[name="'+name+'_'+b.id+'"]');if(field){field.checked=value;field.disabled=locked;}}
     const area=block.querySelector('.check-stop-save');
     if(area){
@@ -39,8 +44,12 @@
   // Consulta individual continua sendo a mesma tela somente leitura.
   if(cfg.bloco_id){const b=cfg.blocos.find(b=>b.id===cfg.bloco_id);if(b){
    for(const row of document.querySelectorAll('[data-rua-item-venda]')){const i=b.itens.find(i=>String(i.item_venda_id)===row.dataset.ruaItemVenda);if(!i)continue;
-    const checked=i.entregue||i.carregado;row.classList.toggle('is-checked',checked);row.classList.toggle('is-pending',!checked);const input=row.querySelector('input');if(input)input.checked=checked;
+    const parcial=Number(i.quantidade_entregue)>0&&Number(i.quantidade_entregue)<Number(i.quantidade_original||i.quantidade);
+    const checked=i.entregue||i.carregado;row.classList.toggle('is-checked',checked&&!parcial);row.classList.toggle('is-pending',!checked||parcial);const input=row.querySelector('input');if(input)input.checked=checked&&!parcial;
+    const quantity=row.querySelector('[data-quantidade-cliente]');if(quantity&&parcial)quantity.textContent=i.quantidade_entregue+'/'+(i.quantidade_original||i.quantidade)+' '+i.unidade+' · '+(Number(i.quantidade_original||i.quantidade)-Number(i.quantidade_entregue))+' '+i.unidade+' faltante';
    }
+   const footer=document.querySelector('[data-parciais-cliente]'),partials=b.itens.filter(i=>Number(i.quantidade_entregue)>0&&Number(i.quantidade_entregue)<Number(i.quantidade_original||i.quantidade));
+   if(footer){footer.hidden=!partials.length;const list=footer.querySelector('[data-parciais-lista]');list.replaceChildren();for(const i of partials){const li=document.createElement('li');li.textContent=i.produto+': solicitados '+(i.quantidade_original||i.quantidade)+' '+i.unidade+'; entregues '+i.quantidade_entregue+' '+i.unidade+'; faltantes '+(Number(i.quantidade_original||i.quantidade)-Number(i.quantidade_entregue))+' '+i.unidade+'.';list.append(li);}}
    for(const [name,value] of [['conferido',b.conferido_cliente],['concluida',b.entrega_concluida]]){const row=document.querySelector('[data-rua-final="'+name+'"]');if(row){row.hidden=!value;row.querySelector('input').checked=value;}}
   }}
   const block=selected&&cfg.blocos.find(b=>b.last_operation===selected);

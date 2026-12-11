@@ -1,6 +1,7 @@
-{% extends 'estoque/base.html' %}{% load horarios_documentos %}
+{% extends 'estoque/base.html' %}{% load horarios_documentos static %}
 {% block title %}Checklist de entrega #{{ venda.id }}{% endblock %}
 {% block content %}
+<script src="{% static 'estoque/checklist-quantidades.js' %}" defer></script>
 {% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 <style>
   .check-page { min-height: 100vh; background: #f4f6f9; color: #172033; padding: 16px 0 56px; }
@@ -59,11 +60,11 @@
       <h2 class="check-section-title">Itens da venda</h2>
       <div class="check-item-list">
         {% for item in itens %}
-          <div data-rua-item-venda="{{ item.item_venda_id }}" class="check-row{% if item.entregue %} is-checked{% elif item.carregado %} is-checked{% else %} is-pending{% endif %}">
-            <input type="checkbox"{% if item.entregue or item.carregado %} checked{% endif %} readonly>
+          <div data-rua-item-venda="{{ item.item_venda_id }}" class="check-row{% if item.entrega_parcial %} is-pending{% elif item.entregue %} is-checked{% elif item.carregado %} is-checked{% else %} is-pending{% endif %}">
+            <input type="checkbox"{% if not item.entrega_parcial %}{% if item.entregue or item.carregado %} checked{% endif %}{% endif %} readonly>
             <span>
               <span class="check-row-text">{{ item.produto_nome }}</span>
-              <span class="check-row-sub">{{ item.quantidade }} {{ item.unidade }}</span>
+              <span class="check-row-sub" data-quantidade-cliente>{% if item.entrega_parcial %}{{ item.quantidade_entregue }}/{{ item.quantidade_original }} {{ item.unidade }} · {{ item.quantidade_faltante }} {{ item.unidade }} faltante{% else %}{{ item.quantidade }} {{ item.unidade }}{% endif %}</span>
               <span class="check-row-sub">Registro: {% instante_registro item.registro_criado_em %}</span>
               <span class="check-row-sub">Atualização do registro: {% instante_registro item.registro_atualizado_em %}</span>
             </span>
@@ -79,6 +80,11 @@
       </div>
     </section>
 
+    <section class="check-section" data-parciais-cliente{% if not tem_parciais %} hidden{% endif %} style="background:#fff7df;border:1px solid #eab45a;border-radius:9px;padding:12px">
+      <strong>Produtos com entrega parcial</strong>
+      <ul data-parciais-lista>{% for item in itens %}{% if item.entrega_parcial %}<li>{{ item.produto_nome }}: solicitados {{ item.quantidade_original }} {{ item.unidade }}; entregues {{ item.quantidade_entregue }} {{ item.unidade }}; faltantes {{ item.quantidade_faltante }} {{ item.unidade }}.</li>{% endif %}{% endfor %}</ul>
+      <p>{% if parciais_corrigidas %}A nota de venda foi corrigida para a quantidade efetivamente entregue.{% else %}A nota de venda será corrigida para a quantidade efetivamente entregue e reenviada.{% endif %} Caso deseje a quantidade restante, ela poderá ser incluída no próximo pedido.</p>
+    </section>
     {% if rua_shell %}
     <section class="check-section"><h2 class="check-section-title">Status final</h2><div class="check-controls">
       <div class="check-control is-checked" data-rua-final="conferido" hidden><input type="checkbox" readonly><span>Entrega conferida com cliente</span></div>

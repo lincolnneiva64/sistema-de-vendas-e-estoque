@@ -3,6 +3,7 @@
   <p class="entrega-pendencias-contador" data-pendencias-summary>{{ rota.andamento.pendentes }} entrega(s) pendente(s) · {{ rota.andamento.concluidas }} concluída(s)</p>
   {% if rota.andamento.concluidas_depois %}<p>{{ rota.andamento.concluidas_na_rota }} concluída(s) na rota original; {{ rota.andamento.concluidas_depois }} realizada(s) posteriormente.</p>{% endif %}
   {% if rota.andamento.encerradas_administrativamente %}<p>{{ rota.andamento.encerradas_administrativamente }} pendência(s) encerrada(s) administrativamente, sem confirmação de entrega.</p>{% endif %}
+  {% if rota.andamento.corrigidas_documentalmente %}<p>{{ rota.andamento.corrigidas_documentalmente }} pendência(s) resolvida(s) por correção da nota à quantidade entregue, sem confirmação de entrega integral da quantidade original.</p>{% endif %}
   {% endif %}
   <p class="entrega-pendencias-feedback" role="status" aria-live="polite" data-gestao-feedback></p>
   {% for pendencia in rota.pendencias_cards %}
@@ -10,6 +11,7 @@
     <article class="entrega-pendencia" data-pendencia-bloco="{{ pendencia.bloco.id }}">
       <strong>{{ pendencia.cliente }} — Nota #{{ pendencia.nota }}</strong>
       <p>{{ pendencia.motivo|linebreaksbr }}</p>
+      {% if pendencia.aguardando_rota %}<p class="entrega-pendencia-reprogramada">Programada para a próxima rota correspondente — aguardando inclusão na rota.</p>{% endif %}
       {% if pendencia.reprogramada %}<p class="entrega-pendencia-reprogramada">Reprogramada para {{ pendencia.reprogramada.rota.data|date:'d/m/Y' }} — rota #{{ pendencia.reprogramada.rota_id }}. A programação anterior permanece no histórico. <a href="{% url 'estoque:entregas_dia' %}?data={{ pendencia.reprogramada.rota.data|date:'Y-m-d' }}#rota-{{ pendencia.reprogramada.rota_id }}">Ver entrega reprogramada</a></p>{% endif %}
       {% if pendencia.permite_acao and request.user.is_superuser and not rua_shell and not somente_leitura %}
       <details><summary>Tratar esta pendência</summary>
@@ -25,11 +27,13 @@
             <label><input type="radio" name="acao_gestao" value="manter"> Manter pendente</label>
           </fieldset>
           <div data-gestao-campos="confirmar" hidden>
-            <label>Data efetiva da entrega <input type="date" name="data_efetiva" max="{{ hoje_gestao|date:'Y-m-d' }}" value="{{ hoje_gestao|date:'Y-m-d' }}"></label>
+            <label hidden>Data efetiva da entrega <input type="date" name="data_efetiva" max="{{ hoje_gestao|date:'Y-m-d' }}" value="{{ hoje_gestao|date:'Y-m-d' }}"></label>
             <label><input type="checkbox" name="confirmacao" value="sim"> Confirmo que todos os produtos pendentes desta nota foram efetivamente entregues.</label>
           </div>
           <div data-gestao-campos="reprogramar" hidden>
-            <label>Nova data <input type="date" name="nova_data" min="{{ pendencia.data_minima|date:'Y-m-d' }}"></label>
+            <label>Quando entregar? <select name="modalidade"><option value="proxima">Na próxima rota correspondente</option><option value="data">Em uma data específica</option></select></label>
+            <label data-data-programacao hidden>Nova data <input type="date" name="nova_data" min="{{ pendencia.data_minima|date:'Y-m-d' }}"></label>
+            {% if pendencia.troca_programacao %}<label><input type="checkbox" name="trocar_programacao" value="sim"> Confirmo a troca da programação já vinculada à rota #{{ pendencia.bloco.rota_id }}. A equipe deve usar a nova programação.</label>{% endif %}
             <label>Motivo <select name="motivo"><option value="">Selecione o motivo</option><option>Mercadoria não entregue</option><option>Cliente ausente</option><option>Mercadoria faltante</option><option>Outro motivo</option></select></label>
             <p>Somente os produtos ainda não entregues serão reprogramados. A nota, o estoque e o financeiro serão preservados.</p>
           </div>
@@ -47,7 +51,7 @@
   <details class="entrega-pendencias-historico"><summary>Histórico das pendências e reprogramações</summary>
     {% for grupo in rota.gestao_historico %}<strong>Nota #{{ grupo.bloco.venda_id }}</strong>
       <ul>{% for registro in grupo.registros %}<li>
-        {% if registro.acao == 'reprogramar' %}Reprogramada: data original {{ registro.data_original_exibicao|date:'d/m/Y' }}, programação anterior {{ registro.data_anterior_exibicao|date:'d/m/Y' }}, nova data {{ registro.nova_data_exibicao|date:'d/m/Y' }}. Motivo: {{ registro.motivo }}.
+        {% if registro.acao == 'reprogramar' %}Reprogramada: data original {{ registro.data_original_exibicao|date:'d/m/Y' }}, programação anterior {{ registro.data_anterior_exibicao|date:'d/m/Y' }}, {% if registro.modalidade == 'proxima' %}próxima rota correspondente{% else %}nova data {{ registro.nova_data_exibicao|date:'d/m/Y' }}{% endif %}. Motivo: {{ registro.motivo }}.
         {% elif registro.acao == 'confirmar' %}Entrega já realizada confirmada. Data efetiva: {{ registro.data_efetiva_exibicao|date:'d/m/Y' }}.
         {% elif registro.acao == 'manter' %}Mantida pendente. {{ registro.motivo }}.
         {% else %}Checklist da reentrega atualizado. {% if registro.itens_entregues %}Produtos entregues registrados. Data informada: {{ registro.data_efetiva_exibicao|date:'d/m/Y' }}.{% else %}Sem produtos marcados como entregues.{% endif %} {{ registro.fonte }}.{% endif %}

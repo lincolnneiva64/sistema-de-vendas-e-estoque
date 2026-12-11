@@ -935,10 +935,13 @@ def encontrar_cliente_duplicado(cliente):
     return duplicado
 
 
-def montar_checklist_url(request, rota_id):
+def montar_checklist_url(request, rota_id, *, interno=False):
+    """Compartilhamento público por padrão; navegação interna fica na origem atual."""
     checklist_path = reverse("estoque:entrega_rota_checklist", kwargs={"pk": rota_id})
     from sistema.acesso_funcionarios import proteger_path
     checklist_path = proteger_path(request, checklist_path)
+    if interno:
+        return request.build_absolute_uri(checklist_path)
     checklist_base_url = getattr(settings, "CHECKLIST_BASE_URL", "").rstrip("/")
     if checklist_base_url:
         return f"{checklist_base_url}{checklist_path}"
@@ -1088,9 +1091,12 @@ def localidade_principal_rota(vendas_ordenadas):
     return ""
 
 
-def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
+def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False, incluir_canceladas=False, venda_ids=None):
     from .services.regularizacao_pendencias_entrega import identificar_ocorrencia, filtrar_regularizadas
     pendencias = []
+    programadas = set()
+    blocos_fila = {}
+    hoje_pendencias = timezone.localdate()
     pendencias_reprogramadas = set(
         EntregaChecklistItem.objects.filter(
             rota_item__is_pendencia=True,
@@ -1099,15 +1105,40 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
             rota_item__status=EntregaRotaItem.STATUS_CANCELADA).values_list("rota_item__origem_pendencia_id", "item_venda_id")
     )
     itens_rota = (
-        EntregaRotaItem.objects.select_related("rota", "venda", "venda__cliente", "origem_pendencia")
+        EntregaRotaItem.objects.select_related("rota", "venda", "venda__cliente", "origem_pendencia__rota")
         .exclude(rota__status=EntregaRota.STATUS_SUBSTITUIDA)
         .prefetch_related("checklist_itens__item_venda__produto")
         .order_by("-rota__data", "-rota_id", "ordem_entrega", "id")
     )
 
+    if not incluir_canceladas:
+        itens_rota = itens_rota.exclude(venda__cancelada=True).exclude(status=EntregaRotaItem.STATUS_CANCELADA)
+    if venda_ids is not None:
+        itens_rota = itens_rota.filter(venda_id__in=venda_ids)
+    # Filtrar no banco antes de trazer checklists: não reler todas as rotas
+    # ainda sem conferência nem entregas completas de todo o histórico.
+    from django.db.models import Exists, OuterRef
+    faltantes = EntregaChecklistItem.objects.filter(rota_item_id=OuterRef('pk'), entregue=False)
+    itens_rota = itens_rota.alias(tem_falta=Exists(faltantes)).filter(
+        Q(status__in=['parcial', 'cancelada']) | Q(tem_falta=True)
+    ).filter(Q(is_pendencia=True) | Q(conferido_cliente=True) | Q(entrega_concluida=True)
+             | Q(status__in=['parcial', 'cancelada']) | Q(observacao__contains=CHECKLIST_FASE_MARKERS['entrega']))
+    from .services.checklist_entrega import preparar_quantidades
+    itens_rota = list(itens_rota)
+    eventos_fila = list(EventoVenda.objects.filter(venda_id__in={b.venda_id for b in itens_rota},
+        tipo_evento__in=('conferencia_entrega_registrada','pendencia_parcial_corrigida',
+            'gestao_pendencia_entrega','reentrega_checklist_registrado')).values('id','descricao','tipo_evento')) if itens_rota else []
+    preparar_quantidades(itens_rota,eventos=eventos_fila)
     for item_rota in itens_rota:
+        blocos_fila[item_rota.pk] = item_rota
+        if item_rota.is_pendencia and item_rota.rota.data >= hoje_pendencias and not (
+                checklist_fase_salva(item_rota, 'entrega') or item_rota.conferido_cliente or item_rota.entrega_concluida
+                or item_rota.status in ('parcial', 'entregue')):
+            programadas.add(item_rota.pk)
         checklists = checklists_validos_rota_item(item_rota)
-        itens_pendentes = [checklist for checklist in checklists if not checklist.entregue]
+        itens_pendentes = [checklist for checklist in checklists if not checklist.entregue and not checklist.parcial_corrigida]
+        if checklists and any(c.parcial_corrigida for c in checklists) and not itens_pendentes:
+            continue
         entrega_salva = checklist_fase_salva(item_rota, "entrega")
         entrega_processada = (
             entrega_salva
@@ -1153,6 +1184,11 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
                     ),
                     "origem": f"Venda #{item_rota.venda_id} - Rota #{item_rota.rota_id}",
                     "status": "Item nao entregue",
+                    "entrega_parcial": checklist.entrega_parcial,
+                    "quantidade_original": checklist.quantidade_original,
+                    "quantidade_entregue": checklist.quantidade_entregue,
+                    "quantidade_faltante": checklist.quantidade_faltante,
+                    "conferencia_quantidade_id": checklist.conferencia_quantidade_id,
                 })
         else:
             cliente = item_rota.venda.cliente
@@ -1177,19 +1213,42 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False):
                 "status": item_rota.get_status_display(),
             })
 
+    from .services.gestao_pendencias_entrega import programacoes_pendentes
+    aguardando = programacoes_pendentes({p['item_rota_id'] for p in pendencias},eventos=eventos_fila)
+    # A identificação da rota original acompanha toda a cadeia; consultas em
+    # lote por nível, sem consultas adicionais por produto.
+    ancestrais = dict(blocos_fila)
+    while faltantes := {b.origem_pendencia_id for b in ancestrais.values() if b.origem_pendencia_id} - set(ancestrais):
+        novos = list(EntregaRotaItem.objects.filter(pk__in=faltantes).select_related('rota'))
+        if not novos:
+            break
+        ancestrais.update({b.pk:b for b in novos})
+    for pendencia in pendencias:
+        pk = pendencia['item_rota_id']
+        b = blocos_fila[pk]
+        raiz = b
+        vistos = set()
+        while raiz.origem_pendencia_id in ancestrais and raiz.pk not in vistos:
+            vistos.add(raiz.pk)
+            raiz = ancestrais[raiz.origem_pendencia_id]
+        pendencia['rota_origem'] = raiz.rota
+        pendencia['rota_pesquisa'] = f'Rota #{raiz.rota_id} {(raiz.rota.observacao or '').split(chr(10))[0]}'
+        pendencia['aguardando_rota'] = pk in aguardando
+        pendencia['programada'] = pk in programadas or pk in aguardando
+        pendencia['sugerivel'] = (not b.is_pendencia or pk in aguardando) and not b.tem_parciais
     if not incluir_regularizadas:
         pendencias = filtrar_regularizadas(pendencias)
     return pendencias[:limite] if limite else pendencias
 
 
 def pendencias_sugeriveis_entrega():
-    return [pendencia for pendencia in listar_pendencias_entrega() if pendencia.get("id")]
+    return [pendencia for pendencia in listar_pendencias_entrega() if pendencia.get("id") and pendencia['sugerivel']]
 
 
 def listar_pendencias_resolvidas_entrega(limite=None, filtros=None):
     filtros = filtros or {}
     eventos = (
-        EventoVenda.objects.filter(tipo_evento="pendencia_removida_da_nota")
+        EventoVenda.objects.filter(tipo_evento__in=("pendencia_removida_da_nota", "pendencia_parcial_corrigida"))
         .select_related("venda", "venda__cliente")
         .order_by("-criado_em", "-id")
     )
@@ -1216,6 +1275,14 @@ def listar_pendencias_resolvidas_entrega(limite=None, filtros=None):
     rota_ids = []
     dados_eventos = []
     for evento in eventos:
+        if evento.tipo_evento == 'pendencia_parcial_corrigida':
+            try:
+                dados=json.loads(evento.descricao)
+                rota_id=int(dados['rota_id']);rota_ids.append(rota_id)
+                dados_eventos.append((evento,rota_id))
+            except (ValueError,TypeError,KeyError):
+                pass
+            continue
         rota_match = re.search(r"rota #(\d+)", evento.descricao or "", flags=re.IGNORECASE)
         rota_id = int(rota_match.group(1)) if rota_match else None
         if rota_id:
@@ -1226,6 +1293,14 @@ def listar_pendencias_resolvidas_entrega(limite=None, filtros=None):
     pendencias = []
     for evento, rota_id in dados_eventos:
         descricao = evento.descricao or ""
+        if evento.tipo_evento == 'pendencia_parcial_corrigida':
+            d=json.loads(descricao)
+            pendencias.append(dict(id=evento.pk,cliente=evento.venda.cliente.nome if evento.venda.cliente else 'Consumidor',
+                venda=evento.venda,rota=rotas.get(rota_id),rota_id=rota_id,data=evento.criado_em,
+                produto=d['produto'],quantidade=d['retirada'],unidade=d['unidade'],status='Resolvida',
+                resolucao='Entrega parcial — nota corrigida pelo editor atual',
+                resumo_resolucao=f"Original: {d['original']} {d['unidade']}; entregue e mantido na nota: {d['entregue']} {d['unidade']}. Sem confirmação de entrega integral da quantidade original.",documental=True))
+            continue
         item_match = re.search(
             r"Item removido:\s*(?P<produto>.*?)\s*-\s*(?P<quantidade>[\d.,]+)\s*(?P<unidade>[^\(]*?)\s*\(",
             descricao,
@@ -1397,19 +1472,8 @@ def entrega_rota_item_ativo(item_rota):
     return item_rota.rota.status != EntregaRota.STATUS_SUBSTITUIDA and item_rota.status != EntregaRotaItem.STATUS_CANCELADA and not item_rota.venda.cancelada
 
 
-def calcular_total_itens_venda(venda, excluir_item_id=None):
-    total = sum(
-        (item.valor_total or Decimal("0.00"))
-        for item in venda.itens.all()
-        if excluir_item_id is None or item.id != excluir_item_id
-    )
-    return Decimal(total).quantize(Decimal("0.01"))
 
 
-def recalcular_total_venda(venda):
-    venda.total = calcular_total_itens_venda(venda)
-    venda.save(update_fields=["total", "atualizado_em"])
-    return venda.total
 
 
 def descricao_pendencia_removida_da_nota(
@@ -1433,23 +1497,6 @@ def descricao_pendencia_removida_da_nota(
     )
 
 
-def _anular_venda_sem_itens_por_remocao_pendencia(venda):
-    if venda.cancelada or ItemVenda.objects.filter(venda=venda).exists():
-        return False
-
-    motivo = "Remocao de pendencia deixou a nota sem itens."
-    venda.cancelada = True
-    venda.cancelada_em = timezone.now()
-    venda.motivo_cancelamento = motivo
-    venda.save(update_fields=["cancelada", "cancelada_em", "motivo_cancelamento", "atualizado_em"])
-    _registrar_evento_venda(
-        venda,
-        "venda_anulada_sem_itens_por_pendencia",
-        "Venda anulada porque a remocao da pendencia deixou a nota sem itens.",
-        canal="sistema",
-        usuario=venda.operador,
-    )
-    return True
 
 
 def chave_cliente_entrega(venda):
@@ -1477,25 +1524,6 @@ def checklists_pendencia_selecionados(checklists, ids_selecionados):
     ]
 
 
-def resolver_entregas_sem_pendencias_ativas(rota_item_ids):
-    ids = [rota_item_id for rota_item_id in rota_item_ids if rota_item_id]
-    if not ids:
-        return
-
-    itens_rota = (
-        EntregaRotaItem.objects.filter(pk__in=ids)
-        .select_related("origem_pendencia")
-        .prefetch_related("checklist_itens")
-    )
-    for item_rota in itens_rota:
-        checklists = checklists_validos_rota_item(item_rota)
-        if any(not checklist.entregue for checklist in checklists):
-            continue
-        if item_rota.status == EntregaRotaItem.STATUS_ENTREGUE and item_rota.entrega_concluida:
-            continue
-        item_rota.status = EntregaRotaItem.STATUS_ENTREGUE
-        item_rota.entrega_concluida = True
-        item_rota.save(update_fields=["status", "entrega_concluida"])
 
 
 def ordem_postada(valor, padrao=9999):
@@ -16808,6 +16836,11 @@ def _paineis_vendas(request):
 
 
 def vendas(request):
+    if request.GET.get('pendencias_entrega') == '1':
+        from .services.pendencias_operacionais import resumo
+        response = JsonResponse(resumo())
+        response['Cache-Control'] = 'private, no-store'
+        return response
     if request.GET.get('sugestoes_produtos') == '1':
         return _sugestoes_produtos_venda(request)
     if request.GET.get('paineis_vendas') == '1':
@@ -16837,7 +16870,15 @@ def vendas(request):
             .first()
         )
         if venda_para_editar:
+            contexto_pendencia = None
+            if request.GET.get('pendencia'):
+                from .services.pendencias_operacionais import contexto_editor
+                contexto_pendencia = contexto_editor(venda_para_editar, request.GET.get('pendencia'))
+                venda_edicao_next = reverse('estoque:pendencias_entrega')
             venda_edicao = {
+                "pendencia_entrega": contexto_pendencia,
+                "item_foco": next((item.pk for item in venda_para_editar.itens.all()
+                    if str(item.pk) == request.GET.get('item_foco')), None),
                 "id": venda_para_editar.id,
                 "visualizar_url": reverse("estoque:venda_detalhe", args=[venda_para_editar.id]),
                 "cancelar_url": reverse("estoque:venda_cancelar", args=[venda_para_editar.id]),
@@ -21829,7 +21870,8 @@ def entregas_dia(request):
         rota.pode_excluir = not getattr(rota,'tem_reprogramacoes',False) and not any(b.is_pendencia for b in rota.itens.all()) and rota_pode_ser_excluida(rota)
         rota.pode_editar = rota.pode_excluir and not any(b.is_pendencia for b in rota.itens.all())
 
-    sugestoes = pendencias_sugeriveis_entrega()
+    pendencias_operacionais = listar_pendencias_entrega()
+    sugestoes = [p for p in pendencias_operacionais if p.get("id") and p['sugerivel']]
     selecionadas_pendencias = set(dados_planejamento.getlist('pendencias_rota'))
     for sugestao in sugestoes:
         sugestao['planejamento_selecionada'] = str(sugestao['id']) in selecionadas_pendencias
@@ -21850,7 +21892,7 @@ def entregas_dia(request):
             "total_vendas": len(vendas_lista),
             "funcionarios_habilitados": Funcionario.habilitados_para_checklist(),
             "rota_criada_id": request.GET.get("rota_criada", ""),
-            "total_pendencias_entrega": len(listar_pendencias_entrega()),
+            "total_pendencias_entrega": len(pendencias_operacionais),
             "pendencias_sugeridas": sugestoes,
         },
     )
@@ -21865,7 +21907,10 @@ def pendencias_entrega(request):
         "data_final": request.GET.get("data_final", "").strip(),
         "produto": request.GET.get("produto", "").strip(),
     }
-    pendencias_abertas = listar_pendencias_entrega()
+    if not exibindo_resolvidas:
+        from .services.pendencias_operacionais import pagina
+        return pagina(request)
+    pendencias_abertas = []
     pendencias_resolvidas = listar_pendencias_resolvidas_entrega(
         filtros=filtros_resolvidas if exibindo_resolvidas else None
     )
@@ -21885,128 +21930,10 @@ def pendencias_entrega(request):
 
 
 def revisar_remocao_pendencia_da_nota(request, checklist_id):
-    checklist = (
-        EntregaChecklistItem.objects.select_related(
-            "item_venda",
-            "item_venda__produto",
-            "rota_item",
-            "rota_item__rota",
-            "rota_item__venda",
-            "rota_item__venda__cliente",
-            "rota_item__origem_pendencia",
-        )
-        .prefetch_related("rota_item__checklist_itens", "rota_item__venda__itens__produto")
-        .filter(pk=checklist_id)
-        .first()
-    )
-    if not checklist:
-        messages.warning(request, "Pendencia nao encontrada ou ja resolvida.")
-        return redirect("estoque:pendencias_entrega")
+    from .services.pendencias_operacionais import abrir_editor
+    return abrir_editor(request, checklist_id)
 
-    item_rota = checklist.rota_item
-    venda = item_rota.venda
-    item_venda = checklist.item_venda
-    if checklist.entregue or checklist not in checklists_validos_rota_item(item_rota):
-        messages.warning(request, "Essa pendencia nao esta mais disponivel para remocao da nota.")
-        return redirect("estoque:pendencias_entrega")
 
-    total_atual = venda.total or Decimal("0.00")
-    novo_total = calcular_total_itens_venda(venda, excluir_item_id=item_venda.id)
-    voltar_url = request.GET.get("next") or reverse("estoque:pendencias_entrega")
-
-    if request.method == "POST":
-        with transaction.atomic():
-            checklist_confirmacao = (
-                EntregaChecklistItem.objects.filter(pk=checklist_id)
-                .first()
-            )
-            if not checklist_confirmacao:
-                messages.warning(request, "Pendencia nao encontrada ou ja resolvida.")
-                return redirect("estoque:pendencias_entrega")
-
-            item_rota = (
-                EntregaRotaItem.objects.select_related("origem_pendencia")
-                .prefetch_related("checklist_itens")
-                .get(pk=checklist_confirmacao.rota_item_id)
-            )
-            venda = Venda.objects.get(pk=item_rota.venda_id)
-            item_venda = ItemVenda.objects.filter(
-                pk=checklist_confirmacao.item_venda_id,
-                venda=venda,
-            ).select_related("produto").first()
-            if not item_venda:
-                messages.warning(request, "O item da nota ja nao existe mais. Nenhuma alteracao foi feita.")
-                return redirect("estoque:pendencias_entrega")
-
-            if checklist_confirmacao.entregue or checklist_confirmacao not in checklists_validos_rota_item(item_rota):
-                messages.warning(request, "Essa pendencia nao esta mais disponivel para remocao da nota.")
-                return redirect("estoque:pendencias_entrega")
-
-            produto_nome = item_venda.produto.nome if item_venda.produto else "Produto nao identificado"
-            quantidade = item_venda.quantidade
-            unidade = item_venda.unidade
-            valor_total = item_venda.valor_total or Decimal("0.00")
-            total_anterior = venda.total or Decimal("0.00")
-            venda_id = venda.id
-            rota_id = item_rota.rota_id
-            rota_item_ids_afetados = list(
-                EntregaChecklistItem.objects.filter(item_venda=item_venda)
-                .values_list("rota_item_id", flat=True)
-            )
-            estoque_devolvido = False
-            if item_venda.produto_id:
-                _devolver_estoque_produto(item_venda.produto_id, quantidade, produto_nome, unidade)
-                estoque_devolvido = True
-            item_venda.delete()
-            resolver_entregas_sem_pendencias_ativas(rota_item_ids_afetados)
-            novo_total = recalcular_total_venda(venda)
-            _anular_venda_sem_itens_por_remocao_pendencia(venda)
-            _sincronizar_conta_receber(venda, "pendencia removida da nota")
-            _recalcular_status_separacao_da_venda(venda, request.user)
-
-            _registrar_evento_venda(
-                venda,
-                "pendencia_removida_da_nota",
-                descricao_pendencia_removida_da_nota(
-                    rota_id,
-                    produto_nome,
-                    quantidade,
-                    unidade,
-                    valor_total,
-                    total_anterior,
-                    novo_total,
-                )
-                + (
-                    " Estoque devolvido para o produto removido."
-                    if estoque_devolvido
-                    else " Sem devolucao de estoque para este item."
-                ),
-                canal="sistema",
-            )
-
-        messages.success(
-            request,
-            "Item removido da nota e pendencia resolvida com sucesso.",
-        )
-        return redirect(f"{reverse('estoque:venda_detalhe', kwargs={'pk': venda_id})}?origem=pendencias#dados-da-nota")
-
-    return render(
-        request,
-        "estoque/revisar_remocao_pendencia_da_nota.html",
-        {
-            "checklist": checklist,
-            "item_rota": item_rota,
-            "rota": item_rota.rota,
-            "venda": venda,
-            "cliente": venda.cliente,
-            "item_venda": item_venda,
-            "itens_venda": venda.itens.all(),
-            "produto_nome": item_venda.produto.nome if item_venda.produto else "Produto nao identificado",
-            "total_atual": total_atual,
-            "novo_total": novo_total,
-            "voltar_url": voltar_url,
-        },
-    )
 
 
 @require_POST
@@ -22090,6 +22017,7 @@ def entrega_rota_detalhe(request, pk):
             "itens_carregamento": itens_carregamento,
             "checklist_url": checklist_url,
             "funcionarios_habilitados": Funcionario.habilitados_para_checklist(),
+            "checklist_interno_url": montar_checklist_url(request, rota.id, interno=True),
         },
     )
 
@@ -22156,7 +22084,7 @@ def entrega_rota_checklist(request, pk):
                 checklists_validos_ids.update(
                     checklist.id for checklist in checklists_validos_rota_item(item_rota)
                 )
-        checklist_qs = EntregaChecklistItem.objects.filter(pk__in=checklists_validos_ids)
+        checklist_qs = EntregaChecklistItem.objects.filter(pk__in=checklists_validos_ids).select_related('item_venda__produto')
 
         from .services.checklist_entrega import salvar_fase
         from collections import defaultdict
@@ -22179,8 +22107,15 @@ def entrega_rota_checklist(request, pk):
                             concluida=f'concluida_{item_rota.id}' in request.POST,
                             registrar_fase=bloco_valido,
                             usuario=request.user,
+                            observacao=request.POST.get(f'observacao_{item_rota.id}_{bloco_fase}', '').strip(),
+                            quantidades={c.item_venda_id:request.POST[f'quantidade_entregue_{c.id}'] for c in checks
+                                if request.POST.get(f'quantidade_entregue_{c.id}', '').strip()} if bloco_fase=='entrega' else None,
+                            referencias={c.item_venda_id:request.POST.get(f'referencia_entrega_{c.id}') for c in checks}
+                                if bloco_fase=='entrega' and any(f'referencia_entrega_{c.id}' in request.POST for c in checks) else None,
                         )
             except ValueError as exc:
+                if request.headers.get('X-Requested-With')=='XMLHttpRequest':
+                    return JsonResponse({'erro':str(exc)},status=409)
                 messages.error(request, str(exc))
                 return redirect('estoque:entrega_rota_detalhe', pk=rota.pk)
 
@@ -22189,6 +22124,8 @@ def entrega_rota_checklist(request, pk):
             redirect_url = f"{redirect_url}?salvo_item={bloco_rota_item_id}&salvo_fase={bloco_fase}"
         else:
             messages.success(request, "Checklist salvo com sucesso.", extra_tags="checklist-global")
+        if request.headers.get('X-Requested-With')=='XMLHttpRequest':
+            return JsonResponse({'sucesso':True,'redirect_url':redirect_url})
         return redirect(redirect_url)
 
     rota = get_object_or_404(
@@ -22232,6 +22169,8 @@ def entrega_rota_checklist(request, pk):
         .order_by("-criado_em", "-id")
         .values("tipo_evento", "descricao", "criado_em", "id")
     )
+    from .services.checklist_entrega import preparar_quantidades
+    preparar_quantidades(itens_entrega)
     for item_rota in itens_entrega:
         item_rota.salvo_carregamento = salvo_item_id == str(item_rota.id) and salvo_fase == "carregamento"
         item_rota.salvo_entrega = salvo_item_id == str(item_rota.id) and salvo_fase == "entrega"
@@ -22367,6 +22306,8 @@ def entrega_rota_checklist_cliente(request, rota_id, venda_id=None, rota_item_id
         for checklist in checklists_validos
     }
 
+    from .services.checklist_entrega import preparar_quantidades
+    preparar_quantidades([item_rota])
     itens = []
     for item_venda in itens_venda:
         checklist = checklists.get(item_venda.id)
@@ -22379,11 +22320,17 @@ def entrega_rota_checklist_cliente(request, rota_id, venda_id=None, rota_item_id
         else:
             status = "Pendente"
         itens.append({
+            "item_venda_id": item_venda.pk,
             "produto_nome": item_venda.produto.nome if item_venda.produto else "Produto nao identificado",
             "quantidade": item_venda.quantidade,
             "unidade": item_venda.unidade,
             "carregado": checklist.carregado,
             "entregue": checklist.entregue,
+            "entrega_parcial": checklist.entrega_parcial,
+            "quantidade_original": checklist.quantidade_original,
+            "quantidade_entregue": checklist.quantidade_entregue,
+            "quantidade_faltante": checklist.quantidade_faltante,
+            "parcial_corrigida": checklist.parcial_corrigida,
             "status": status,
             "registro_criado_em": checklist.criado_em,
             "registro_atualizado_em": checklist.atualizado_em,
@@ -22404,6 +22351,8 @@ def entrega_rota_checklist_cliente(request, rota_id, venda_id=None, rota_item_id
             "venda": item_rota.venda,
             "cliente": item_rota.venda.cliente,
             "itens": itens,
+            "tem_parciais": any(i['entrega_parcial'] for i in itens),
+            "parciais_corrigidas": all(i['parcial_corrigida'] for i in itens if i['entrega_parcial']),
             "final_statuses": final_statuses,
             "checklist_url": montar_checklist_cliente_url(request, rota_id, item_rota.venda_id, item_rota.id),
         },
@@ -23619,25 +23568,6 @@ def _funcionarios_separacao_compactos():
     ]
 
 
-def _bloquear_edicao_venda_quitada(request, venda, permitir_conta_parcial=False):
-    contexto = _contexto_venda_quitada(venda)
-    conta = _conta_receber_da_venda(venda)
-    if (
-        permitir_conta_parcial
-        and conta
-        and conta.status == ContaReceber.STATUS_PARCIAL
-        and not contexto.get("venda_a_vista")
-        and not contexto.get("conta_paga")
-    ):
-        return None
-    if not contexto.get("quitada"):
-        return None
-    messages.warning(
-        request,
-        "Venda quitada: edicao comum bloqueada. Para produto nao entregue/nao aceito, use futuramente o fluxo proprio de ajuste financeiro/estoque.",
-    )
-    detalhe_url = reverse("estoque:venda_detalhe", kwargs={"pk": venda.pk})
-    return redirect(f"{detalhe_url}?edicao_bloqueada=1")
 
 
 def _venda_a_prazo(venda):
@@ -24513,645 +24443,28 @@ def _montar_whatsapp_atualizacao_nota(request, venda):
 
 
 def venda_editar_revisao(request, pk):
-    venda = get_object_or_404(
-        Venda.objects.select_related("cliente").prefetch_related("itens__produto", "eventos"),
-        pk=pk,
-    )
-    bloqueio = _bloquear_venda_cancelada(request, venda)
-    if bloqueio:
-        return bloqueio
-    bloqueio = _bloquear_edicao_venda_quitada(request, venda)
-    if bloqueio:
-        return bloqueio
-    retorno_url = _url_retorno_segura(request)
-    alteracao_quantidade = request.session.pop(f"venda_quantidade_alterada_{venda.pk}", None)
-    item_removido = request.session.pop(f"venda_item_removido_{venda.pk}", None)
-
-    entregas = (
-        EntregaRotaItem.objects.filter(venda=venda)
-        .select_related("rota")
-        .prefetch_related("checklist_itens")
-        .order_by("-rota__data", "-rota_id", "ordem_entrega", "id")
-    )
-    total_entregas = entregas.count()
-    existe_checklist = EntregaChecklistItem.objects.filter(rota_item__venda=venda).exists()
-    total_checklists = EntregaChecklistItem.objects.filter(rota_item__venda=venda).count()
-    existe_pendencia = EntregaRotaItem.objects.filter(venda=venda, is_pendencia=True).exists()
-    whatsapp_atualizacao = _montar_whatsapp_atualizacao_nota(request, venda)
-    contexto_venda_quitada = _contexto_venda_quitada(venda)
-    separacao = SeparacaoVenda.objects.filter(venda=venda).first()
-    operacional = classificar_separacao(separacao) if separacao else None
-
-    return render(
-        request,
-        "estoque/venda_editar_revisao.html",
-        {
-            "operacional": operacional,
-            "venda": venda,
-            "eventos": EventoVenda.objects.filter(venda=venda),
-            "entregas": entregas,
-            "total_entregas": total_entregas,
-            "existe_checklist": existe_checklist,
-            "total_checklists": total_checklists,
-            "existe_pendencia": existe_pendencia,
-            "possui_alerta_operacional": total_entregas or existe_checklist or existe_pendencia,
-            "contexto_venda_quitada": contexto_venda_quitada,
-            "alteracao_quantidade": alteracao_quantidade,
-            "whatsapp_atualizacao": whatsapp_atualizacao,
-            "retorno_url": retorno_url,
-            "retorno_querystring": _querystring_retorno(retorno_url),
-        },
-    )
+    from .services.edicao_vendas_legado import abrir_editor_atual
+    return abrir_editor_atual(request, pk)
 
 
 def venda_editar_cabecalho(request, pk):
-    venda = get_object_or_404(
-        Venda.objects.select_related("cliente").prefetch_related("itens__produto"),
-        pk=pk,
-    )
-    bloqueio = _bloquear_venda_cancelada(request, venda)
-    if bloqueio:
-        return bloqueio
-    bloqueio = _bloquear_edicao_venda_quitada(request, venda)
-    if bloqueio:
-        return bloqueio
-    retorno_url = _url_retorno_segura(request)
-    opcoes_pagamento = ("A prazo", "À vista")
-    possui_alerta_operacional = (
-        EntregaRotaItem.objects.filter(venda=venda).exists()
-        or EntregaChecklistItem.objects.filter(rota_item__venda=venda).exists()
-        or EntregaRotaItem.objects.filter(venda=venda, is_pendencia=True).exists()
-    )
-    whatsapp_atualizacao = _montar_whatsapp_atualizacao_nota(request, venda)
-
-    valores = {
-        "data_venda": venda.data_venda.isoformat() if venda.data_venda else "",
-        "data_vencimento": venda.data_vencimento.isoformat() if venda.data_vencimento else "",
-        "tipo_pagamento": venda.tipo_pagamento if venda.tipo_pagamento in opcoes_pagamento else "A prazo",
-    }
-
-    if request.method == "POST":
-        valores = {
-            "data_venda": request.POST.get("data_venda", "").strip(),
-            "data_vencimento": request.POST.get("data_vencimento", "").strip(),
-            "tipo_pagamento": request.POST.get("tipo_pagamento", "").strip(),
-        }
-        nova_data_venda = parse_date(valores["data_venda"])
-        novo_vencimento = parse_date(valores["data_vencimento"]) if valores["data_vencimento"] else None
-        novo_pagamento = _normalizar_tipo_pagamento_venda(valores["tipo_pagamento"])
-        valores["tipo_pagamento"] = novo_pagamento
-
-        if not nova_data_venda:
-            messages.warning(request, "Informe uma data da venda valida.")
-        elif novo_pagamento not in opcoes_pagamento:
-            messages.warning(request, "Selecione uma forma de pagamento valida.")
-        else:
-            data_anterior = venda.data_venda
-            vencimento_anterior = venda.data_vencimento
-            pagamento_anterior = venda.tipo_pagamento or "-"
-            houve_alteracao = (
-                data_anterior != nova_data_venda
-                or vencimento_anterior != novo_vencimento
-                or pagamento_anterior != novo_pagamento
-            )
-
-            if not houve_alteracao:
-                messages.warning(request, "Nenhuma alteracao de cabecalho foi informada.")
-            else:
-                with transaction.atomic():
-                    venda.data_venda = nova_data_venda
-                    venda.data_vencimento = novo_vencimento
-                    venda.tipo_pagamento = novo_pagamento
-                    venda.save(update_fields=["data_venda", "data_vencimento", "tipo_pagamento", "atualizado_em"])
-                    _registrar_evento_venda(
-                        venda,
-                        "cabecalho_nota_alterado",
-                        (
-                            "Cabecalho da nota alterado. "
-                            f"Data: {data_anterior.strftime('%d/%m/%Y') if data_anterior else '-'} -> {nova_data_venda.strftime('%d/%m/%Y')}. "
-                            f"Vencimento: {vencimento_anterior.strftime('%d/%m/%Y') if vencimento_anterior else '-'} -> {novo_vencimento.strftime('%d/%m/%Y') if novo_vencimento else '-'}. "
-                            f"Pagamento: {pagamento_anterior} -> {novo_pagamento}. "
-                            "Cliente, itens, financeiro, caixa, entregas e checklist nao foram alterados."
-                        ),
-                        canal="sistema",
-                        usuario=venda.operador,
-                    )
-                    _sincronizar_conta_receber(
-                        venda,
-                        "cabecalho da nota alterado",
-                        permitir_reabrir_cancelada=True,
-                    )
-
-                messages.success(
-                    request,
-                    "Cabecalho da nota atualizado. O impacto financeiro real sera tratado em etapa futura, se necessario.",
-                )
-                revisao_url = reverse("estoque:venda_editar_revisao", kwargs={"pk": venda.pk})
-                return redirect(_url_com_retorno(revisao_url, retorno_url))
-
-    return render(
-        request,
-        "estoque/venda_editar_cabecalho.html",
-        {
-            "venda": venda,
-            "valores": valores,
-            "opcoes_pagamento": opcoes_pagamento,
-            "possui_alerta_operacional": possui_alerta_operacional,
-            "whatsapp_atualizacao": whatsapp_atualizacao,
-            "retorno_url": retorno_url,
-            "retorno_querystring": _querystring_retorno(retorno_url),
-        },
-    )
+    from .services.edicao_vendas_legado import abrir_editor_atual
+    return abrir_editor_atual(request, pk)
 
 
 def venda_editar_quantidade_item(request, pk, item_id):
-    from estoque.services import quantidade_venda
-    from estoque.services.vendas import ErroGravarVenda
-    venda = get_object_or_404(
-        Venda.objects.select_related("cliente").prefetch_related("itens__produto"),
-        pk=pk,
-    )
-    bloqueio = _bloquear_venda_cancelada(request, venda)
-    if bloqueio:
-        return bloqueio
-    bloqueio = _bloquear_edicao_venda_quitada(request, venda)
-    if bloqueio:
-        return bloqueio
-    retorno_url = _url_retorno_segura(request)
-    item_venda = get_object_or_404(
-        ItemVenda.objects.select_related("produto", "venda"),
-        pk=item_id,
-        venda=venda,
-    )
-    total_atual_venda = venda.total or Decimal("0.00")
-    valor_atual_item = item_venda.valor_total or Decimal("0.00")
-    quantidade_preview = None
-    novo_valor_item = None
-    novo_total_venda = None
-    erro_quantidade = ""
-    unidade_informada = request.GET.get("nova_unidade") or item_venda.unidade
-    preco_preview = item_venda.preco_unitario
-    autorizacao_quantidade = ""
-
-    def calcular_previsao(valor_quantidade):
-        nonlocal unidade_informada, preco_preview, autorizacao_quantidade
-        nova_quantidade, unidade_informada, preco_preview, novo_total_item, autorizacao_quantidade = quantidade_venda.previa(
-            request.user, venda, item_venda, valor_quantidade, unidade_informada)
-        total_previsto = (total_atual_venda - valor_atual_item + novo_total_item).quantize(Decimal("0.01"))
-        return nova_quantidade, novo_total_item, total_previsto
-
-    if request.method == "POST":
-        quantidade_anterior = item_venda.quantidade
-        valor_anterior_item = valor_atual_item
-        total_anterior = total_atual_venda
-        produto_nome = item_venda.produto.nome if item_venda.produto else "Produto nao identificado"
-        try:
-            venda, item_venda, _ = quantidade_venda.confirmar(
-                request.user, venda.pk, item_venda.pk, request.POST.get("autorizacao_quantidade"),
-                request.POST.get("nova_quantidade"), request.POST.get("nova_unidade", item_venda.unidade))
-        except (ValueError, ErroGravarVenda) as exc:
-            messages.warning(request, str(exc))
-            quantidade_url = reverse("estoque:venda_editar_quantidade_item", kwargs={"pk": venda.pk, "item_id": item_venda.pk})
-            return redirect(_url_com_retorno(quantidade_url, retorno_url))
-        nova_quantidade = item_venda.quantidade
-        novo_total_item = item_venda.valor_total
-        novo_total_confirmado = venda.total
-
-        messages.success(request, f"Quantidade de {produto_nome} atualizada com sucesso.")
-        request.session[f"venda_quantidade_alterada_{venda.pk}"] = {
-            "item_id": item_venda.pk,
-            "produto_nome": produto_nome,
-            "unidade": item_venda.unidade,
-            "quantidade_anterior": str(quantidade_anterior),
-            "nova_quantidade": str(nova_quantidade),
-            "valor_anterior_item": str(valor_anterior_item),
-            "novo_valor_item": str(novo_total_item),
-            "total_anterior_venda": str(total_anterior),
-            "novo_total_venda": str(novo_total_confirmado),
-        }
-        revisao_url = reverse("estoque:venda_editar_revisao", kwargs={"pk": venda.pk})
-        return redirect(_url_com_retorno(revisao_url, retorno_url))
-
-    quantidade_informada = request.GET.get("nova_quantidade", "").strip()
-    if quantidade_informada:
-        try:
-            quantidade_preview, novo_valor_item, novo_total_venda = calcular_previsao(quantidade_informada)
-        except ValueError as exc:
-            erro_quantidade = str(exc)
-
-    possui_alerta_operacional = (
-        EntregaRotaItem.objects.filter(venda=venda).exists()
-        or EntregaChecklistItem.objects.filter(rota_item__venda=venda).exists()
-        or EntregaRotaItem.objects.filter(venda=venda, is_pendencia=True).exists()
-    )
-
-    return render(
-        request,
-        "estoque/venda_editar_quantidade_item.html",
-        {
-            "venda": venda,
-            "item_venda": item_venda,
-            "produto_nome": item_venda.produto.nome if item_venda.produto else "Produto nao identificado",
-            "total_atual_venda": total_atual_venda,
-            "valor_atual_item": valor_atual_item,
-            "quantidade_informada": quantidade_informada,
-            "quantidade_preview": quantidade_preview,
-            "novo_valor_item": novo_valor_item,
-            "novo_total_venda": novo_total_venda,
-            "erro_quantidade": erro_quantidade,
-            "unidades_quantidade": quantidade_venda.unidades(item_venda.produto),
-            "unidade_informada": unidade_informada,
-            "preco_preview": preco_preview,
-            "autorizacao_quantidade": autorizacao_quantidade,
-            "possui_alerta_operacional": possui_alerta_operacional,
-            "retorno_url": retorno_url,
-            "retorno_querystring": _querystring_retorno(retorno_url),
-        },
-    )
+    from .services.edicao_vendas_legado import abrir_editor_atual
+    return abrir_editor_atual(request, pk, item_id=item_id)
 
 
 def venda_adicionar_produto_item(request, pk):
-    venda = get_object_or_404(
-        Venda.objects.select_related("cliente").prefetch_related("itens__produto"),
-        pk=pk,
-    )
-    bloqueio = _bloquear_venda_cancelada(request, venda)
-    if bloqueio:
-        return bloqueio
-    bloqueio = _bloquear_edicao_venda_quitada(request, venda, permitir_conta_parcial=True)
-    if bloqueio:
-        return bloqueio
-    retorno_url = _url_retorno_segura(request)
-    produtos = Produto.objects.filter(excluido=False, ativo=True).order_by("nome")
-    total_atual_venda = venda.total or Decimal("0.00")
-    produto_selecionado = None
-    quantidade_preview = None
-    preco_unitario = None
-    unidade = ""
-    valor_novo_item = None
-    novo_total_venda = None
-    erro_adicao = ""
-    mensagem_produto_duplicado = "Este produto já existe na nota. Use Alterar quantidade no item existente."
-    itens_adicionados_ids = _ids_itens_adicionados_param(request)
-    itens_adicionados_param = ",".join(str(item_id) for item_id in itens_adicionados_ids)
-
-    if request.method == "POST":
-        produto_bloqueio_id = request.POST.get("produto_id")
-        produto_bloqueio = (
-            Produto.objects
-            .filter(pk=produto_bloqueio_id, excluido=False, ativo=True)
-            .first()
-            if produto_bloqueio_id
-            else None
-        )
-        if produto_bloqueio:
-            try:
-                estoque_bloqueio = Decimal(str(getattr(produto_bloqueio, "quantidade", 0) or 0))
-            except Exception:
-                estoque_bloqueio = Decimal("0.00")
-            if estoque_bloqueio <= Decimal("0.00"):
-                messages.error(
-                    request,
-                    f"Produto com estoque zerado: {produto_bloqueio.nome}. A nota nao foi alterada.",
-                )
-                return redirect("estoque:venda_adicionar_produto_item", pk=venda.id)
-
-    def obter_produto(produto_id):
-        try:
-            return produtos.get(pk=produto_id)
-        except (Produto.DoesNotExist, ValueError, TypeError):
-            raise ValueError("Selecione um produto cadastrado.")
-
-    def preco_produto(produto):
-        preco = produto.preco_venda or produto.preco_vista or Decimal("0.00")
-        return Decimal(preco).quantize(Decimal("0.01"))
-
-    def unidade_produto(produto):
-        return produto.unidade_venda_1 or produto.unidade_compra or ""
-
-    def validar_produto_novo_na_venda(produto):
-        if ItemVenda.objects.filter(venda=venda, produto_id=produto.pk).exists():
-            raise ValueError(mensagem_produto_duplicado)
-
-    def calcular_previsao(produto_id, valor_quantidade, valor_preco=None):
-        produto = obter_produto(produto_id)
-        validar_produto_novo_na_venda(produto)
-        quantidade = _decimal_do_front(valor_quantidade, "0.001")
-        if quantidade <= 0:
-            raise ValueError("Informe uma quantidade maior que zero.")
-
-        preco = _decimal_do_front(valor_preco, "0.01") if str(valor_preco or "").strip() else preco_produto(produto)
-        if preco <= 0:
-            raise ValueError("Informe um preco unitario maior que zero.")
-
-        total_item = (quantidade * preco).quantize(Decimal("0.01"))
-        total_previsto = (total_atual_venda + total_item).quantize(Decimal("0.01"))
-        return produto, quantidade, preco, unidade_produto(produto), total_item, total_previsto
-
-    if request.method == "POST":
-        produto_id = request.POST.get("produto_id")
-        quantidade_informada = request.POST.get("quantidade", "").strip()
-        preco_informado = request.POST.get("preco_unitario", "").strip()
-        try:
-            produto_selecionado, quantidade_preview, preco_unitario, unidade, valor_novo_item, total_previsto = calcular_previsao(
-                produto_id,
-                quantidade_informada,
-                preco_informado,
-            )
-        except ValueError as exc:
-            erro_adicao = str(exc)
-            try:
-                produto_selecionado = obter_produto(produto_id)
-                preco_unitario = _decimal_do_front(preco_informado, "0.01") if preco_informado else preco_produto(produto_selecionado)
-                unidade = unidade_produto(produto_selecionado)
-            except ValueError:
-                pass
-        else:
-            total_anterior = total_atual_venda
-            produto_nome = produto_selecionado.nome
-
-            try:
-                with transaction.atomic():
-                    validar_produto_novo_na_venda(produto_selecionado)
-                    snapshot_estoque = _baixar_estoque_produto(
-                        produto_selecionado.pk,
-                        quantidade_preview,
-                        produto_nome,
-                        unidade,
-                    )
-                    snapshot_custo = _snapshot_custo_item_venda(
-                        produto_selecionado,
-                        snapshot_estoque,
-                        quantidade_preview,
-                        unidade,
-                    )
-
-                    item_criado = ItemVenda.objects.create(
-                        venda=venda,
-                        produto=produto_selecionado,
-                        quantidade=quantidade_preview,
-                        unidade=unidade,
-                        preco_unitario=preco_unitario,
-                        valor_total=valor_novo_item,
-                        **snapshot_estoque,
-                        **snapshot_custo,
-                    )
-                    total_recalculado = _recalcular_total_venda_pelos_itens(venda)
-                    venda.total = total_recalculado
-                    venda.save(update_fields=["total", "atualizado_em"])
-                    _registrar_evento_venda(
-                        venda,
-                        "item_adicionado_na_nota",
-                        (
-                            f"Item adicionado na nota: {produto_nome}, quantidade {quantidade_preview} {unidade or ''}, "
-                            f"preco unitario R$ {preco_unitario}, valor acrescentado R$ {valor_novo_item}. "
-                            f"Total da venda: R$ {total_anterior} -> R$ {total_recalculado}. "
-                            "Estoque baixado do produto adicionado."
-                        ),
-                        canal="sistema",
-                        usuario=venda.operador,
-                    )
-                    _sincronizar_conta_receber(venda, "item adicionado na nota")
-            except ValueError as exc:
-                erro_adicao = str(exc)
-                quantidade_preview = None
-                valor_novo_item = None
-                novo_total_venda = None
-            else:
-                messages.success(request, f'Produto "{produto_nome}" acrescentado a nota com sucesso.')
-                ids_destacados = list(dict.fromkeys([*itens_adicionados_ids, item_criado.pk]))
-                detalhe_url = (
-                    f"{reverse('estoque:venda_detalhe', kwargs={'pk': venda.pk})}"
-                    f"?nota_atualizada=1&itens_adicionados={','.join(str(item_id) for item_id in ids_destacados)}"
-                )
-                return redirect(_url_com_retorno(detalhe_url, retorno_url))
-    else:
-        produto_id = request.GET.get("produto_id", "").strip()
-        quantidade_informada = request.GET.get("quantidade", "").strip()
-        preco_informado = request.GET.get("preco_unitario", "").strip()
-
-    if request.method != "POST" and produto_id:
-        try:
-            produto_selecionado = obter_produto(produto_id)
-            preco_unitario = _decimal_do_front(preco_informado, "0.01") if preco_informado else preco_produto(produto_selecionado)
-            unidade = unidade_produto(produto_selecionado)
-            if quantidade_informada:
-                produto_selecionado, quantidade_preview, preco_unitario, unidade, valor_novo_item, novo_total_venda = calcular_previsao(
-                    produto_id,
-                    quantidade_informada,
-                    preco_informado,
-                )
-        except ValueError as exc:
-            erro_adicao = str(exc)
-
-    possui_alerta_operacional = (
-        EntregaRotaItem.objects.filter(venda=venda).exists()
-        or EntregaChecklistItem.objects.filter(rota_item__venda=venda).exists()
-        or EntregaRotaItem.objects.filter(venda=venda, is_pendencia=True).exists()
-    )
-    itens_venda_ordenados = sorted(
-        list(venda.itens.all()),
-        key=lambda item: ((item.produto.nome if item.produto else "Produto nao identificado").casefold(), item.id),
-    )
-    produtos_existentes_ids = [
-        item.produto_id
-        for item in itens_venda_ordenados
-        if item.produto_id
-    ]
-    produto_opcoes = [
-        {
-            "id": produto.id,
-            "nome": produto.nome,
-            "preco": str(preco_produto(produto)),
-            "unidade": unidade_produto(produto),
-            "estoque": str(getattr(produto, "quantidade", Decimal("0.00")) or Decimal("0.00")),
-        }
-        for produto in produtos
-    ]
-
-    return render(
-        request,
-        "estoque/venda_adicionar_produto_item.html",
-        {
-            "venda": venda,
-            "produtos": produtos,
-            "produto_opcoes": produto_opcoes,
-            "produto_id": produto_id,
-            "produto_selecionado": produto_selecionado,
-            "quantidade_informada": quantidade_informada,
-            "preco_informado": preco_informado or (str(preco_unitario) if preco_unitario is not None else ""),
-            "quantidade_preview": quantidade_preview,
-            "preco_unitario": preco_unitario,
-            "unidade": unidade,
-            "valor_novo_item": valor_novo_item,
-            "total_atual_venda": total_atual_venda,
-            "novo_total_venda": novo_total_venda,
-            "erro_adicao": erro_adicao,
-            "possui_alerta_operacional": possui_alerta_operacional,
-            "itens_adicionados_param": itens_adicionados_param,
-            "itens_venda_ordenados": itens_venda_ordenados,
-            "produtos_existentes_ids": produtos_existentes_ids,
-            "retorno_url": retorno_url,
-            "retorno_querystring": _querystring_retorno(retorno_url),
-        },
-    )
+    from .services.edicao_vendas_legado import abrir_editor_atual
+    return abrir_editor_atual(request, pk)
 
 
 def venda_revisar_remocao_item(request, pk, item_id):
-    venda = get_object_or_404(
-        Venda.objects.select_related("cliente").prefetch_related("itens__produto"),
-        pk=pk,
-    )
-    bloqueio = _bloquear_venda_cancelada(request, venda)
-    if bloqueio:
-        return bloqueio
-    retorno_url = _url_retorno_segura(request)
-    item_venda = get_object_or_404(
-        ItemVenda.objects.select_related("produto", "venda"),
-        pk=item_id,
-        venda=venda,
-    )
-
-    total_atual_venda = venda.total or Decimal("0.00")
-    valor_atual_item = item_venda.valor_total or Decimal("0.00")
-    novo_total_venda = max(
-        (total_atual_venda - valor_atual_item).quantize(Decimal("0.01")),
-        Decimal("0.00"),
-    )
-    total_itens_venda = ItemVenda.objects.filter(venda=venda).count()
-    produto_nome = item_venda.produto.nome if item_venda.produto else "Produto nao identificado"
-    possui_alerta_operacional = (
-        EntregaRotaItem.objects.filter(venda=venda).exists()
-        or EntregaChecklistItem.objects.filter(rota_item__venda=venda).exists()
-        or EntregaRotaItem.objects.filter(venda=venda, is_pendencia=True).exists()
-    )
-    total_checklists_item = EntregaChecklistItem.objects.filter(item_venda=item_venda).count()
-
-    if request.method == "POST":
-        quantidade_removida = item_venda.quantidade
-        unidade_removida = item_venda.unidade
-        valor_abatido = valor_atual_item
-        total_anterior = total_atual_venda
-        pendencias_abertas_item = [
-            pendencia
-            for pendencia in listar_pendencias_entrega()
-            if pendencia.get("item_venda_id") == item_venda.id
-            and pendencia.get("venda")
-            and pendencia["venda"].id == venda.id
-        ]
-
-        with transaction.atomic():
-            rota_item_ids_afetados = list(
-                EntregaChecklistItem.objects.filter(item_venda=item_venda)
-                .values_list("rota_item_id", flat=True)
-            )
-            item_removido = ItemVendaRemovido.objects.create(
-                venda=venda,
-                produto=item_venda.produto,
-                produto_nome_snapshot=produto_nome,
-                quantidade_snapshot=quantidade_removida,
-                unidade_snapshot=unidade_removida or "",
-                preco_unitario_snapshot=item_venda.preco_unitario,
-                valor_total_snapshot=valor_abatido,
-                estoque_antes=item_venda.estoque_antes,
-                estoque_movimentado=item_venda.estoque_movimentado,
-                estoque_depois=item_venda.estoque_depois,
-                estoque_unidade_snapshot=item_venda.estoque_unidade_snapshot or "",
-                custo_unitario_snapshot=item_venda.custo_unitario_snapshot,
-                custo_total_snapshot=item_venda.custo_total_snapshot,
-                custo_unidade_snapshot=item_venda.custo_unidade_snapshot or "",
-                custo_origem_snapshot=item_venda.custo_origem_snapshot or "",
-                item_venda_original_id=item_venda.id,
-                operador=venda.operador or "",
-                observacao="Item removido da nota por edicao.",
-            )
-            estoque_devolvido = _devolver_estoque_item_removido(item_removido)
-            item_venda.delete()
-            resolver_entregas_sem_pendencias_ativas(rota_item_ids_afetados)
-            total_recalculado = sum(
-                (
-                    valor or Decimal("0.00")
-                    for valor in ItemVenda.objects.filter(venda=venda).values_list("valor_total", flat=True)
-                ),
-                Decimal("0.00"),
-            )
-            total_recalculado = total_recalculado.quantize(Decimal("0.01"))
-            venda.total = total_recalculado
-            venda.save(update_fields=["total", "atualizado_em"])
-            _anular_venda_sem_itens_por_remocao_pendencia(venda)
-            _registrar_evento_venda(
-                venda,
-                "item_removido_da_nota",
-                (
-                    f"Item removido da nota: {produto_nome}, quantidade {quantidade_removida} {unidade_removida or ''}, "
-                    f"valor abatido R$ {valor_abatido}. Registro de remocao #{item_removido.id}. "
-                    f"Total da venda: R$ {total_anterior} -> R$ {total_recalculado}. "
-                    f"{'Estoque devolvido para o produto removido.' if estoque_devolvido else 'Sem devolucao de estoque para este item.'}"
-                ),
-                canal="sistema",
-                usuario=venda.operador,
-            )
-            for pendencia in pendencias_abertas_item:
-                rota = pendencia.get("rota")
-                rota_id = rota.id if rota else ""
-                evento_existente = (
-                    EventoVenda.objects.filter(
-                        venda=venda,
-                        tipo_evento="pendencia_removida_da_nota",
-                    )
-                    .filter(descricao__icontains=f"rota #{rota_id}")
-                    .filter(descricao__icontains=f"Item removido: {produto_nome}")
-                    .exists()
-                )
-                if evento_existente:
-                    continue
-
-                _registrar_evento_venda(
-                    venda,
-                    "pendencia_removida_da_nota",
-                    descricao_pendencia_removida_da_nota(
-                        rota_id,
-                        produto_nome,
-                        quantidade_removida,
-                        unidade_removida,
-                        valor_abatido,
-                        total_anterior,
-                        total_recalculado,
-                        origem="edicao da nota",
-                    ),
-                    canal="sistema",
-                    usuario=venda.operador,
-                )
-            _sincronizar_conta_receber(venda, "item removido da nota")
-            _recalcular_status_separacao_da_venda(venda, request.user)
-
-        messages.success(request, f'Item "{produto_nome}" removido da nota com sucesso.')
-        request.session[f"venda_item_removido_{venda.pk}"] = {
-            "produto_nome": produto_nome,
-            "novo_total_venda": str(total_recalculado),
-        }
-        revisao_url = reverse("estoque:venda_editar_revisao", kwargs={"pk": venda.pk})
-        return redirect(_url_com_retorno(revisao_url, retorno_url))
-
-    return render(
-        request,
-        "estoque/venda_revisar_remocao_item.html",
-        {
-            "venda": venda,
-            "item_venda": item_venda,
-            "produto_nome": produto_nome,
-            "total_atual_venda": total_atual_venda,
-            "valor_atual_item": valor_atual_item,
-            "novo_total_venda": novo_total_venda,
-            "valor_abatido": valor_atual_item,
-            "total_itens_venda": total_itens_venda,
-            "nota_ficara_zerada": total_itens_venda == 1,
-            "possui_alerta_operacional": possui_alerta_operacional,
-            "total_checklists_item": total_checklists_item,
-            "retorno_url": retorno_url,
-            "retorno_querystring": _querystring_retorno(retorno_url),
-        },
-    )
+    from .services.edicao_vendas_legado import abrir_editor_atual
+    return abrir_editor_atual(request, pk, item_id=item_id)
 
 
 def venda_desfazer_remocao_item(request, pk, remocao_id):

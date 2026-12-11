@@ -368,6 +368,14 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                     .order_by("id")
                 )
                 itens_atuais_por_id = {item.id: item for item in itens_atuais}
+                pendencias_correcao = []
+                anteriores_correcao = {}
+                total_anterior_correcao = venda.total
+                if dados.get('pendencia_entrega'):
+                    from copy import copy
+                    from .pendencias_operacionais import preparar_correcao
+                    pendencias_correcao = preparar_correcao(venda, dados['pendencia_entrega'])
+                    anteriores_correcao = {i.pk: copy(i) for i in itens_atuais}
                 identidades_separacao_antes = {
                     item.pk: (item.produto_id, item.produto.nome if item.produto else "", item.unidade)
                     for item in itens_atuais
@@ -767,6 +775,9 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                         venda,
                         "edicao unificada da venda",
                     )
+                if pendencias_correcao:
+                    from .pendencias_operacionais import registrar_correcao
+                    registrar_correcao(venda, pendencias_correcao, anteriores_correcao, usuario, total_anterior_correcao)
                 _recalcular_status_separacao_da_venda(venda, usuario,
                     identidades_antes=identidades_separacao_antes,
                     eventos_quantidade=eventos_quantidade_separacao)

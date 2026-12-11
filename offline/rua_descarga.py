@@ -193,7 +193,8 @@ def _checklist(cmd,user,deps):
     rows=[c for c in rows if c.item_venda_id in valid_ids]
     current=referencia_bloco(block,rows);baseline=deps[-1].resultado['estado_checklist'] if deps else p['base_carga']
     # A composição sempre é comparada por identidade, não pela ordem de renderização.
-    baseline={**baseline,'itens':sorted(baseline['itens'],key=lambda i:i['item_venda_id'])}
+    extras={'quantidade_entregue','quantidade_original','quantidade_faltante'}
+    baseline={**baseline,'itens':sorted(({k:v for k,v in i.items() if k not in extras} for i in baseline['itens']),key=lambda i:i['item_venda_id'])}
     if current!=baseline:raise Conflito('Checklist ou itens foram alterados no depósito. Estado local preservado para conferência.')
     items=p['itens']
     if len(items)!=len(rows) or {i['item_venda_id'] for i in items}!={c.item_venda_id for c in rows} or any(type(i['valor']) is not bool for i in items):raise Conflito('Composição do checklist divergente.')
@@ -203,6 +204,7 @@ def _checklist(cmd,user,deps):
     instante_rua=parse_datetime(cmd['created_at'])
     data_rua=timezone.localtime(instante_rua).date() if timezone.is_aware(instante_rua) else instante_rua.date()
     salvar_fase(block,rows,p['fase'],changes,conferido=p.get('conferido_cliente',False),concluida=p.get('entrega_concluida',False),registrar_fase=True,usuario=user,observacao=p.get('observacao',''),bloqueado=True,
+        quantidades={i['item_venda_id']:i['quantidade_entregue'] for i in items if 'quantidade_entregue' in i} if p['fase']=='entrega' else None,
         data_efetiva=data_rua,fonte='data de registro informada pelo dispositivo Modo Rua; confirmação pelo servidor na descarga')
     m.EventoVenda.objects.create(venda_id=block.venda_id,tipo_evento='checklist_modo_rua',canal='offline',usuario=user.get_username(),descricao=f"Rota #{route.pk}, bloco #{block.pk}, fase {p['fase']}. Operação {cmd['operation_id']}.")
     return dict(record_id=block.pk,mensagem='Checklist confirmado.',estado_checklist=referencia_bloco(block,rows))

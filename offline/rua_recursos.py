@@ -21,7 +21,8 @@ BASE=('/modo-rua/shell/','/static/offline/core.js','/static/offline/rua-store.js
       '/static/estoque/oportunidades-comerciais.js','/static/offline/rua-pedidos.js',
       '/static/offline/rua-pedidos-ui.js','/static/offline/rua-recebimentos-core.js',
       '/static/offline/rua-recebimentos.js','/static/offline/rua-recebimentos-dom.js',
-      '/static/offline/rua-checklists-core.js','/static/offline/rua-checklists.js','/static/offline/rua-checklists-dom.js')
+      '/static/offline/rua-checklists-core.js','/static/offline/rua-checklists.js','/static/offline/rua-checklists-dom.js',
+      '/static/estoque/checklist-quantidades.js')
 
 
 class LinksConsulta(HTMLParser):

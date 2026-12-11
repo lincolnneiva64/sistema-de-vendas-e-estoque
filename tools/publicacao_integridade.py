@@ -1,5 +1,6 @@
 """Gate somente de leitura; nunca prepara indice, commit, migration ou deploy."""
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import posixpath
 from pathlib import Path
 
 BRANCH = 'preparacao/publicacao-marco-zero'
@@ -49,6 +51,70 @@ def local_artifact(path):
             or Path(path).name == '.env')
 
 
+def reviewed_deletions(manifest, contents, changes):
+    """Retirada explícita de templates, vinculada ao conteúdo da base publicada."""
+    retired = manifest.get('reviewed_deletions', {})
+    errors = []; valid = set()
+    if not isinstance(retired, dict):
+        return valid, ['Registro de exclusoes revisadas invalido.']
+    for path, review in retired.items():
+        if (not isinstance(path, str) or not path.endswith('.html') or '/templates/' not in path
+                or not source(path) or local_artifact(path) or path not in contents):
+            errors.append('Exclusao revisada fora dos templates da base publicada: ' + str(path))
+            continue
+        if (not isinstance(review, dict) or set(review) != {'sha256', 'reason'}
+                or not isinstance(review['reason'], str) or not review['reason'].strip()
+                or not isinstance(review['sha256'], str)
+                or re.fullmatch('[0-9a-f]{64}', review['sha256']) is None):
+            errors.append('Exclusao sem hash/justificativa de revisao: ' + path)
+            continue
+        if review['sha256'] != digest(contents[path]):
+            errors.append('Hash da base diverge da exclusao revisada: ' + path)
+            continue
+        if path in changes:
+            errors.append('Arquivo consta como alterado e excluido: ' + path)
+            continue
+        valid.add(path)
+    return valid, errors
+
+
+def retired_dependencies(root, paths, retired):
+    names = {p.split('/templates/', 1)[1] for p in retired}
+    if not names:
+        return []
+    errors = []
+    for path in sorted(paths):
+        file = root / path
+        if not source(path) or local_artifact(path) or not file.is_file():
+            continue
+        if path.endswith('.html'):
+            content = file.read_text(encoding='utf-8-sig')
+            dependencies = re.findall(r"{%\s*(?:include|extends)\s+['\"]([^'\"]+)['\"]", content)
+            for dependency in dependencies:
+                if dependency.startswith(('./', '../')) and '/templates/' in path:
+                    parent = posixpath.dirname(path.split('/templates/', 1)[1])
+                    dependency = posixpath.normpath(posixpath.join(parent, dependency))
+                if dependency in names:
+                    errors.append(f'Dependencia de template retirado: {path} -> {dependency}')
+        elif path.endswith('.py') and not Path(path).name.startswith(('test', 'conftest')):
+            try:
+                tree = ast.parse(file.read_text(encoding='utf-8-sig'), filename=path)
+            except SyntaxError:
+                errors.append('Fonte nao analisavel para validar retirada: ' + path)
+                continue
+            for call in ast.walk(tree):
+                if not isinstance(call, ast.Call):
+                    continue
+                name = call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, 'attr', '')
+                if name not in {'render', 'render_to_string', 'get_template', 'select_template', 'TemplateResponse'}:
+                    continue
+                for arg in [*call.args, *(k.value for k in call.keywords)]:
+                    for literal in ast.walk(arg):
+                        if isinstance(literal, ast.Constant) and isinstance(literal.value, str) and literal.value in names:
+                            errors.append(f'Dependencia de template retirado: {path} -> {literal.value}')
+    return errors
+
+
 def inspect_tree(root, manifest, *, prepare):
     """Compare todos os fontes publicados e as excecoes explicitamente revisadas."""
     errors = []
@@ -57,10 +123,18 @@ def inspect_tree(root, manifest, *, prepare):
     contents = published_contents(root, published)
     published_paths = set(contents)
     exceptions = manifest['reviewed_changes']
+    retired, retirement_errors = reviewed_deletions(manifest, contents, exceptions)
+    errors.extend(retirement_errors)
     for path in sorted(published_paths | set(exceptions)):
         if not source(path) or path == MANIFEST:
             continue
         file = root / path
+        if path in retired:
+            if file.exists() or file.is_symlink():
+                errors.append('Template retirado reapareceu: ' + path)
+            if prepare and path in tracked:
+                errors.append('Exclusao revisada ainda nao versionada: ' + path)
+            continue
         if not file.is_file():
             errors.append('Arquivo necessario ausente/excluido: ' + path)
             continue
@@ -81,6 +155,7 @@ def inspect_tree(root, manifest, *, prepare):
                 errors.append('Fonte novo fora da revisao: ' + path)
             elif prepare:
                 errors.append('Fonte revisado ainda nao rastreado: ' + path)
+    errors.extend(retired_dependencies(root, tracked | others | published_paths | set(exceptions), retired))
     # Dependencias literais dos templates alterados/novos; Django e os testes
     # verificam imports, urls e inclusoes dinamicas com dados ficticios.
     for path in exceptions:

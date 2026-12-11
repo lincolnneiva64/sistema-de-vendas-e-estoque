@@ -9,7 +9,11 @@
         input.required = !area.hidden;
       });
     });
-    form.elements.observacao.required = acao === 'reprogramar' && form.elements.motivo.value === 'Outro motivo';
+    form.elements.observacao.required = false;
+    const data = acao === 'reprogramar' && form.elements.modalidade.value === 'data';
+    form.querySelector('[data-data-programacao]').hidden = !data;
+    form.elements.nova_data.disabled = !data;
+    form.elements.nova_data.required = data;
     form.querySelector('[data-gestao-salvar]').disabled = !acao;
   }
   function feedback(area, texto, erro) {

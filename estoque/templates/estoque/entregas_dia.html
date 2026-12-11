@@ -338,13 +338,13 @@
                     <div
                       class="rota-pendencia-item"
                       data-pendencia-row
-                      data-pendencia-search="{{ pendencia.localidade }} {{ pendencia.cliente }} {{ pendencia.produto }} {{ pendencia.origem }}"
+                      data-pendencia-search="{{ pendencia.localidade }} {{ pendencia.cliente }} {{ pendencia.produto }} {{ pendencia.origem }} {{ pendencia.rota_pesquisa }}"
                     >
                       <input type="checkbox" name="pendencias_rota" value="{{ pendencia.id }}" {% if pendencia.planejamento_selecionada %}checked{% endif %} hidden autocomplete="off" data-pendencia-checkbox>
                       <input type="hidden" name="ordem_pendencia_{{ pendencia.id }}" value="{{ pendencia.planejamento_ordem }}" data-pendencia-order>
                       <div class="rota-pendencia-main">
                         {{ pendencia.cliente }} - {{ pendencia.produto }} - {{ pendencia.quantidade }} {{ pendencia.unidade }}
-                        <span class="rota-pendencia-meta">Origem: {{ pendencia.origem }} - {{ pendencia.data|date:"d/m/Y" }}</span>
+                        <span class="rota-pendencia-meta">{% if pendencia.aguardando_rota %}<strong>Reentrega programada · Aguardando inclusão nesta rota</strong><br>{% endif %}Origem: {{ pendencia.origem }} - {{ pendencia.data|date:"d/m/Y" }} · {{ pendencia.rota_pesquisa }}</span>
                       </div>
                       <div class="rota-pendencia-actions">
                         <button type="button" class="rota-pendencia-btn btn-pressionavel" data-pendencia-toggle>Incluir na rota</button>

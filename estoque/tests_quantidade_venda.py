@@ -155,19 +155,17 @@ class QuantidadeVendaTests(Fixture, TestCase):
         with self.assertRaises(ValueError): self.editar('10',token=token)
         self.assertEqual(estado,self.estado())
 
-    def test_http_previa_csrf_e_confirmacao(self):
+    def test_http_legado_redireciona_editor_atual_e_recusa_gravacao(self):
         estado = self.estado()
         previa = self.client.get(self.url,{'nova_quantidade':'10','nova_unidade':'UN'})
-        self.assertEqual(previa.status_code,200)
-        self.assertEqual(previa.context['preco_preview'],10)
+        self.assertEqual(previa.status_code,302)
+        self.assertIn('/vendas/?editar='+str(self.venda.pk),previa.url)
+        self.assertIn('item_foco='+str(self.item.pk),previa.url)
         self.assertEqual(estado,self.estado())
-        payload = dict(nova_quantidade='10',nova_unidade='UN',autorizacao_quantidade=previa.context['autorizacao_quantidade'])
+        payload = dict(nova_quantidade='10',nova_unidade='UN')
         csrf = Client(enforce_csrf_checks=True); csrf.force_login(self.user)
         self.assertEqual(csrf.post(self.url,payload).status_code,403)
-        self.assertEqual(self.client.post(self.url,payload).status_code,302)
-        self.assertEqual(self.saldo(),Decimal('1.167'))
-        estado = self.estado()
-        self.client.post(self.url,payload)
+        self.assertEqual(self.client.post(self.url,payload).status_code,405)
         self.assertEqual(estado,self.estado())
 
     def test_previa_expirada_cadastro_alterado_e_post_sem_token(self):
@@ -232,7 +230,7 @@ class QuantidadeVendaConcorrenciaTests(Fixture, TransactionTestCase):
 
 @skipUnless(Path(CHROME).is_file(), 'Chrome indisponivel')
 class QuantidadeVendaBrowserTests(Fixture, StaticLiveServerTestCase):
-    def test_troca_unidade_previa_confirmacao_real_csrf(self):
+    def test_endereco_antigo_abre_editor_atual_sem_tela_intermediaria(self):
         with TemporaryDirectory(prefix='quantidade-venda-browser-') as profile:
             chrome = Chrome(CHROME, profile).start()
             try:
@@ -240,16 +238,9 @@ class QuantidadeVendaBrowserTests(Fixture, StaticLiveServerTestCase):
                 tab.call('Network.setCookie', {'name':'sessionid','value':self.client.cookies['sessionid'].value,'url':self.live_server_url})
                 tab.call('Emulation.setDeviceMetricsOverride', {'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
                 tab.call('Page.navigate', {'url':self.live_server_url+self.url})
-                tab.wait("document.querySelector('select[name=nova_unidade]')!==null")
+                tab.wait("location.pathname==='/vendas/' && !!document.getElementById('vendaEdicaoVenda')")
                 self.assertEqual(self.saldo(),1)
-                tab.evaluate("document.querySelector('[name=nova_quantidade]').value='10';document.querySelector('[name=nova_unidade]').value='UN';document.querySelector('form[method=get]').submit();true")
-                tab.wait("document.querySelector('[name=autorizacao_quantidade]')!==null")
-                self.assertEqual(self.saldo(),1)
-                self.assertEqual(tab.evaluate("document.querySelector('[name=autorizacao_quantidade]').form.querySelector('[name=nova_unidade]').value"),'UN')
-                tab.evaluate("document.querySelector('[data-qty-action=confirmar]').click();true")
-                tab.wait("location.pathname.endsWith('/editar/')")
-                self.assertEqual(self.saldo(),Decimal('1.167'))
-                self.item.refresh_from_db()
-                self.assertEqual((self.item.quantidade,self.item.unidade,self.item.preco_unitario),(10,'UN',10))
+                self.assertEqual(tab.evaluate("JSON.parse(document.getElementById('vendaEdicaoVenda').textContent).item_foco"),self.item.pk)
+                self.assertFalse(tab.evaluate("!!document.querySelector('[name=autorizacao_quantidade],select[name=nova_unidade]')"))
             finally:
                 chrome.stop()

@@ -16,7 +16,8 @@ from .tests_sale_creation import fixtures
 from . import tests_sale_creation as existing_tests
 
 
-@override_settings(LOCAL_SALES_LOOPBACK=True)
+@override_settings(LOCAL_SALES_LOOPBACK=True, OFFLINE_SUSPENDED=False,
+                   OFFLINE_ENVIRONMENT_ID='offline-isolated-tests')
 class LocalSaleTests(TestCase):
     def setUp(self):
         self.user,self.customer,self.product,self.old_command=fixtures()
@@ -59,8 +60,13 @@ class LocalSaleTests(TestCase):
         self.assertEqual(Venda.objects.get().operador,self.operator.nome)
 
     def test_all_payments_no_duplicate_stock_or_finance(self):
+        from estoque.models import Cliente
+        from estoque.consumo_proprio import CLIENTES_CONSUMO_PROPRIO_IDS
+        familiar, _ = Cliente.objects.get_or_create(pk=max(CLIENTES_CONSUMO_PROPRIO_IDS),
+            defaults={'nome': 'Familiar fictício autorizado'})
         for payment in ['A prazo','A vista','consumo_proprio']:
             command=self.build();command['payload']['dados']['tipo_pagamento']=payment
+            if payment=='consumo_proprio':command['payload']['dados']['cliente_id']=str(familiar.pk)
             if payment=='A vista':command['payload']['dados']['origem_recebimento']={'caixa':'8','banco':'12'}
             response=self.send(command);self.assertEqual(response.status_code,200,response.content)
             self.assertTrue(response.json()['sucesso'],response.content)
@@ -257,6 +263,8 @@ class LocalSaleLauncherTests(SimpleTestCase):
                 (['manage.py','runserver','127.0.0.1:8123','--noreload'],False,True),
                 (['manage.py','runserver','0.0.0.0:8000'],False,False),
                 (['manage.py','runserver'],True,False)]:
-            with self.subTest(args=args,render=render),patch.dict(os.environ,{'RENDER':'true' if render else '', 'RENDER_SERVICE_ID':''}),patch('sys.argv',args),patch('django.core.management.execute_from_command_line'):
+            with self.subTest(args=args,render=render),patch.dict(os.environ,{'RENDER':'true' if render else '', 'RENDER_SERVICE_ID':''}),patch('sys.argv',args),patch('django.core.management.execute_from_command_line'),patch('estoque.compatibilidade_condicoes_clientes.configurar_condicoes_clientes_locais') as condicoes,patch('estoque.compatibilidade_segmentos_clientes.configurar_segmentos_clientes_locais') as segmentos:
                 manage.main()
                 self.assertEqual(os.environ.get('_LOCAL_SALES_LOOPBACK')=='1',enabled)
+                condicoes.assert_called_once_with()
+                segmentos.assert_called_once_with()

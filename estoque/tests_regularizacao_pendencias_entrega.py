@@ -178,7 +178,8 @@ class RegularizacaoPendenciasTests(RegularizacaoFixtures, TestCase):
         self.assertEqual(views.listar_pendencias_entrega(), [])
         self.assertEqual(admin.consultar()['total'], 0)
         self.desfazer(ids)
-        self.assertEqual(len(views.listar_pendencias_entrega()), 1)
+        self.assertEqual(views.listar_pendencias_entrega(), [])
+        self.assertEqual(len(views.listar_pendencias_entrega(incluir_canceladas=True)), 1)
 
     def test_bloco_cancelado_nao_oculta_novo_item_nao_regularizado(self):
         bloco, checklist = self.criar()
@@ -188,7 +189,8 @@ class RegularizacaoPendenciasTests(RegularizacaoFixtures, TestCase):
         EntregaChecklistItem.objects.create(rota_item=bloco, item_venda=linha)
         bloco.status = 'cancelada'
         bloco.save(update_fields=['status'])
-        self.assertEqual(len(views.listar_pendencias_entrega()), 1)
+        self.assertEqual(views.listar_pendencias_entrega(), [])
+        self.assertEqual(len(views.listar_pendencias_entrega(incluir_canceladas=True)), 1)
         self.assertEqual(admin.consultar()['total'], 1)
 
     def test_ids_reutilizados_com_nova_criacao_nao_herdam_regularizacao(self):
@@ -394,7 +396,8 @@ class RegularizacaoComandosTests(RegularizacaoFixtures, TransactionTestCase):
         self.assertFalse(EventoVenda.objects.filter(tipo_evento=admin.REVERTIDA).exists())
         call_command('reverter_pendencias_entrega_admin',str(evento.pk),usuario=self.user.pk,justificativa=MOTIVO,
             executar=True,confirmar_hash=confirmacao,stdout=StringIO())
-        self.assertEqual(len(views.listar_pendencias_entrega()),1)
+        self.assertEqual(views.listar_pendencias_entrega(), [])
+        self.assertEqual(len(views.listar_pendencias_entrega(incluir_canceladas=True)),1)
         self.assertEqual(antes,self.dados_preservados())
 
 

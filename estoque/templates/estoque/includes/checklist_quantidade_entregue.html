@@ -1,0 +1,14 @@
+<span class="check-quantidade" data-quantidade-entrega data-prevista="{{ checklist.item_venda.quantidade|stringformat:'.3f' }}" data-unidade="{{ checklist.item_venda.unidade }}" data-unidade-validacao="{{ checklist.unidade_quantidade }}" data-passo="{{ checklist.passo_quantidade|default:'1' }}" data-base="{{ checklist.unidade_base_quantidade }}" data-avulsa="{{ checklist.unidade_avulsa_quantidade }}" data-fator="{{ checklist.item_venda.produto.fator_conversao }}" data-fracionado="{{ checklist.item_venda.produto.vende_fracionado|yesno:'1,0' }}">
+  <span class="check-row-sub" data-quantidade-resumo>{% if checklist.entrega_parcial %}{{ checklist.quantidade_entregue }}/{{ checklist.quantidade_original }} {{ checklist.item_venda.unidade }} · {{ checklist.quantidade_faltante }} {{ checklist.item_venda.unidade }} faltante{% else %}{{ checklist.item_venda.quantidade }} {{ checklist.item_venda.unidade }}{% endif %}</span>
+  <button type="button" class="check-quantidade-abrir" data-quantidade-abrir aria-label="Informar quantidade entregue de {{ checklist.item_venda.produto.nome }}"{% if item_rota.entrega_conferida %} disabled{% endif %}>+/−</button>
+  <input type="hidden" name="quantidade_entregue_{{ checklist.rua_campo|default:checklist.id }}" value="{% if checklist.entrega_parcial %}{{ checklist.quantidade_entregue|stringformat:'.3f' }}{% endif %}" data-quantidade-valor{% if item_rota.entrega_conferida %} disabled{% endif %}>
+  <input type="hidden" name="referencia_entrega_{{ checklist.rua_campo|default:checklist.id }}" value="{{ checklist.referencia_entrega }}"{% if item_rota.entrega_conferida %} disabled{% endif %}>
+  <span data-quantidade-controle hidden>
+    <button type="button" data-quantidade-menos aria-label="Diminuir quantidade entregue">−</button>
+    <input type="text" inputmode="decimal" data-quantidade-digitada aria-label="Quantidade entregue" autocomplete="off">
+    <button type="button" data-quantidade-mais aria-label="Aumentar quantidade entregue">+</button>
+    <button type="button" data-quantidade-confirmar>Confirmar</button>
+    <button type="button" data-quantidade-cancelar>Cancelar</button>
+    <span data-quantidade-erro role="alert"></span>
+  </span>
+</span>

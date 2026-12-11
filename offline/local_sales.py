@@ -109,7 +109,7 @@ def validate_payload(payload):
     if not isinstance(payload, dict) or set(payload) != {"schema_version", "dados", "expected_revision"} or payload["schema_version"] != 1:
         raise ValidationError("Formato local invalido.")
     data = payload["dados"]
-    allowed = {"venda_id", "ajuste_separacao_id", "pedido_id", "cliente_id", "data_venda", "data_vencimento", "tipo_pagamento", "operador", "total", "itens", "next", "origem_recebimento"}
+    allowed = {"venda_id", "ajuste_separacao_id", "pedido_id", "cliente_id", "data_venda", "data_vencimento", "tipo_pagamento", "operador", "total", "itens", "next", "origem_recebimento", "pendencia_entrega"}
     if not isinstance(data, dict) or set(data) - allowed:
         raise ValidationError("Campos de venda invalidos.")
     if not isinstance(data.get("operador"), str) or not data["operador"].strip() or len(data["operador"]) > 140:
@@ -120,6 +120,10 @@ def validate_payload(payload):
             raise ValidationError("Identificador invalido.")
     if data.get("venda_id") and data.get("pedido_id"):
         raise ValidationError("Edicao e Pedido sao contextos distintos.")
+    contexto = data.get('pendencia_entrega')
+    if contexto is not None and (not data.get('venda_id') or not isinstance(contexto, dict)
+            or not isinstance(contexto.get('token'), str) or len(contexto['token']) > 15000):
+        raise ValidationError('Contexto de pendência inválido.')
     revision = payload["expected_revision"]
     if not isinstance(revision, str) or (bool(data.get("venda_id") or data.get("pedido_id")) and (len(revision) != 64 or any(c not in "0123456789abcdef" for c in revision))):
         raise ValidationError("Versao da venda/Pedido invalida.")
