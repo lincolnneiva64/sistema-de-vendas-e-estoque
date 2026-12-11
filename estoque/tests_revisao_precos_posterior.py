@@ -85,9 +85,9 @@ class RevisaoPrecosPosteriorTests(TestCase):
         self.assertFalse(compra_depois["revisao_precos_pendente"])
         self.assertEqual(financeiro_antes, (ContaPagar.objects.count(), MovimentoFinanceiro.objects.count()))
         self.assertEqual(self.client.get(self.consulta).json()["produtos"], 0)
-        pagina = self.client.get(reverse("estoque:vendas"))
+        pagina = self.client.get(reverse("estoque:vendas"), {"paineis_vendas": "1"})
         self.assertEqual(pagina.context["revisao_precos_pendentes_qtd"], 0)
-        self.assertNotContains(pagina, 'id="vendas-revisao-precos"')
+        self.assertNotIn('id="vendas-revisao-precos"', pagina.json()['avisos'])
 
     def test_manter_precos_persiste_por_item(self):
         outro = self.novo_item()

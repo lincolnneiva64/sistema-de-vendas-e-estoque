@@ -1,6 +1,16 @@
 {% extends 'estoque/base.html' %}
 {% block title %}Consulta de Compras{% endblock %}
 {% block content %}
+<style>
+  .compra-revisao-pendente { margin-top:10px;padding:10px;border:1.5px solid #d97706;border-left-width:4px;border-radius:8px;background:#fff7df;color:#854d0e;white-space:normal;font-size:.85rem;line-height:1.4; }
+  .compra-revisao-pendente strong { display:block; }
+  .compra-revisao-pendente button { margin-top:8px;min-height:40px;padding:7px 10px;border:1.5px solid #b45309;border-radius:7px;background:#ffedd5;color:#78350f;font:inherit;font-weight:750;cursor:pointer; }
+  .compra-revisao-pendente button:hover { background:#fed7aa; }
+  .compra-revisao-confirmada { padding:10px;border:1px solid #16a34a;border-radius:8px;background:#f0fdf4;color:#166534;font-weight:700; }
+  .compras-lista-table td.compras-lista-fornecedor, .compras-lista-mobile-value.compras-lista-fornecedor { font-size:18px;font-weight:800;color:#173b63;line-height:1.35;overflow-wrap:anywhere; }
+  @media(max-width:768px) { .compra-revisao-pendente button { width:100%; } }
+</style>
+<p class="compra-revisao-confirmada" data-revisao-compras-feedback role="status" aria-live="polite" hidden></p>
 
 <aside class="compras-atalhos-lateral" id="atalhosComprasLista" aria-label="Atalhos das compras">
   <button type="button" class="compras-atalhos-toggle" id="btnAtalhosComprasLista" aria-expanded="false" aria-controls="atalhosComprasListaPainel">Atalhos</button>
@@ -598,8 +608,15 @@
               {% else %}
                 <span class="compras-lista-origem">Compra direta</span>
               {% endif %}
+              {% if compra.revisao_precos_pendentes_qtd %}
+              <div class="compra-revisao-pendente" data-revisao-compra-id="{{ compra.id }}" role="status">
+                <strong><span aria-hidden="true">⚠</span> Revisão de preços pendente</strong>
+                <span data-revisao-compra-quantidade>{{ compra.revisao_precos_pendentes_qtd }}</span> produto(s) aguardando revisão.
+                {% if perms.estoque.change_produto %}<button type="button" data-revisar-precos-compra="{{ compra.id }}">Revisar preços agora</button>{% endif %}
+              </div>
+              {% endif %}
             </td>
-            <td>{{ compra.fornecedor.nome|default:"Fornecedor nao informado" }}</td>
+            <td class="compras-lista-fornecedor">{{ compra.fornecedor.nome|default:"Fornecedor nao informado" }}</td>
             <td>{{ compra.data_compra|date:"d/m/Y" }}</td>
             <td><span class="compras-lista-pagamento{% if compra.tipo_pagamento_texto == 'A prazo' %} prazo{% endif %}">{{ compra.tipo_pagamento_texto|default:"-" }}</span></td>
             <td><span class="compras-lista-financeiro {{ compra.situacao_financeira_classe }}">{{ compra.situacao_financeira_texto }}</span></td>
@@ -639,10 +656,17 @@
           <span class="compras-lista-mobile-numero">Compra #{{ compra.id }}</span>
           <span class="compras-lista-financeiro {{ compra.situacao_financeira_classe }}">{{ compra.situacao_financeira_texto }}</span>
         </div>
+        {% if compra.revisao_precos_pendentes_qtd %}
+        <div class="compra-revisao-pendente" data-revisao-compra-id="{{ compra.id }}" role="status">
+          <strong><span aria-hidden="true">⚠</span> Revisão de preços pendente</strong>
+          <span data-revisao-compra-quantidade>{{ compra.revisao_precos_pendentes_qtd }}</span> produto(s) aguardando revisão.
+          {% if perms.estoque.change_produto %}<button type="button" data-revisar-precos-compra="{{ compra.id }}">Revisar preços agora</button>{% endif %}
+        </div>
+        {% endif %}
         <div class="compras-lista-mobile-grid">
           <div>
             <span class="compras-lista-mobile-label">Fornecedor</span>
-            <span class="compras-lista-mobile-value">{{ compra.fornecedor.nome|default:"Fornecedor nao informado" }}</span>
+            <span class="compras-lista-mobile-value compras-lista-fornecedor">{{ compra.fornecedor.nome|default:"Fornecedor nao informado" }}</span>
           </div>
           <div>
             <span class="compras-lista-mobile-label">Data</span>
@@ -922,4 +946,5 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
 {% include 'estoque/includes/compras_cabecalho_estilos.html' %}
+{% if perms.estoque.change_produto %}{% include 'estoque/includes/revisao_precos_posterior.html' %}{% endif %}
 {% endblock %}

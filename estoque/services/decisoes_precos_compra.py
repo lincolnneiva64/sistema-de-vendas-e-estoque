@@ -170,7 +170,6 @@ def validar_posterior(compra, item, usuario, post, precos):
     if decisao == 'manter' and not precos:
         return
     if (decisao != 'alterar' or not precos
-            or any(pid != item.produto_id or campo not in CAMPOS for pid, campo in precos)
-            or not any(Decimal(alvo['dados'][campo]) != valor for (_, campo), valor in precos.items())):
-        raise DecisaoPrecosInvalida('Escolha alterar os preços ou manter os preços atuais. '
+            or any(pid != item.produto_id or campo not in CAMPOS for pid, campo in precos)):
+        raise DecisaoPrecosInvalida('Marque ao menos um preço para confirmar ou escolha manter os preços atuais. '
             'A revisão continua pendente e nenhum preço foi alterado.')

@@ -11527,7 +11527,12 @@ def compras_lista(request):
                 Sum("itens__valor_total"),
                 Value(Decimal("0.00")),
                 output_field=DecimalField(max_digits=12, decimal_places=2),
-            )
+            ),
+            revisao_precos_pendentes_qtd=Count("itens", filter=Q(
+                status=Compra.STATUS_FINALIZADA, revisao_precos_pendente=True,
+                itens__preco_compra_anterior__isnull=False,
+                itens__revisao_preco_concluida=False,
+            )),
         )
         .order_by("-data_compra", "-id")
     )
@@ -11601,6 +11606,7 @@ def compras_lista(request):
             "data_fim": data_fim,
             "pagamento_filtro": pagamento_filtro,
             "financeiro_filtro": financeiro_filtro,
+            "revisao_precos_na_consulta": True,
         },
     )
 
@@ -16548,6 +16554,12 @@ def _itens_revisao_precos_posterior():
 @require_GET
 def revisao_precos_posterior_pendentes(request):
     from .services.catalogo_correcao_compra import custo_base_item
+    pendentes = _itens_revisao_precos_posterior()
+    compra_id = request.GET.get("compra_id")
+    if compra_id is not None:
+        if not compra_id.isdigit() or int(compra_id) <= 0:
+            return JsonResponse({"erro": "Compra inválida para revisão."}, status=400)
+        pendentes = pendentes.filter(compra_id=int(compra_id))
     itens = []
     campos = (
         "preco_vista", "preco_prazo", "preco_vista_fracionado",
@@ -16556,7 +16568,8 @@ def revisao_precos_posterior_pendentes(request):
     )
     grupos_vistos=set()
     previas_decisao = {}
-    for item in _itens_revisao_precos_posterior().select_related("compra", "produto", "produto__vinculo_grupo__grupo").order_by("compra_id", "id"):
+    registros = list(pendentes.select_related("compra", "produto", "produto__vinculo_grupo__grupo").order_by("compra_id", "id"))
+    for item in registros:
         produto = item.produto
         dados = {campo: str(getattr(produto, campo) or 0) for campo in campos} if produto else {}
         vinculo = getattr(produto, 'vinculo_grupo', None) if produto else None
@@ -16572,6 +16585,8 @@ def revisao_precos_posterior_pendentes(request):
         if item.compra_id not in previas_decisao:
             previas_decisao[item.compra_id] = decisoes_compra.preparar_posterior(item.compra, request.user)
         chave_decisao = f"g:{vinculo.grupo_id}" if vinculo else f"p:{item.produto_id}"
+        custo_compra = custo_base_item(item, produto) if produto else item.preco_unitario
+        registro_custo = (item.alteracoes_precos or {}).get('preco_compra', {})
         itens.append({
             "previa_decisao_precos": previas_decisao[item.compra_id].get(chave_decisao, ""),
             "item_id": item.pk,
@@ -16580,7 +16595,10 @@ def revisao_precos_posterior_pendentes(request):
             "nome": produto.nome if produto else "Produto removido",
             "disponivel": bool(produto and not produto.excluido),
             "custo_anterior": str(item.preco_compra_anterior),
-            "custo_novo": str(custo_base_item(item,produto)) if produto else str(item.preco_unitario),
+            "custo_novo": str(custo_compra),
+            "custo_cadastro_atual": str(produto.preco_compra) if produto else None,
+            "custo_desatualizado": bool(produto and (produto.preco_compra != custo_compra or (
+                registro_custo and produto.autoria_precos.get('preco_compra') != registro_custo.get('alteracao_id')))),
             "vende_fracionado": bool(produto and produto.vende_fracionado),
             "produto": dados,
             "grupo_precos": {'id': vinculo.grupo_id, 'nome': vinculo.grupo.nome,
@@ -16588,7 +16606,8 @@ def revisao_precos_posterior_pendentes(request):
                 'url':reverse('estoque:grupos_produtos_detalhe',args=[vinculo.grupo_id]),
                 'comprados':list(item.compra.itens.filter(produto__vinculo_grupo__grupo_id=vinculo.grupo_id).values_list('produto_id',flat=True))} if vinculo else None,
         })
-    return JsonResponse({"itens": itens, "produtos": len(itens), "compras": len({i["compra_id"] for i in itens})})
+    return JsonResponse({"itens": itens, "produtos": len(registros) if compra_id is not None else len(itens),
+                         "compras": len({i["compra_id"] for i in itens})})
 
 
 @require_POST
@@ -16679,10 +16698,12 @@ def revisao_precos_posterior_salvar(request):
     except (ValidationError, TypeError, InvalidOperation, OverflowError) as exc:
         return JsonResponse({'erro': ' '.join(exc.messages) if isinstance(exc, ValidationError) else 'Dados de preço inválidos. Confira o produto, os campos e os valores.'}, status=400)
     pendentes = _itens_revisao_precos_posterior()
+    contagem = pendentes.aggregate(produtos=Count('pk'), compras=Count('compra_id', distinct=True),
+                                  pendentes_compra=Count('pk', filter=Q(compra_id=compra.pk)))
     return JsonResponse({
         "ok": True,
-        "produtos": pendentes.count(),
-        "compras": pendentes.values("compra_id").distinct().count(),
+        **contagem,
+        "compra_id": compra.pk,
     })
 
 

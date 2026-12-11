@@ -241,6 +241,8 @@
 <style>
   #revisaoPrecosPosterior { z-index:99999; backdrop-filter:blur(4px); }
   #revisaoPrecosPosterior [hidden] { display:none !important; }
+  #revisaoPrecosPosterior [aria-busy="true"] .rp-compras-precos-rodape::after { content:"";width:14px;height:14px;border:2px solid #b45309;border-right-color:transparent;border-radius:50%;animation:rp-salvando .8s linear infinite; }
+  @keyframes rp-salvando { to { transform:rotate(360deg); } }
   #revisaoPrecosPosterior .rp-compras-precos-caixa { border-radius:20px; }
   #revisaoPrecosPosterior .rp-compras-precos-topo { background:linear-gradient(135deg,#fff7e6,#ffe8bf); padding:22px 26px; }
   #revisaoPrecosPosterior h2 { font-size:26px; color:#7c2d12; }
@@ -267,6 +269,7 @@
     data-pendentes="{{ revisao_precos_pendentes_qtd|default:0 }}"
     data-compras="{{ revisao_precos_compras_qtd|default:0 }}"
     data-actor="{{ request.user.pk|default:'' }}"
+    data-por-compra="{{ revisao_precos_na_consulta|yesno:'1,0' }}"
     data-consulta="{% url 'estoque:revisao_precos_posterior_pendentes' %}"
     data-salvar="{% url 'estoque:revisao_precos_posterior_salvar' %}">
   <div class="rp-compras-precos-caixa rp-alerta" role="dialog" aria-modal="true" aria-labelledby="rpTitulo" tabindex="-1">
@@ -308,6 +311,8 @@
   const verificar = document.getElementById("rpVerificar");
   const voltar = document.getElementById("rpVoltar");
   const depois = document.getElementById("rpDepois");
+  const porCompra = modal.dataset.porCompra === "1";
+  let compraSelecionada = null;
   let revisaoPrecosItens = [], revisaoPrecosIndice = 0, revisaoPrecosDecisoes = {};
   let pendentes = Number(modal.dataset.pendentes), compras = Number(modal.dataset.compras);
   let timer = null, ocupado = false, modoRevisao = false, focoAnterior = null, overflowAnterior = null;
@@ -347,6 +352,7 @@
     let resolvidas = 0;
     for (const chave of Object.keys(sessionStorage).filter(valor => valor.startsWith(prefixoOperacaoIncerta))) {
       const marcador = JSON.parse(sessionStorage.getItem(chave));
+      if (porCompra && String(marcador.compra_id) !== String(compraSelecionada)) continue;
       const item = atuais.get(String(marcador.item_id));
       if (item && String(item.compra_id) === String(marcador.compra_id) &&
           String(item.produto_id) === String(marcador.produto_id)) {
@@ -360,11 +366,23 @@
     return resolvidas;
   }
   async function consultar() {
-    const resposta = await fetch(modal.dataset.consulta, {cache:"no-store", credentials:"same-origin"});
+    const url = new URL(modal.dataset.consulta, window.location.href);
+    if (porCompra) {
+      if (!compraSelecionada) throw new Error("Selecione a compra para revisar.");
+      url.searchParams.set("compra_id", compraSelecionada);
+    }
+    const resposta = await fetch(url.pathname + url.search, {cache:"no-store", credentials:"same-origin"});
     if (!resposta.ok) throw new Error("Não foi possível consultar os preços pendentes. Tente novamente.");
     const dados = await resposta.json();
     pendentes = dados.produtos; compras = dados.compras;
+    if (porCompra) atualizarAvisoCompra(compraSelecionada, pendentes);
     return dados.itens;
+  }
+  function atualizarAvisoCompra(compraId, quantidade) {
+    document.querySelectorAll('[data-revisao-compra-id="' + compraId + '"]').forEach(aviso => {
+      if (quantidade === 0) aviso.remove();
+      else aviso.querySelector('[data-revisao-compra-quantidade]').textContent = quantidade;
+    });
   }
   function atualizarContagem() {
     document.getElementById("rpQuantidade").textContent = pendentes + " produto" + (pendentes === 1 ? "" : "s") +
@@ -400,6 +418,7 @@
   }
   function agendar() {
     clearTimeout(timer);
+    if (porCompra) return;
     if (!pendentes) return;
     timer = setTimeout(async function() {
       try { await consultar(); atualizarContagem(); abrirAlerta(); }
@@ -437,11 +456,14 @@
       '<h3 class="rp-compras-preco-produto">' + escapeHtml(item.nome) + '</h3>' + (item.grupo_precos ? '<p>'+escapeHtml(item.grupo_precos.nome)+(item.grupo_precos.regularizado?' — reajuste seletivo; confirme os destinatarios.':' — primeira revisao seletiva; confirme os destinatarios.')+'</p>' : '') +
       '<span class="rp-compras-preco-progresso">Produto ' + (revisaoPrecosIndice+1) + ' de ' + revisaoPrecosItens.length +
       ' · Compra #' + item.compra_id + status + '</span></div></div>' +
+      (porCompra && item.custo_desatualizado ? '<p role="alert" style="color:#92400e;font-weight:700">⚠ O custo atual do cadastro é ' +
+        numero(item.custo_cadastro_atual).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) +
+        ' e foi alterado após esta compra. O reajuste por esta revisão está bloqueado. Você pode manter os preços atuais se forem válidos.</p>' : '') +
       '<div class="rp-compras-preco-blocos">' + renderizarCustosProdutoCompacto(item) +
       renderizarTabelaPrecosCompacta(item, decisaoProduto(item)) + '</div></article>';
     listaConferenciaPrecosCompra.querySelectorAll("input").forEach(el => { el.disabled = concluido || !item.disponivel; });
     voltar.disabled = revisaoPrecosIndice === 0;
-    salvar.disabled = !item.disponivel || proximaRevisaoDesatualizada || incerto;
+    salvar.disabled = !item.disponivel || (porCompra && item.custo_desatualizado) || proximaRevisaoDesatualizada || incerto;
     manter.disabled = proximaRevisaoDesatualizada || incerto;
     atualizar.hidden = !proximaRevisaoDesatualizada;
     verificar.hidden = !incerto;
@@ -454,6 +476,7 @@
   async function iniciar() {
     if (ocupado) return;
     ocupado = true; agora.disabled = true; mostrarErro("");
+    if (porCompra) agora.textContent = "Carregando revisão...";
     try {
       revisaoPrecosItens = (await consultar()).map(adaptarItem);
       const marcadoresResolvidos = reconciliarMarcadoresIncertos(revisaoPrecosItens);
@@ -473,7 +496,7 @@
         mostrarErro("Uma revisão interrompida não consta mais entre as pendências do servidor. Nenhum novo envio foi feito.", "informacao");
       }
     } catch(e) { mostrarErro(e.message); }
-    finally { ocupado = false; agora.disabled = false; }
+    finally { ocupado = false; agora.disabled = false; agora.textContent = "Revisar agora"; }
   }
   async function atualizarProximaRevisao(itemId) {
     proximoItemId = itemId;
@@ -571,6 +594,9 @@
     if (ocupado) return;
     const item = revisaoPrecosItens[revisaoPrecosIndice];
     ocupado = true; salvar.disabled = true; manter.disabled = true; depois.disabled = true; voltar.disabled = true;
+    const textoSalvar = salvar.textContent;
+    const textoManter = manter.textContent;
+    if (porCompra) { (preservar ? manter : salvar).textContent = "Salvando revisão..."; card.setAttribute("aria-busy", "true"); }
     listaConferenciaPrecosCompra.querySelectorAll("input").forEach(el => { el.readOnly = true; });
     mostrarErro("");
     try {
@@ -580,7 +606,8 @@
         if(preservar)Object.values(decisao.precos).forEach(p=>{p.atualizar=false;});
         const alterou=Object.entries(decisao.precos).some(([campo,p])=>
           p.atualizar && numero(p.novoPreco)!==numero(item.produto[campo]));
-        if(!alterou && !preservar)throw new Error('Para concluir sem reajuste, escolha Manter preços atuais.');
+        if(!preservar && !Object.values(decisao.precos).some(p=>p.atualizar))
+          throw new Error('Marque ao menos um preço para confirmar ou escolha Manter preços atuais.');
         const dados = new URLSearchParams({compra_id:item.compra_id, item_id:item.item_id, produto_id:item.produtoId,
           decisao_precos:preservar?'manter':'alterar',previa_decisao_precos:item.previa_decisao_precos});
         if (preservar) Object.values(decisao.precos).forEach(preco => { preco.atualizar = false; });
@@ -628,10 +655,24 @@
           removerMarcadorIncerto(item);
           throw new Error(resultado.erro || "Não foi possível salvar a revisão.");
         }
+        if (porCompra && (resultado.ok !== true || String(resultado.compra_id) !== String(item.compra_id) ||
+            !Number.isInteger(resultado.pendentes_compra) || resultado.pendentes_compra < 0)) {
+          renderizar();
+          mostrarErro("Não foi possível confirmar o resultado. Consulte o estado no servidor antes de decidir novamente.", "informacao");
+          return;
+        }
         removerMarcadorIncerto(item);
         concluidos.add(item.item_id);
-        resultados.set(item.item_id, resultado.resultado || (preservar ? "mantido" : "alterado"));
-        pendentes = resultado.produtos; compras = resultado.compras;
+        resultados.set(item.item_id, resultado.resultado || (preservar || !alterou ? "mantido" : "alterado"));
+        if (porCompra) {
+          pendentes = resultado.pendentes_compra; compras = pendentes ? 1 : 0;
+          atualizarAvisoCompra(item.compra_id, pendentes);
+          const feedback = document.querySelector('[data-revisao-compras-feedback]');
+          feedback.hidden = false;
+          feedback.textContent = "Compra #" + item.compra_id + ": revisão salva. " +
+            (preservar || !alterou ? "Preços atuais mantidos. " : "Preços selecionados atualizados. ") +
+            (pendentes ? pendentes + " produto(s) ainda aguardando revisão." : "Todos os produtos foram revisados.");
+        } else { pendentes = resultado.produtos; compras = resultado.compras; }
         atualizarContagem();
         mostrarErro("A decisão foi confirmada e salva pelo servidor.", "sucesso");
         await finalizarItemConfirmado(item);
@@ -640,10 +681,13 @@
       await finalizarItemConfirmado(item);
     } catch(e) { mostrarErro(e.message); }
     finally {
+      card.removeAttribute("aria-busy");
+      if (manter.textContent === "Salvando revisão...") manter.textContent = textoManter;
+      if (salvar.textContent === "Salvando revisão...") salvar.textContent = textoSalvar;
       ocupado = false; manter.disabled = false; depois.disabled = false;
       const atual = revisaoPrecosItens[revisaoPrecosIndice];
       if (atual) {
-        salvar.disabled = !atual.disponivel || proximaRevisaoDesatualizada || inconclusivas.has(atual.item_id);
+        salvar.disabled = !atual.disponivel || (porCompra && atual.custo_desatualizado) || proximaRevisaoDesatualizada || inconclusivas.has(atual.item_id);
         manter.disabled = proximaRevisaoDesatualizada || inconclusivas.has(atual.item_id);
       } else {
         salvar.disabled = true;
@@ -698,15 +742,29 @@
     if (proximo) { proximo.focus(); proximo.select(); } else salvar.focus();
   });
   document.addEventListener("click", function(event) {
+    const compra = event.target.closest('[data-revisar-precos-compra]');
+    if (porCompra && compra) {
+      event.preventDefault();
+      if (ocupado) return;
+      compraSelecionada = compra.dataset.revisarPrecosCompra;
+      pendentes = Number(compra.closest('[data-revisao-compra-id]').querySelector('[data-revisao-compra-quantidade]').textContent);
+      compras = 1;
+      focoAnterior = compra;
+      abrirAlerta(); iniciar();
+      return;
+    }
     if (!event.target.closest('#vendas-revisao-precos .vendas-pendencias-item-acao')) return;
     event.preventDefault(); focoAnterior = event.target; abrirAlerta(); iniciar();
   });
   window.addEventListener("pageshow", async function(event) {
+    if (porCompra) return;
     if (!event.persisted) return;
     fechar(); clearTimeout(timer);
     try { await consultar(); abrirAlerta(); } catch(e) { abrirAlerta(); mostrarErro(e.message); }
   });
-  if (new URLSearchParams(window.location.search).get("revisar_precos") === "1") {
+  if (porCompra) {
+    // O modal é aberto pela própria compra, sem navegar ou modificar os filtros.
+  } else if (new URLSearchParams(window.location.search).get("revisar_precos") === "1") {
     consultar().then(function() {
       abrirAlerta();
     }).catch(function(erroConsulta) {

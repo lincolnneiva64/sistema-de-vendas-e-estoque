@@ -267,7 +267,7 @@ class DecisoesCompraTests(DecisoesFixture, TestCase):
         self.assertEqual(len(previa['itens']),21)
         self.assertLessEqual(len(maior),len(pequeno))
 
-    def test_posterior_desatualizada_e_alterar_com_mesmos_precos_nao_concluem(self):
+    def test_posterior_desatualizada_recusada_e_mesmos_precos_com_previa_atual_concluem(self):
         dados=self.payload(previa_decisao_precos=self.previa(),decisao_precos_compra='adiar')
         self.assertEqual(self.client.post(self.finalizar_url,dados).status_code,302)
         item=self.compra.itens.get()
@@ -277,15 +277,18 @@ class DecisoesCompraTests(DecisoesFixture, TestCase):
             decisao_precos='alterar',previa_decisao_precos=self.client.get(consulta).json()['itens'][0]['previa_decisao_precos'])
         dados.update({'atualizar_preco_venda_produto_ids[]':[str(self.produto.pk)],
             'atualizar_preco_venda_nomes[]':['preco_vista'],'atualizar_preco_venda_valores[]':['45']})
-        self.assertEqual(self.client.post(salvar,dados).status_code,400)
         self.produto.refresh_from_db();self.produto.preco_prazo=49;self.produto.save(update_fields=['preco_prazo'])
+        self.assertEqual(self.client.post(salvar,dados).status_code,400)
         dados={k:v for k,v in dados.items() if not k.startswith('atualizar_preco_venda_')}
         dados['decisao_precos']='manter'
         self.assertEqual(self.client.post(salvar,dados).status_code,400)
         item.refresh_from_db();self.assertFalse(item.revisao_preco_concluida)
         dados['previa_decisao_precos']=self.client.get(consulta).json()['itens'][0]['previa_decisao_precos']
+        dados.update(decisao_precos='alterar', **{'atualizar_preco_venda_produto_ids[]':[str(self.produto.pk)],
+            'atualizar_preco_venda_nomes[]':['preco_vista'],'atualizar_preco_venda_valores[]':['45']})
         self.assertEqual(self.client.post(salvar,dados).status_code,200)
         self.produto.refresh_from_db();self.assertEqual(self.produto.preco_prazo,49)
+        item.refresh_from_db();self.assertTrue(item.revisao_preco_concluida)
 
 
 @skipUnless(connection.vendor == 'postgresql', 'Exige bloqueios PostgreSQL no banco descartável')
