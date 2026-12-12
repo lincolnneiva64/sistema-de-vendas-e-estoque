@@ -1,72 +1,16 @@
 {
-  "published_commit": "b8b4a51a96d907543cbb6a9e98673076cca312c0",
+  "published_commit": "b199ba45e0ac52d12454f1aa4028883eb499b8e5",
   "reviewed_changes": {
-    "estoque/services/checklist_entrega.py": "400de0ce76ac71d5ac5674288c5aa037386f09a3578c0231b4cec4d9ad3ff0fa",
-    "estoque/services/edicao_vendas_legado.py": "8dd04ddfce7d2344af92153a0b1e8c4929cfd50a6f0c36318f49ee5f73b55b31",
-    "estoque/services/gestao_pendencias_entrega.py": "167e8477f01e16b1eee883d04492ffbe153da6dd49077d089c6ac322c82612b9",
-    "estoque/services/pendencias_operacionais.py": "448aadfdeac6e947caf4392832ace8a2a3e0378d74462a2140e2a6e72257122f",
-    "estoque/services/regularizacao_pendencias_entrega.py": "0a72cb2db1f629ad7afc5dc4e33a270e79da94ad6264fa4f3c8656109cc13f7f",
-    "estoque/services/vendas.py": "0dfff97b78ec095c296ceed98443528561f58ac2eb9d03602c1bb44d6601a858",
-    "estoque/templates/estoque/entrega_checklist.html": "27f5a31557b826adc69029f00db79195f0830cc8da71277f9c6677aa24a90625",
-    "estoque/templates/estoque/entrega_checklist_cliente.html": "a7629614ccdc6a87dbef5c8c0e04f29f628238a2051fae39ccd6940451f64136",
-    "estoque/templates/estoque/entrega_rota_detalhe.html": "606d05aff00e89a76d838c879f65406ea5c6bb564407ca5f0205a7d0d5d852a4",
-    "estoque/templates/estoque/entregas_dia.html": "8d6df355af9757367675126d948ceda4594d27939439731019dff88c3f58f63a",
-    "estoque/templates/estoque/includes/checklist_quantidade_entregue.html": "c4a8f961931d540e3854356437f9b4a58bafae84c5166fe91adfa9e7be933192",
-    "estoque/templates/estoque/includes/rota_pendencias.html": "abbc04900987a89bedc82550d50dd12f7a3f8efb4cdebd52866dc551c0b5fe1d",
-    "estoque/templates/estoque/pendencias_entrega.html": "be5a03955d749549b4c866e0ba19b9296e767d6c583276937156f2932f2329a2",
-    "estoque/templates/estoque/pendencias_operacionais.html": "6b5be17fd2434cfa7dfeffe0bfabf19045a033f417444cfe4359a1a9f771aa49",
-    "estoque/templates/estoque/vendas_layout_teste.html": "9685ee4a846e30157523ad3c90f81e4430f12f125888bbc12ac05ef1c2efaab0",
-    "estoque/tests_edicao_vendas_legado.py": "232f82f88fad948a2022f6ea916fda4705983ccc9dcef819d426565979a8ff76",
-    "estoque/tests_entrega_parcial_browser.py": "eb3a69d2566a544c06fbcd9091fcb9fb12c79567d18c70ce33eed80634d8d0d3",
-    "estoque/tests_entrega_parcial_quantidades.py": "7b017595cc63c7b689d3886b59aeff983a65c0d1df6f421133c52527d4381446",
-    "estoque/tests_gestao_pendencias_entrega.py": "e0cfe4f31813b8abe5ba7b045f8bd3be45f81820ffd7c3b1ba9b2a2b9932b4d8",
-    "estoque/tests_links_checklist.py": "1bfba337d2c4dd8a7e8b41acf029eeaaced2ac3cc0a630350640930f06e0b5aa",
-    "estoque/tests_pendencias_entrega_500.py": "720ea3c9344e07c6cdd8d0e2ac4eb4c69def50e03863f7cc647f9aedb9f9481d",
-    "estoque/tests_pendencias_operacionais.py": "90cebefc5b308e3b8bc02879821886c1f891994c88b5dd10e45cf92e7ad2947b",
-    "estoque/tests_quantidade_venda.py": "a53759a664c8363c652f59137c15fb032013db82eb5e5717fe8a8153fbc91d9a",
-    "estoque/tests_regularizacao_pendencias_entrega.py": "ea4444d7acab9419ce40f3afdf95eeaa6a93cbcc1356ccf4f247eb4fb2b1dd8a",
-    "estoque/views.py": "6075d9106fe241467f942cef204c1f7334baba1d0b5ab9e4092ef4ef0fe996d7",
-    "offline/local_sales.py": "db881a93a4d3e8a52e5ecef7d9acb1768caa8c29458106c7dd657b9c0c596ae9",
-    "offline/rua_descarga.py": "9237acb0dc022295218fea6001b29b6252714a7966070d87f9b3984e599af7b4",
-    "offline/rua_entregas.py": "a3257602b045eba83fc361879c08137d18a5269d9d9cc7ac018df092e4475670",
-    "offline/rua_recursos.py": "4e339cd6cc19a59c0cd29da915c54bec4edadf25c34f8cae245ab6c23974147e",
-    "offline/tests_checklists_rua.py": "5e7ef117def1305696e5e45e8000c4eaab4fdca1d70354e6a8d6d999fd9bb85c",
-    "offline/tests_local_sales.py": "334aa73a4addc21c6be9d3da1251b9084674d345aefe3247b93f38ca59ddfb22",
-    "sistema/tests_publicacao_exclusoes.py": "e656c8de43c33c007116856c1030771c5ec1bbf57d9254a9d4a15b5e75c1829f",
-    "static/estoque/checklist-quantidades.js": "a76c28b71f31cd818eaaf1030aa9b66cbeffd16f4aeadd026186ceb54ae6e2e4",
-    "static/estoque/gestao-pendencias-entrega.js": "61073a266980a2e35319707119f4b18576a902b4d93b9e68a32d39788c627313",
-    "static/offline/rua-checklists-dom.js": "feaef8a167fad81175b953853f2036d58dad0131a76b04d41e051ed021cb4b1b",
-    "static/offline/rua-checklists.js": "d89d41ff8688756941603e38ed78c8c5cbbe96301c2d249c56763bfdb0f4aa6b",
-    "tools/publicacao_integridade.py": "53500f64ca200949acae5b9ed484f7ecb5e940327e0def65793bf1afe220b5ea"
+    "estoque/services/decisoes_precos_compra.py": "3f1d13290452c765eebfff1a8f883bb254440d28e85f7c9ac9a94e49db24a85d",
+    "estoque/services/precos_vinculados.py": "7b5f2ae622399c1156608271d2d494120391535e9274c0a39f8cee3ff707f37b",
+    "estoque/templates/estoque/compras_nova.html": "3b1ee6ae906fc3f110b4bf72ae4cb48c1f5b2f606e05cc73edff2138a66fba19",
+    "estoque/tests_compra_boletos.py": "67c86d11e9841813b83b89960b7c993eea35aa46fc2a7f1c12c61a4cd13b7f0a",
+    "estoque/tests_compra_conciliacao_boletos.py": "3c19f3d63fa587dab90f906f87dd707ccee47e53f11c9e63c2f19ded14c405f7",
+    "estoque/tests_compra_finalizacao_revisao.py": "244c57acea4498b6cfe70d827f9700bf74b4b02b842ca6568071186ca7ecce37",
+    "estoque/tests_compra_pre_revisao.py": "9c99086b9b83834c6c66ce5ea990ebf2ba80594b6cf5532a2a6ff4b4e1bd2a27",
+    "estoque/tests_compra_precos_bloqueios.py": "915a6d723fbfb1eac3231cb19e41a5c2ecb225560d8e1fdf3ffdadfd447af746",
+    "estoque/tests_compra_precos_desempenho.py": "d2a18290fd37c25c74c8808a4d107cdece22cca1294344c76ccb1f81ae7d519e",
+    "estoque/tests_precos_seletivos.py": "1e7d334b06b22ba35e646f79f0d480f468b98907e9f2486c0d74c2ba3fce94f9"
   },
-  "reviewed_deletions": {
-    "estoque/templates/estoque/revisar_remocao_pendencia_da_nota.html": {
-      "sha256": "8efe0bb12d81a9e965dbb2579f9e7b74922842ab27660a10852e42ddc3398fe4",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/venda_adicionar_produto_item.html": {
-      "sha256": "3d66554ffa853c40d922659047862c9ab627e430ca740f0a2c7c6971cd9ea75e",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/venda_editar_cabecalho.html": {
-      "sha256": "655b0496a1eaa386cf6901f3ca72e9888b7e4cb81ec84a827ff206d48ae7e511",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/venda_editar_quantidade_item.html": {
-      "sha256": "906ff97792e73bbf7d29d81d3ab13e6bb3f3be1fcd5029714b8303f5bf5b0cb1",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/venda_editar_revisao.html": {
-      "sha256": "ad63c3aa0bf29612bb0a5cf6857c9bfdfae9a725b777ac22029286aa03f5c82a",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/venda_revisar_remocao_item.html": {
-      "sha256": "4d61372f8a833c56402af02595c970da74f9cdcab2b629dab33289e7f6a27c13",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    },
-    "estoque/templates/estoque/vendas.html": {
-      "sha256": "d89ff7aeb703a4ce9d2949bf7dd3f58f6d4261798e2e4b5e1bcbb84229c0b9bb",
-      "reason": "Template aposentado: editor exclusivo em /vendas/?editar=ID. URLs antigas redirecionam GET e recusam POST. Dependencias, historico, estoque, financeiro e Modo Rua revisados e testados."
-    }
-  }
+  "reviewed_deletions": {}
 }

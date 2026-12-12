@@ -40,7 +40,8 @@ if os.environ.get("PRECO_TIMEOUT_BASELINE") == "1":
 @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=10000)
 class CompraPrecosDesempenhoTests(TransactionTestCase):
     def setUp(self):
-        self.user = autorizar_operador(get_user_model().objects.create_user(username="benchmark-precos"))
+        # Finalização é uma ação administrativa no middleware atual.
+        self.user = autorizar_operador(get_user_model().objects.create_superuser(username="benchmark-precos", password="fixture-isolada"))
         self.client.force_login(self.user)
 
     def fixture(self, n, mode):
@@ -75,6 +76,11 @@ class CompraPrecosDesempenhoTests(TransactionTestCase):
                     payload[f"assinatura_precos_produto_{p.pk}"] = signature
                     payload[f"confirmar_precos_produto_{p.pk}"] = "1"
                     payload[f"destinatarios_precos_produto_{p.pk}"] = [str(m.pk) for m in members]
+        from estoque.services.decisoes_precos_compra import preparar
+        revisao = preparar(purchase, self.user)
+        payload.update(previa_decisao_precos=revisao['previa'], decisao_precos_compra='revisado',
+            decisoes_precos_itens=json.dumps({i['chave']: 'alterar' if mode in {'sale', 'linked'} else 'manter'
+                for i in revisao['itens'] if Decimal(i['custo_anterior']) != Decimal(i['custo_novo'])}))
         return purchase, products, payload
 
     def measure(self, n, mode, latency=0):

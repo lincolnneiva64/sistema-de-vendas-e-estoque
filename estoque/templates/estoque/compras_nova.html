@@ -3,6 +3,11 @@
 {% block content %}
 {% include "estoque/includes/produto_sugestao_consulta_mobile.html" %}
 {% include 'estoque/includes/precos_seletivos.html' %}
+<style>
+#modalConferenciaPrecosCompra input[aria-invalid="true"] {
+  border-color: #dc2626; background: #fff1f2; outline-color: #dc2626;
+}
+</style>
 <script>
 (function() {
   const abrir = document.getElementById("abrirContasPagarGeralCompra");
@@ -2965,7 +2970,7 @@
               </div>
               <div class="compras-field">
                 <label>Valor financeiro da nota/boleto</label>
-                <input type="text" name="compra_valor_nota_boleto" id="compraValorNotaBoleto" inputmode="decimal" autocomplete="off" value="{% if pagamento_nota_compra.valor_nota_input %}{{ pagamento_nota_compra.valor_nota_input }}{% elif compra %}{{ compra.total|floatformat:2 }}{% endif %}">
+                <input type="text" name="compra_valor_nota_boleto" id="compraValorNotaBoleto" inputmode="decimal" autocomplete="off" readonly tabindex="-1" aria-description="Soma automática dos boletos informados" value="{% if pagamento_nota_compra.valor_nota_input %}{{ pagamento_nota_compra.valor_nota_input }}{% elif compra %}{{ compra.total|floatformat:2 }}{% endif %}">
               </div>
             </div>
             <div class="compras-boletos-resumo">
@@ -3012,15 +3017,7 @@
                 </div>
               {% endif %}
             </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:10px;">
-              <button type="button" id="redistribuirBoletosCompra"
-                class="compras-btn compras-btn-secondary" hidden>Redistribuir igualmente</button>
-              <label id="opcaoSaldoAutomaticoUltimoBoletoCompra"
-                style="display:inline-flex;align-items:center;gap:8px;" hidden>
-                <input type="checkbox" id="saldoAutomaticoUltimoBoletoCompra" checked>
-                &Uacute;ltimo boleto: saldo autom&aacute;tico
-              </label>
-            </div>
+            <p class="compras-ajuda" style="margin:8px 0">Informe o valor de cada boleto. O valor cobrado e a diferença são calculados automaticamente.</p>
             <div class="compras-field" style="margin-top:8px;">
               <label>Observacao do pagamento</label>
               <textarea name="compra_observacao_pagamento_nota" id="compraObservacaoPagamentoNota" placeholder="Opcional">{{ pagamento_nota_compra.observacao|default:"" }}</textarea>
@@ -5862,13 +5859,13 @@
     listaConferenciaPrecosCompra.scrollTop += delta;
   }
 
-  function abrirEscolhaRevisaoPrecosMobile(itens) {
+  function abrirEscolhaRevisaoPrecosMobile(itens, anteriores = {}) {
     if (!compraMobile() || !modalConferenciaPrecosCompra || !escolhaRevisaoPrecosCompra) return false;
     escolhaRevisaoPrecosCompra.insertBefore(btnFinalizarRevisarDepoisCompra, btnRevisarPrecosAgoraCompra);
 
     revisaoPrecosItens = itens || [];
     revisaoPrecosIndice = 0;
-    revisaoPrecosDecisoes = {};
+    revisaoPrecosDecisoes = anteriores;
 
     if (resumoCustoFixoCompra) resumoCustoFixoCompra.hidden = true;
     if (textoAjudaConferenciaPrecosCompra) textoAjudaConferenciaPrecosCompra.hidden = false;
@@ -5890,7 +5887,7 @@
     return true;
   }
 
-  function abrirConferenciaPrecosCompra(itens) {
+  function abrirConferenciaPrecosCompra(itens, anteriores = {}) {
     if (!modalConferenciaPrecosCompra) return false;
     if (!compraMobile()) modalConferenciaPrecosCompra.querySelector('.compras-precos-rodape').append(btnFinalizarRevisarDepoisCompra);
 
@@ -5902,7 +5899,7 @@
 
     revisaoPrecosItens = itens || [];
     revisaoPrecosIndice = 0;
-    revisaoPrecosDecisoes = {};
+    revisaoPrecosDecisoes = anteriores;
     revisaoPrecosItens.forEach(function(item) {
       decisaoProduto(item);
     });
@@ -6027,9 +6024,51 @@
     });
   }
 
+  function validarPrecoRevisado(item) {
+    const decisao = decisaoProduto(item);
+    const opt = Array.from(tabela.querySelectorAll('select[name="produto_id[]"]'))
+      .find(s => s.value === item.produtoId)?.selectedOptions[0];
+    for (const preco of item.precos) {
+      const escolha = decisao.precos[preco.campo];
+      const valor = escolha?.atualizar ? numero(escolha.novoPreco) : preco.precoAtual;
+      const custo = decisao.atualizarCusto ? preco.custoNovo : preco.custoAtual;
+      const fracionado = preco.tipo === 'fracionado';
+      if (fracionado && opt?.dataset.vendeFracionado !== '1') continue;
+      const igualdade = fracionado || opt?.dataset.permitirPrejuizo === '1';
+      if (Number.isFinite(valor) && valor <= 99999999.99 && (fracionado ? valor >= 0 : valor > 0)
+          && (igualdade ? valor >= custo : valor > custo)) continue;
+      const indice = revisaoPrecosItens.indexOf(item);
+      if (indice !== revisaoPrecosIndice) {
+        revisaoPrecosIndice = indice;
+        renderizarConferenciaPrecos();
+      }
+      mostrarErroCompra(item.nome + ' — ' + preco.titulo + ': ' + moeda(valor)
+        + '. Informe um preço ' + (igualdade ? 'igual ou superior ao' : 'maior que o') + ' custo de ' + moeda(custo) + '.');
+      const linha = Array.from(listaConferenciaPrecosCompra.querySelectorAll('.compras-preco-simulador'))
+        .find(n => n.dataset.campoPreco === preco.campo);
+      const campo = linha?.querySelector('.campoNovoPrecoVendaCompra');
+      if (campo) { campo.setAttribute('aria-invalid', 'true'); focarSelecionandoCampoRevisaoPreco(campo); }
+      return false;
+    }
+    listaConferenciaPrecosCompra.querySelectorAll('[aria-invalid]').forEach(n => n.removeAttribute('aria-invalid'));
+    const erro = document.getElementById('erroSalvarPreRevisaoCompra');
+    if (erro) erro.hidden = true;
+    return true;
+  }
+
   async function continuarAposConferenciaPrecos(atualizarSelecionados) {
     if(formCompra.dataset.confirmandoGrupo==='1')return;
+    if (atualizarSelecionados && !revisaoPrecosItens.every(item => validarPrecoRevisado(item))) return;
     formCompra.dataset.confirmandoGrupo='1';
+    const textoContinuar = btnAtualizarPrecosContinuarCompra.textContent;
+    const controles = Array.from(modalConferenciaPrecosCompra.querySelectorAll('input, button'))
+      .map(campo => ({campo, disabled: campo.disabled}));
+    controles.forEach(({campo}) => { campo.disabled = true; });
+    btnAtualizarPrecosContinuarCompra.textContent = 'Conferindo preços...';
+    const restaurarControles = () => {
+      controles.forEach(({campo, disabled}) => { campo.disabled = disabled; });
+      btnAtualizarPrecosContinuarCompra.textContent = textoContinuar;
+    };
     sincronizarTodosPrecosUnitarios();
     try {
       const gruposConfirmados=[];
@@ -6055,6 +6094,7 @@
       });
     } catch (erro) {
       delete formCompra.dataset.confirmandoGrupo;
+      restaurarControles();
       camposAtualizarCustoCompra.replaceChildren();
       if (erro.code === 'PRECOS_SELETIVOS_CANCELADOS') {
         window.notificarPrecosSeletivos(erro.message, 'warning');
@@ -6070,6 +6110,7 @@
       return;
     }
     delete formCompra.dataset.confirmandoGrupo;
+    restaurarControles();
     if (revisaoPrecosPendenteCompra) revisaoPrecosPendenteCompra.value = "0";
     conferenciaPrecosConfirmada = true;
     modalConferenciaPrecosCompra.classList.remove("visivel");
@@ -6099,6 +6140,7 @@
     if (!item) return;
     const decisao = decisaoProduto(item);
     if (manter) Object.values(decisao.precos).forEach(p => { p.atualizar = false; });
+    if (!validarPrecoRevisado(item)) return false;
     const opt = Array.from(tabela.querySelectorAll('select[name="produto_id[]"]'))
       .find(s => s.value === item.produtoId)?.selectedOptions[0];
     const mapa = {preco_vista:'precoVista',preco_prazo:'precoPrazo',
@@ -6114,6 +6156,7 @@
   }
 
   function salvarProdutoAtualEAvancarConferenciaPrecos(manter = false) {
+    if (formCompra.dataset.confirmandoGrupo === '1' || formCompra.dataset.enviando === '1') return;
     salvarDecisaoProdutoAtual();
     if (!registrarDecisaoPrecoAtual(manter)) return;
     if (revisaoPrecosIndice < revisaoPrecosItens.length - 1) {
@@ -6142,7 +6185,8 @@
 
   function focarSelecionandoCampoRevisaoPreco(campo) {
     if (!campo) return;
-    focarSelecionando(campo);
+    campo.focus();
+    campo.select();
   }
 
   function focarPrimeiroCampoRevisaoPreco() {
@@ -6152,6 +6196,7 @@
     agendar(function() {
       setTimeout(function() {
         const campos = camposEditaveisRevisaoPrecoAtual();
+        if (campos.includes(document.activeElement)) return;
         if (campos.length) {
           focarSelecionandoCampoRevisaoPreco(campos[0]);
         }
@@ -6254,6 +6299,7 @@
         });
         opt.dataset.precoCompra = linha.custo_anterior;
         opt.dataset.vendeFracionado = linha.dados.vende_fracionado === 'True' ? '1' : '0';
+        opt.dataset.permitirPrejuizo = linha.dados.permitir_prejuizo === 'True' ? '1' : '0';
         opt.dataset.grupoId = linha.grupo ? String(linha.grupo.id) : '';
         opt.dataset.versaoGrupo = linha.grupo ? String(linha.grupo.versao) : '';
         opt.dataset.grupoPrecos = linha.grupo ? linha.grupo.nome : '';
@@ -6268,12 +6314,8 @@
         conferenciaPrecosConfirmada = true;
         envioAcionadoPeloBotao = true;
         queueMicrotask(() => formCompra.requestSubmit());
-      } else if (compraMobile()) abrirEscolhaRevisaoPrecosMobile(atuais);
-      else abrirConferenciaPrecosCompra(atuais);
-      atuais.forEach(item => {
-        const chave = item.chave || item.produtoId;
-        if (edicoesAnteriores[chave]) revisaoPrecosDecisoes[chave] = edicoesAnteriores[chave];
-      });
+      } else if (compraMobile()) abrirEscolhaRevisaoPrecosMobile(atuais, edicoesAnteriores);
+      else abrirConferenciaPrecosCompra(atuais, edicoesAnteriores);
     } catch (falha) {
       const mensagem = falha.name === "AbortError" ? "O servidor demorou para responder." : (falha.message || "Falha de conexao.");
       mostrarErroCompra("A revisao nao foi aberta. " + mensagem + " Seus dados continuam nesta tela; tente novamente.");
@@ -6846,6 +6888,10 @@
   if (modalConferenciaPrecosCompra) {
     modalConferenciaPrecosCompra.addEventListener("keydown", function(event) {
       if (event.key !== "Enter") return;
+      if (event.repeat || formCompra.dataset.confirmandoGrupo === '1') {
+        event.preventDefault();
+        return;
+      }
       const campo = event.target.closest
         ? event.target.closest(".campoNovoPrecoVendaCompra, .campoMargemDesejadaCompra")
         : null;
@@ -6884,6 +6930,7 @@
     modalConferenciaPrecosCompra.addEventListener("input", function(event) {
       const simulador = event.target.closest ? event.target.closest(".compras-preco-simulador") : null;
       if (!simulador) return;
+      event.target.dataset.edicaoRevisao = String(Number(event.target.dataset.edicaoRevisao || 0) + 1);
 
       if (event.target.classList.contains("campoMargemDesejadaCompra")) {
         simulador.dataset.origemEdicao = "margem";
@@ -6902,8 +6949,11 @@
         ? event.target.closest(".campoNovoPrecoVendaCompra, .campoMargemDesejadaCompra")
         : null;
       if (!campo) return;
+      const valorAoReceberFoco = campo.value;
+      const edicaoAoReceberFoco = campo.dataset.edicaoRevisao;
       setTimeout(function() {
-        if (document.activeElement !== campo) return;
+        if (document.activeElement !== campo || campo.value !== valorAoReceberFoco
+            || campo.dataset.edicaoRevisao !== edicaoAoReceberFoco) return;
         if (typeof campo.setSelectionRange === "function") {
           campo.setSelectionRange(0, campo.value.length);
         } else if (typeof campo.select === "function") {
@@ -7034,9 +7084,6 @@
   const compraDiferencaBoletos = document.getElementById("compraDiferencaBoletos");
   const compraDiferencaBoletosChip = document.getElementById("compraDiferencaBoletosChip");
   const valorCobradoCompraBoletos = document.getElementById("valorCobradoCompra");
-  let boletosCompraValoresAutomaticos = !(painelBoletosCompra && painelBoletosCompra.dataset.valoresPersonalizados === "1");
-  let boletosCompraSaldoFinalAtivo = !(painelBoletosCompra && painelBoletosCompra.dataset.valoresPersonalizados === "1");
-  let valorNotaBoletoEditadoManualmente = !!(painelBoletosCompra && painelBoletosCompra.dataset.valorFinanceiroSalvo === "1");
   const primeiroProduto = form.querySelector('[name="produto_busca[]"]');
   let fornecedorAtivo = -1;
   let bloquearAberturaInicialFornecedor = false;
@@ -7180,35 +7227,8 @@
     });
   }
 
-  function sincronizarValorFinanceiroComValorCobrado(centavos) {
-    if (!painelBoletosCompra || !compraValorNotaBoleto || valorNotaBoletoEditadoManualmente) return;
-    let valorCentavos = Number.isFinite(Number(centavos)) ? Number(centavos) : null;
-    if (valorCentavos === null && valorCobradoCompraBoletos) {
-      valorCentavos = centavosCompraBoletos(valorCobradoCompraBoletos.value);
-    }
-    if (valorCentavos === null) return;
-    compraValorNotaBoleto.value = valorCampoCompraBoletos(valorCentavos);
-    const quantidade = parseInt(compraQuantidadeBoletos ? compraQuantidadeBoletos.value : "1", 10) || 1;
-    if (quantidade === 1 || boletosCompraValoresAutomaticos) {
-      redistribuirValoresBoletosCompra(quantidade);
-    }
-    atualizarResumoBoletosCompra();
-  }
-
-  function valoresSugeridosBoletosCompra(valorNota, quantidade) {
-    const totalCentavos = Math.max(Number(valorNota || 0), 0);
-    const totalBoletos = Math.max(Number(quantidade || 0), 0);
-    if (!totalBoletos) return [];
-    const valorBase = Math.floor(totalCentavos / totalBoletos);
-    const resto = totalCentavos - (valorBase * totalBoletos);
-    return Array.from({ length: totalBoletos }, function(_, indice) {
-      return valorBase + (indice < resto ? 1 : 0);
-    });
-  }
-
   function campoEditavelVisivelCompra(campo) {
-    if (!campo || campo.disabled) return false;
-    if (campo.matches('[name^="compra_parcela_valor_"]') && campo.readOnly) return false;
+    if (!campo || campo.disabled || campo.readOnly) return false;
     if (campo.type === "hidden" || campo.getAttribute("aria-hidden") === "true") return false;
     if (campo.closest("[hidden], .oculto, .compra-bloco-recolhido")) return false;
     const estilo = window.getComputedStyle(campo);
@@ -7264,127 +7284,51 @@
     });
   }
 
-  function marcarValoresBoletosComoManuais(event) {
-    const alvo = event && event.target ? event.target : null;
-    if (!alvo || !alvo.matches('[name^="compra_parcela_valor_"]')) return;
-    const linhas = compraListaBoletos ? Array.from(compraListaBoletos.querySelectorAll("[data-boleto-linha]")) : [];
-    boletosCompraValoresAutomaticos = false;
-    alvo.dataset.valorAutomatico = "0";
-    if (linhas.length > 1 && linhas[linhas.length - 1].contains(alvo)) {
-      boletosCompraSaldoFinalAtivo = false;
-      const opcao = document.getElementById("saldoAutomaticoUltimoBoletoCompra");
-      if (opcao) opcao.checked = false;
-    } else if (boletosCompraSaldoFinalAtivo) {
-      atualizarUltimoBoletoRestante();
-    }
-  }
-
-  function atualizarUltimoBoletoRestante() {
-    if (!compraListaBoletos || !boletosCompraSaldoFinalAtivo) return;
-    const linhas = Array.from(compraListaBoletos.querySelectorAll("[data-boleto-linha]"));
-    if (linhas.length < 2) return;
-    const total = centavosCompraBoletos(compraValorNotaBoleto ? compraValorNotaBoleto.value : "");
-    const somaAnteriores = linhas.slice(0, -1).reduce(function(soma, linha) {
-      const valor = linha.querySelector('[name^="compra_parcela_valor_"]');
-      return soma + centavosCompraBoletos(valor ? valor.value : "");
-    }, 0);
-    const campoFinal = linhas[linhas.length - 1].querySelector('[name^="compra_parcela_valor_"]');
-    if (!campoFinal) return;
-    campoFinal.value = valorCampoCompraBoletos(Math.max(0, total - somaAnteriores));
-    campoFinal.dataset.valorAutomatico = "1";
-    campoFinal.readOnly = true;
-  }
-
-  function renderizarBoletosCompra(quantidade, opcoes) {
+  function renderizarBoletosCompra(quantidade) {
     if (!compraListaBoletos) return;
-    const redistribuir = opcoes && opcoes.redistribuir;
     const atuais = boletosAtuaisCompra();
-    const valorNota = centavosCompraBoletos(compraValorNotaBoleto ? compraValorNotaBoleto.value : "");
-    const valoresSugeridos = valoresSugeridosBoletosCompra(valorNota, quantidade);
     compraListaBoletos.innerHTML = "";
     for (let indice = 0; indice < quantidade; indice += 1) {
       const numero = indice + 1;
       const atual = atuais[indice] || {};
-      const valorSugerido = valoresSugeridos[indice] || 0;
-      const usarSugestao = redistribuir || boletosCompraValoresAutomaticos || !atual.valor;
-      const valorLinha = usarSugestao ? valorCampoCompraBoletos(valorSugerido) : atual.valor;
-      const valorAutomatico = usarSugestao ? "1" : "0";
-      const ultimoBoleto = quantidade > 1 && indice === quantidade - 1 && boletosCompraSaldoFinalAtivo;
+      const valorLinha = atual.valor ?? "";
       const linha = document.createElement("div");
       linha.className = "compras-boleto-linha";
       linha.setAttribute("data-boleto-linha", "1");
       linha.innerHTML = [
         {% if edicao_finalizada %}'<input type="hidden" name="compra_conta_id_' + numero + '" value="' + escapeHtmlCompraBoletos(atual.contaId || "") + '">',{% endif %}
         '<div class="compras-boleto-numero">Boleto ' + numero + '</div>',
-        '<div class="compras-field"><label>Valor</label><input type="text" name="compra_parcela_valor_' + numero + '" inputmode="decimal" autocomplete="off" value="' + escapeHtmlCompraBoletos(valorLinha) + '" data-valor-automatico="' + valorAutomatico + '"' + (ultimoBoleto ? ' readonly' : '') + '></div>',
+        '<div class="compras-field"><label>Valor</label><input type="text" name="compra_parcela_valor_' + numero + '" inputmode="decimal" autocomplete="off" value="' + escapeHtmlCompraBoletos(valorLinha) + '"></div>',
         '<div class="compras-field"><label>Vencimento</label><input type="date" name="compra_parcela_vencimento_' + numero + '" value="' + escapeHtmlCompraBoletos(atual.vencimento || (dataVencimento ? dataVencimento.value : "")) + '"></div>',
         '<div class="compras-field"><label>Observacao do boleto</label><input type="text" name="compra_parcela_observacao_' + numero + '" maxlength="120" value="' + escapeHtmlCompraBoletos(atual.observacao || "") + '"></div>'
       ].join("");
       compraListaBoletos.appendChild(linha);
     }
-    if (redistribuir) {
-      boletosCompraValoresAutomaticos = true;
-    }
-  }
-
-  function redistribuirValoresBoletosCompra(quantidade) {
-    if (!compraListaBoletos) return;
-    const linhas = Array.from(compraListaBoletos.querySelectorAll("[data-boleto-linha]"));
-    if (linhas.length !== quantidade) {
-      renderizarBoletosCompra(quantidade, { redistribuir: true });
-      return;
-    }
-    const valorNota = centavosCompraBoletos(compraValorNotaBoleto ? compraValorNotaBoleto.value : "");
-    const valoresSugeridos = valoresSugeridosBoletosCompra(valorNota, quantidade);
-    linhas.forEach(function(linha, indice) {
-      const valor = linha.querySelector('[name^="compra_parcela_valor_"]');
-      if (!valor) return;
-      valor.value = valorCampoCompraBoletos(valoresSugeridos[indice] || 0);
-      valor.dataset.valorAutomatico = "1";
-    });
-    boletosCompraSaldoFinalAtivo = true;
-    boletosCompraValoresAutomaticos = true;
-    const opcao = document.getElementById("saldoAutomaticoUltimoBoletoCompra");
-    if (opcao) opcao.checked = true;
-    linhas.forEach(function(linha, indice) {
-      const campo = linha.querySelector('[name^="compra_parcela_valor_"]');
-      if (campo) campo.readOnly = indice === linhas.length - 1 && linhas.length > 1;
-    });
-  }
-
-  function atualizarFocoBoletoAutomatico() {
-    if (!compraListaBoletos) return;
-    const linhas = Array.from(
-      compraListaBoletos.querySelectorAll("[data-boleto-linha]")
-    );
-    linhas.forEach(function(linha, indice) {
-      const campo = linha.querySelector('[name^="compra_parcela_valor_"]');
-      if (!campo) return;
-
-      const automatico = boletosCompraSaldoFinalAtivo &&
-        linhas.length > 1 && indice === linhas.length - 1;
-
-      campo.readOnly = automatico;
-      campo.tabIndex = automatico ? -1 : 0;
-      campo.style.pointerEvents = automatico ? "none" : "";
-      campo.style.backgroundColor = automatico ? "#f3f6fa" : "";
-      campo.title = automatico ? "Valor calculado automaticamente" : "";
-
-      if (automatico && document.activeElement === campo) {
-        campo.blur();
-      }
-    });
   }
 
   function atualizarResumoBoletosCompra() {
-    if (!painelBoletosCompra) return;
-    atualizarFocoBoletoAutomatico();
-    const valorNota = centavosCompraBoletos(compraValorNotaBoleto ? compraValorNotaBoleto.value : "");
+    if (!painelBoletosCompra || !pagamentoAPrazo()) return;
     const soma = boletosAtuaisCompra().reduce(function(total, parcela) {
       return total + centavosCompraBoletos(parcela.valor);
     }, 0);
-    const diferenca = soma - valorNota;
-    if (compraValorFinanceiroBoletos) compraValorFinanceiroBoletos.textContent = moedaCompraBoletos(valorNota);
+    const totalProdutos = centavosCompraBoletos(document.getElementById('totalCompra')?.textContent);
+    const diferenca = soma - totalProdutos;
+    const valorCalculado = valorCampoCompraBoletos(soma);
+    if (compraValorNotaBoleto) compraValorNotaBoleto.value = valorCalculado;
+    if (valorCobradoCompraBoletos) {
+      valorCobradoCompraBoletos.readOnly = true;
+      valorCobradoCompraBoletos.dataset.valorEditado = '1';
+      valorCobradoCompraBoletos.dataset.valorAlteradoNestaEdicao = '1';
+      // O evento reutiliza o cálculo e o envio financeiro existentes. A igualdade
+      // impede recursão quando o resumo recebe de volta o total atualizado.
+      if (valorCobradoCompraBoletos.value !== valorCalculado) {
+        valorCobradoCompraBoletos.value = valorCalculado;
+        valorCobradoCompraBoletos.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+    }
+    const produtosResumo = document.getElementById('compraTotalProdutosBoletos');
+    if (produtosResumo) produtosResumo.textContent = moedaCompraBoletos(totalProdutos);
+    if (compraValorFinanceiroBoletos) compraValorFinanceiroBoletos.textContent = moedaCompraBoletos(soma);
     if (compraSomaBoletos) compraSomaBoletos.textContent = moedaCompraBoletos(soma);
     if (compraDiferencaBoletos) compraDiferencaBoletos.textContent = moedaCompraBoletos(diferenca);
     if (compraDiferencaBoletosChip) compraDiferencaBoletosChip.classList.toggle("alerta", diferenca !== 0);
@@ -7401,26 +7345,21 @@
     painelBoletosCompra.querySelectorAll("input, select, textarea").forEach(function(campo) {
       campo.disabled = !ativo;
     });
+    if (valorCobradoCompraBoletos) {
+      valorCobradoCompraBoletos.readOnly = ativo;
+      valorCobradoCompraBoletos.tabIndex = ativo ? -1 : 0;
+    }
     if (!ativo) return;
     const varios = compraFormaCobrancaNota && compraFormaCobrancaNota.value === "varios_boletos";
     let quantidade = parseInt(compraQuantidadeBoletos ? compraQuantidadeBoletos.value : "1", 10) || 1;
     quantidade = varios ? Math.min(12, Math.max(2, quantidade)) : 1;
-    const botaoRedistribuir = document.getElementById("redistribuirBoletosCompra");
-    if (botaoRedistribuir) botaoRedistribuir.hidden = !varios;
-    const opcaoSaldo = document.getElementById("opcaoSaldoAutomaticoUltimoBoletoCompra");
-    const marcarSaldo = document.getElementById("saldoAutomaticoUltimoBoletoCompra");
-    if (opcaoSaldo) opcaoSaldo.hidden = !varios;
-    if (marcarSaldo) marcarSaldo.checked = boletosCompraSaldoFinalAtivo;
     if (compraQuantidadeBoletos) {
       compraQuantidadeBoletos.value = String(quantidade);
       compraQuantidadeBoletos.min = varios ? "2" : "1";
       compraQuantidadeBoletos.disabled = !varios;
     }
     if (boletosAtuaisCompra().length !== quantidade) {
-      renderizarBoletosCompra(quantidade, { redistribuir: boletosCompraValoresAutomaticos });
-    }
-    if (boletosCompraSaldoFinalAtivo) {
-      atualizarUltimoBoletoRestante();
+      renderizarBoletosCompra(quantidade);
     }
     atualizarResumoBoletosCompra();
   }
@@ -7713,73 +7652,26 @@
 
   if (compraFormaCobrancaNota) {
     compraFormaCobrancaNota.addEventListener("change", function() {
-      boletosCompraValoresAutomaticos = true;
-      boletosCompraSaldoFinalAtivo = true;
       atualizarBoletosCompra();
     });
   }
   if (compraQuantidadeBoletos) {
     compraQuantidadeBoletos.addEventListener("change", function() {
-      boletosCompraValoresAutomaticos = true;
-      boletosCompraSaldoFinalAtivo = true;
-      renderizarBoletosCompra(parseInt(compraQuantidadeBoletos.value || "1", 10) || 1, { redistribuir: true });
       atualizarBoletosCompra();
-    });
-  }
-  const redistribuirBoletos = document.getElementById("redistribuirBoletosCompra");
-  redistribuirBoletos?.addEventListener("click", function() {
-    const quantidade = parseInt(compraQuantidadeBoletos.value || "1", 10) || 1;
-    redistribuirValoresBoletosCompra(quantidade);
-    atualizarResumoBoletosCompra();
-  });
-  const opcaoSaldoUltimo = document.getElementById("saldoAutomaticoUltimoBoletoCompra");
-  opcaoSaldoUltimo?.addEventListener("change", function() {
-    boletosCompraSaldoFinalAtivo = opcaoSaldoUltimo.checked;
-    const linhas = Array.from(compraListaBoletos.querySelectorAll("[data-boleto-linha]"));
-    const ultima = linhas[linhas.length - 1];
-    const campoFinal = ultima ? ultima.querySelector('[name^="compra_parcela_valor_"]') : null;
-    if (campoFinal) campoFinal.readOnly = boletosCompraSaldoFinalAtivo && linhas.length > 1;
-    if (boletosCompraSaldoFinalAtivo) atualizarUltimoBoletoRestante();
-    atualizarResumoBoletosCompra();
-  });
-
-  if (compraValorNotaBoleto) {
-    compraValorNotaBoleto.addEventListener("input", function() {
-      valorNotaBoletoEditadoManualmente = true;
-      if (valorCobradoCompraBoletos) {
-        valorCobradoCompraBoletos.value = compraValorNotaBoleto.value;
-        valorCobradoCompraBoletos.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      const quantidadeBoletos = parseInt(compraQuantidadeBoletos ? compraQuantidadeBoletos.value : "1", 10) || 1;
-      if (quantidadeBoletos === 1 || boletosCompraValoresAutomaticos) {
-        const quantidade = parseInt(compraQuantidadeBoletos ? compraQuantidadeBoletos.value : "1", 10) || 1;
-        redistribuirValoresBoletosCompra(quantidade);
-      } else if (boletosCompraSaldoFinalAtivo) {
-        atualizarUltimoBoletoRestante();
-      }
-      atualizarResumoBoletosCompra();
     });
   }
   if (compraListaBoletos) {
     compraListaBoletos.addEventListener("input", function(event) {
-      marcarValoresBoletosComoManuais(event);
       atualizarResumoBoletosCompra();
     });
     compraListaBoletos.addEventListener("change", function(event) {
-      marcarValoresBoletosComoManuais(event);
       atualizarResumoBoletosCompra();
     });
   }
   if (painelBoletosCompra) {
     painelBoletosCompra.addEventListener("keydown", avancarEnterCampoFinanceiroCompra);
   }
-  document.addEventListener("valorCobradoCompraAtualizado", function(event) {
-    if (document.activeElement === valorCobradoCompraBoletos &&
-        valorCobradoCompraBoletos.dataset.valorAlteradoNestaEdicao === "1") {
-      valorNotaBoletoEditadoManualmente = false;
-    }
-    sincronizarValorFinanceiroComValorCobrado(event.detail ? event.detail.centavos : null);
-  });
+  document.addEventListener("valorCobradoCompraAtualizado", atualizarResumoBoletosCompra);
 
   if (observacao) {
     observacao.addEventListener("keydown", function(event) {
@@ -7791,7 +7683,6 @@
 
   window.addEventListener("load", function() {
     atualizarVencimentoCompra();
-    sincronizarValorFinanceiroComValorCobrado();
     atualizarBoletosCompra();
     limparCompraDescartadaAoAbrir();
     if (!descartarCompraNovaAoAbrir && !continuarItensAoAbrir && !rascunhoSalvoAoAbrir && !compraJaTemProdutoLancado()) {

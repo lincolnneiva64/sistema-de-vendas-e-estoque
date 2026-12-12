@@ -46,6 +46,10 @@ class CompraDiretaBoletosTests(pre_revisao.CompraPreRevisaoFixture, TestCase):
     def test_compra_nova_direta_com_tres_boletos_e_reenvio(self):
         url = reverse("estoque:compras_nova")
         dados = self.payload(fechamento_token="b" * 32)
+        # A prévia pertence ao novo rascunho, não à compra de setUp.
+        previa = self.client.post(reverse('estoque:compra_nova_salvar_pre_revisao'), dados)
+        self.assertEqual(previa.status_code, 200)
+        dados['previa_decisao_precos'] = previa.json()['revisao_precos']['previa']
         for _ in range(2):
             self.assertEqual(self.client.post(url, dados).status_code, 302)
         compra = Compra.objects.get(fechamento_token="b" * 32)
@@ -245,20 +249,21 @@ class CompraDiretaBoletosBrowserTests(pre_revisao.CompraPreRevisaoBrowserTests):
                 self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_vencimento_1]').value"), "2026-11-08")
                 self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_vencimento_2]').value"), "2026-11-18")
                 self.assertFalse(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').readOnly"))
-                tab.evaluate("let c=document.getElementById('compraValorNotaBoleto');c.value='4.306,78';c.dispatchEvent(new Event('input',{bubbles:true}))")
                 tab.evaluate("let c=document.getElementById('compraQuantidadeBoletos');c.value='2';c.dispatchEvent(new Event('change',{bubbles:true}))")
                 tab.evaluate("let c=document.querySelector('[name=compra_parcela_valor_1]');c.value='1.483,59';c.dispatchEvent(new Event('input',{bubbles:true}))")
-                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').value"), "2.823,19")
-                self.assertTrue(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').readOnly"))
+                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').value"), "56,00")
+                self.assertFalse(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').readOnly"))
+                self.assertEqual(tab.evaluate("document.getElementById('valorCobradoCompra').value"), "1.539,59")
                 self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_vencimento_1]').value"), "2026-11-08")
                 self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_vencimento_2]').value"), "2026-11-18")
                 tab.evaluate("let c=document.querySelector('[name=compra_parcela_valor_1]');c.value='5.000,00';c.dispatchEvent(new Event('input',{bubbles:true}))")
-                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').value"), "0,00")
+                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').value"), "56,00")
                 tab.evaluate("let c=document.querySelector('[name=compra_parcela_valor_1]');c.value='1.483,59';c.dispatchEvent(new Event('input',{bubbles:true}))")
                 tab.evaluate("let c=document.getElementById('compraQuantidadeBoletos');c.value='4';c.dispatchEvent(new Event('change',{bubbles:true}))")
                 for numero, valor in ((1, "1.000,01"), (2, "2.000,02"), (3, "500,03")):
                     tab.evaluate("let c=document.querySelector('[name=compra_parcela_valor_" + str(numero) + "]');c.value='" + valor + "';c.dispatchEvent(new Event('input',{bubbles:true}))")
-                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_4]').value"), "806,72")
+                self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_4]').value"), "")
+                self.assertEqual(tab.evaluate("document.getElementById('valorCobradoCompra').value"), "3.500,06")
                 tab.evaluate("document.getElementById('tipoPagamentoCompra').value='avista';document.getElementById('tipoPagamentoCompra').dispatchEvent(new Event('change'));true")
                 self.assertTrue(tab.evaluate("document.getElementById('painelBoletosCompra').classList.contains('oculto')"))
                 self.assertTrue(tab.evaluate("document.querySelector('[name=compra_parcela_valor_1]').disabled"))

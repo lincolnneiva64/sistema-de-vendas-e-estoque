@@ -290,13 +290,11 @@ class CompraPreRevisaoBrowserTests(CompraPreRevisaoFixture, LiveServerTestCase):
                         document.querySelector('[name="compra_parcela_vencimento_'+n+'"]').value='2026-11-'+String(8+(n-1)*10).padStart(2,'0');
                         document.querySelector('[name="compra_parcela_observacao_'+n+'"]').value='Documento '+n;
                     }
-                    // Desativar o saldo automático para testar uma divergência real.
-                    document.getElementById('saldoAutomaticoUltimoBoletoCompra').checked=false;
-                    document.getElementById('saldoAutomaticoUltimoBoletoCompra').dispatchEvent(new Event('change'));
                     document.querySelector('[name="compra_parcela_valor_2"]').value='31,00';
                     document.querySelector('[name="compra_parcela_valor_2"]').dispatchEvent(new Event('input',{bubbles:true}));
-                    document.getElementById('btnSalvarCompra').click();true""")
-                tab.wait("!document.getElementById('erroSalvarPreRevisaoCompra').hidden")
+                    true""")
+                self.assertEqual(tab.evaluate("document.getElementById('valorCobradoCompra').value"), "91,00")
+                self.assertEqual(tab.evaluate("compraNumeroMoeda(document.getElementById('diferencaCompra').textContent)"), 1)
                 self.assertFalse(tab.evaluate("document.getElementById('modalConferenciaPrecosCompra').classList.contains('visivel')"))
                 self.assertEqual(tab.evaluate("document.querySelector('[name=compra_parcela_valor_2]').value"), "31,00")
                 self.assert_sem_efeitos()

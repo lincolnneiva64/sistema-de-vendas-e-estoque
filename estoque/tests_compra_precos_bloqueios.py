@@ -50,7 +50,8 @@ class CompraPrecosBloqueiosTests(TransactionTestCase):
         with patch.object(precos_compra, '_aplicar_precos_compra_bloqueada', interrupt):
             with self.assertRaises(SystemExit):
                 views._finalizar_compra_com_financeiro(compra,
-                    atualizar_custo_produto_ids={p.pk for p in products}, atualizar_preco_venda_produtos=prices)
+                    atualizar_custo_produto_ids={p.pk for p in products}, atualizar_preco_venda_produtos=prices,
+                    decisao_request=request)
         self.assert_rollback(compra, products)
 
     def test_lote_nao_reutiliza_versao_antiga_depois_de_alterar_grupo(self):

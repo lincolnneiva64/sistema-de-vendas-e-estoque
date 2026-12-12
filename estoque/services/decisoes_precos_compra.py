@@ -54,7 +54,7 @@ def _projecao(compra):
         chave = f'g:{v.grupo_id}' if v else f'p:{p.pk}'
         campos = ('preco_compra', 'preco_compra_fracionado', 'preco_venda', *CAMPOS,
                   'unidade_compra', 'unidade_venda_1', 'unidade_venda_2', 'fator_conversao',
-                  'vende_fracionado', 'ativo', 'excluido', 'precos_canonicos_adotados')
+                  'vende_fracionado', 'permitir_prejuizo', 'ativo', 'excluido', 'precos_canonicos_adotados')
         dados = {c: str(getattr(p, c)) for c in campos}
         linhas.append(dict(produto_id=p.pk, chave=chave, quantidade=str(item.quantidade),
             unidade=item.unidade or '', custo_novo=str(item.preco_unitario), custo_anterior=str(anterior),

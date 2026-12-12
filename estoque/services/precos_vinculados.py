@@ -175,7 +175,18 @@ def validar_precos_individuais(produto):
         if custo > 0 and any(getattr(produto, campo) < custo for campo in PRECOS_VINCULADOS[2:]):
             detalhes = _detalhar_precos_fracionados_abaixo_do_custo(produto, custo)
             raise ValidationError(f'Produto {produto.pk}: preco fracionado abaixo do custo individual, conforme protecao de vendas: {detalhes}.')
-    produto.clean()
+    try:
+        produto.clean()
+    except ValidationError as exc:
+        # Preserve the validator and its exact rules; identify the actual peer
+        # rather than leaving the purchase UI pointing at its last reviewed item.
+        def moeda(valor):
+            return format(valor, '.2f').replace('.', ',') if valor is not None else 'ausente'
+        raise ValidationError(
+            f'{produto.nome} (produto #{produto.pk}): '
+            f'à vista R$ {moeda(produto.preco_vista)}, a prazo R$ {moeda(produto.preco_prazo)}, '
+            f'custo R$ {moeda(produto.preco_compra)}. ' + ' '.join(exc.messages)
+        ) from exc
 
 
 def _validar(produtos):

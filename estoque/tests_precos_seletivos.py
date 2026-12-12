@@ -42,6 +42,11 @@ class SeletivosFixture:
     def setUp(self):
         PreviaPrecosVinculadosTests.setUp(self)
         self.operador = criar_operador_precos('selective-test')
+        # Editor, pedidos e exclusão são administrativos; os testes de recusa
+        # continuam removendo consentimento ou autenticacao explicitamente.
+        self.operador.is_superuser = True
+        self.operador.is_staff = True
+        self.operador.save(update_fields=['is_superuser', 'is_staff'])
         self.client.force_login(self.operador)
         for index, produto in enumerate(self.produtos):
             models.QuerySet.update(Produto.objects.filter(pk=produto.pk),
@@ -70,9 +75,12 @@ class SeletivosFixture:
         return regularizar_grupo(self.grupo.pk,diagnosticar_grupo(list(self.grupo.produtos.all()))['versao_observada'],confirmar=True,operador=self.operador)
 
     def payload(self, compra, item, ids=None):
+        from .services.decisoes_precos_compra import preparar_posterior
         comando=self.comando(ids)
         pk=str(item.produto_id)
         return {'compra_id':compra.pk,'item_id':item.pk,'produto_id':pk,
+            'previa_decisao_precos':preparar_posterior(compra,self.operador)[f'g:{self.grupo.pk}'],
+            'decisao_precos':'alterar',
             'versao_grupo_produto_'+pk:comando['versao_esperada'],
             'assinatura_precos_produto_'+pk:comando['assinatura_esperada'],
             'destinatarios_precos_produto_'+pk:comando['selecionados'],
@@ -245,8 +253,20 @@ class PrecosSeletivosTests(SeletivosFixture, TestCase):
         dados.pop('confirmar_precos_produto_'+str(itens[0].produto_id))
         self.assertEqual(self.client.post(reverse('estoque:revisao_precos_posterior_salvar'),dados).status_code,400)
         self.client.logout()
+        # O middleware atual distingue sessão ausente (401) de falta de
+        # permissão (403); a recusa e a ausência de gravações permanecem exigidas.
+        self.assertEqual(self.client.post(reverse('estoque:revisao_precos_posterior_salvar'),dados).status_code,401)
+        self.assertEqual(self.estado(),antes)
+
+    def test_permissao_de_preco_isolada_nao_libera_revisao_de_compras(self):
+        compra,itens=self.compra();dados=self.payload(compra,itens[0]);antes=self.estado()
+        limitado=criar_operador_precos('sem-leitura-compras')
+        self.client.force_login(limitado)
+        self.assertEqual(self.client.get(reverse('estoque:revisao_precos_posterior_pendentes'),
+            HTTP_ACCEPT='application/json').status_code,403)
         self.assertEqual(self.client.post(reverse('estoque:revisao_precos_posterior_salvar'),dados).status_code,403)
         self.assertEqual(self.estado(),antes)
+        self.assertFalse(AlteracaoPrecoVinculado.objects.exists())
 
     def test_prior_audit_format_remains_restorable_without_rewriting_history(self):
         models.QuerySet.update(Produto.objects.all(),precos_canonicos_adotados=True)
