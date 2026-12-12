@@ -683,6 +683,7 @@
             <a class="nota-compra-btn secundario" href="{% url 'estoque:painel_financeiro' %}">Central Financeira</a>
           </div>
         </div>
+        {% if not compra.encerrada %}
         <div class="nota-compra-acoes-grupo">
           <span class="nota-compra-acoes-grupo-titulo">Correções</span>
           <div class="nota-compra-acoes-lista">
@@ -699,6 +700,7 @@
             <button type="button" class="nota-compra-btn perigo" id="btnAbrirModalExcluirCompraDetalhe">Excluir</button>
           </div>
         </div>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -709,6 +711,9 @@
     {% endfor %}
   {% endif %}
 
+  {% if compra.encerrada %}
+  <div class="nota-compra-card" role="status"><strong>{{ compra.situacao_historica }}</strong><p>Somente consulta histórica. {{ compra.motivo_cancelamento }}{% if compra.cancelada_em %} — {{ compra.cancelada_em|date:"d/m/Y H:i" }}{% endif %}</p></div>
+  {% endif %}
   <div class="nota-compra-corpo-principal">
     <section class="nota-compra-card">
       <div class="nota-compra-card-titulo">Dados da compra</div>

@@ -37,7 +37,7 @@ def anotar_compras_listas_desktop(listas):
         compras = Compra.objects.filter(
             Q(lista_fornecedor_id__in=ids)
             | Q(lista_fornecedor__isnull=True, observacao__icontains="Gerada a partir da Lista de Compras #")
-        ).order_by("-id")
+        ).exclude(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA)).order_by("-id")
         for compra in compras:
             origem = _id_origem_registrada(compra)
             if origem in ids:

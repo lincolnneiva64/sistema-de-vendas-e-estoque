@@ -2299,6 +2299,20 @@ class Compra(models.Model):
         return f"Compra #{self.id} - {fornecedor_nome}"
 
     @property
+    def encerrada(self):
+        return self.cancelada or self.status == self.STATUS_CANCELADA
+
+    @property
+    def situacao_historica(self):
+        if not self.encerrada:
+            return self.get_status_display()
+        if self.status == self.STATUS_FINALIZADA or self.estoque_entrada_realizada or self.estoque_entrada_realizada_em:
+            return "Compra cancelada após finalização"
+        if "rascunho descartad" in (self.motivo_cancelamento or "").lower():
+            return "Rascunho descartado"
+        return "Compra cancelada"
+
+    @property
     def conta_pagar(self):
         return self.contas_pagar.order_by("numero_parcela", "data_vencimento", "id").first()
 

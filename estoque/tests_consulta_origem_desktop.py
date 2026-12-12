@@ -65,12 +65,15 @@ class ConsultaOrigemDesktopTests(TestCase):
         self.assertEqual(self.ids({'aba':'compras'}),set())
         self.assertEqual(self.ids(),{first.pk,second.pk})
 
-    def test_cancelled_purchase_is_still_a_recorded_origin(self):
+    def test_cancelled_purchase_preserves_origin_without_blocking_active_list(self):
         row=self.lista();purchase=self.compra(row,status='cancelada',cancelada=True)
-        self.assertEqual(self.ids(),set())
+        self.assertEqual(self.ids(),{row.pk})
         response=self.client.get(self.url,{'aba':'compras'})
-        self.assertEqual(response.context['listas_desktop'][0].compra_gerada.pk,purchase.pk)
-        self.assertContains(response,'Cancelada')
+        self.assertEqual(list(response.context['listas_desktop']),[])
+        anotar_origens_compras([purchase])
+        self.assertEqual(purchase.origem_lista_id,row.pk)
+        response=self.client.get(reverse('estoque:compras_lista'),{'historico':'canceladas'})
+        self.assertIn(purchase.pk,{c.pk for c in response.context['compras']})
 
     def test_latest_legacy_purchase_is_used_without_duplicate_list_rows(self):
         row=self.lista();self.compra(observacao=f'Gerada a partir da Lista de Compras #{row.pk}')

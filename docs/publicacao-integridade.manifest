@@ -1,16 +1,13 @@
 {
-  "published_commit": "b199ba45e0ac52d12454f1aa4028883eb499b8e5",
+  "published_commit": "e9a248cbf7d61b620322ba293e8c5e66bef5c27f",
   "reviewed_changes": {
-    "estoque/services/decisoes_precos_compra.py": "3f1d13290452c765eebfff1a8f883bb254440d28e85f7c9ac9a94e49db24a85d",
-    "estoque/services/precos_vinculados.py": "7b5f2ae622399c1156608271d2d494120391535e9274c0a39f8cee3ff707f37b",
-    "estoque/templates/estoque/compras_nova.html": "3b1ee6ae906fc3f110b4bf72ae4cb48c1f5b2f606e05cc73edff2138a66fba19",
-    "estoque/tests_compra_boletos.py": "67c86d11e9841813b83b89960b7c993eea35aa46fc2a7f1c12c61a4cd13b7f0a",
-    "estoque/tests_compra_conciliacao_boletos.py": "3c19f3d63fa587dab90f906f87dd707ccee47e53f11c9e63c2f19ded14c405f7",
-    "estoque/tests_compra_finalizacao_revisao.py": "244c57acea4498b6cfe70d827f9700bf74b4b02b842ca6568071186ca7ecce37",
-    "estoque/tests_compra_pre_revisao.py": "9c99086b9b83834c6c66ce5ea990ebf2ba80594b6cf5532a2a6ff4b4e1bd2a27",
-    "estoque/tests_compra_precos_bloqueios.py": "915a6d723fbfb1eac3231cb19e41a5c2ecb225560d8e1fdf3ffdadfd447af746",
-    "estoque/tests_compra_precos_desempenho.py": "d2a18290fd37c25c74c8808a4d107cdece22cca1294344c76ccb1f81ae7d519e",
-    "estoque/tests_precos_seletivos.py": "1e7d334b06b22ba35e646f79f0d480f468b98907e9f2486c0d74c2ba3fce94f9"
+    "estoque/models.py": "89070dec179e6308e78178687b423677751010b2c6e0d58f9930f35fb0e7f93a",
+    "estoque/services/compras_origem_consulta.py": "35d040759341890034e8e5c1da7dad8a33c3f4897e048aab0ab2b864dc6b9abc",
+    "estoque/templates/estoque/compras_detalhe.html": "cc2173c17b56ce164616e7090cade4161827cb30be4d4780bec6747b1022766f",
+    "estoque/templates/estoque/compras_lista.html": "ee98de1cb35f1e767f509931cb53bb3f9606545c318bf5b0a996a3fd46787358",
+    "estoque/tests_consulta_origem_desktop.py": "5c376c6844dfebbead807b6c1514051c7d312925befd9b169155e13b6fd54665",
+    "estoque/views.py": "36aff4a102bf2f9e25b44d732c5a417fe4a82ea8734e30f8c9979733dc7cb344",
+    "estoque/tests_compras_canceladas.py": "4bff0134e6f9b7814e1d393693bb2caf18dc0777fbf8329ee22d45e7b7da544e"
   },
   "reviewed_deletions": {}
 }

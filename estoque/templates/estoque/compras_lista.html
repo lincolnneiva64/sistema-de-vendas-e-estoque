@@ -503,6 +503,7 @@
       <a href="{% url 'estoque:compras_nova' %}" class="compras-lista-btn compras-lista-btn-primary compras-cabecalho-botao compras-cabecalho-botao-principal">Nova compra</a>
     </div>
   </header>
+  <div style="margin:8px 0">{% if historico_canceladas %}<a href="{% url 'estoque:compras_lista' %}" class="compras-lista-btn compras-lista-btn-secondary">Voltar às compras</a>{% else %}<a href="?historico=canceladas" class="compras-lista-btn compras-lista-btn-secondary">Histórico de canceladas</a>{% endif %}</div>
 
   <button
     type="button"
@@ -529,8 +530,10 @@
     {% endfor %}
   {% endif %}
 
+  {% if historico_canceladas %}<p><strong>Histórico de compras canceladas e rascunhos descartados — somente consulta.</strong></p>{% endif %}
   <section class="compras-lista-card">
     <form method="get" class="compras-lista-busca compras-filtros-form" id="formFiltrosCompras">
+{% if historico_canceladas %}<input type="hidden" name="historico" value="canceladas">{% endif %}
       <div class="compras-filtros-grid">
         <div class="compras-lista-field">
           <label for="filtroCompra">Compra</label>
@@ -572,7 +575,7 @@
             <option value="parcial" {% if financeiro_filtro == "parcial" %}selected{% endif %}>Parcial</option>
             <option value="vencida" {% if financeiro_filtro == "vencida" %}selected{% endif %}>Vencida</option>
             <option value="alerta" {% if financeiro_filtro == "alerta" %}selected{% endif %}>Alerta</option>
-            <option value="cancelada" {% if financeiro_filtro == "cancelada" %}selected{% endif %}>Cancelada</option>
+            {% if historico_canceladas %}<option value="cancelada" {% if financeiro_filtro == "cancelada" %}selected{% endif %}>Cancelada</option>{% endif %}
           </select>
         </div>
       </div>
@@ -623,20 +626,23 @@
             <td class="compras-lista-total">R$ {{ compra.total_lista|floatformat:2 }}</td>
             <td>
               <div class="compras-lista-acoes-linha" data-compra-id="{{ compra.id }}">
-          {% if compra.status == "rascunho" or compra.status == "finalizacao_iniciada" %}
+          {% if compra.encerrada %}
+          <strong>{{ compra.situacao_historica }}</strong>
+          <a href="{% url 'estoque:compras_detalhe' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-view">Ver histórico #{{ compra.id }}</a>
+          {% elif compra.status == "rascunho" or compra.status == "finalizacao_iniciada" %}
           <a href="{% url 'estoque:compra_editar' compra.pk %}?continuar_itens=1" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-edit" data-compra-id="{{ compra.id }}">Continuar Compra #{{ compra.id }}</a>
           {% else %}
           <a href="{% url 'estoque:compras_detalhe' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-view" data-compra-id="{{ compra.id }}">Ver Compra #{{ compra.id }}</a>
           <a href="{% url 'estoque:compra_editar' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-edit" data-compra-id="{{ compra.id }}">Editar Compra #{{ compra.id }}</a>
           {% endif %}
-          <button type="button"
+          {% if not compra.encerrada %}<button type="button"
                   class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-danger btnAbrirModalExcluirCompra"
                   data-url="{% url 'estoque:compra_excluir' compra.pk %}"
                   data-compra="#{{ compra.id }}"
                   data-fornecedor="{{ compra.fornecedor.nome|default:'Fornecedor nao informado' }}"
                   data-total="R$ {{ compra.total_lista|floatformat:2 }}">
             Excluir
-          </button>
+          </button>{% endif %}
         </div>
             </td>
           </tr>
@@ -686,20 +692,23 @@
           </div>
         </div>
         <div class="compras-lista-acoes-linha" data-compra-id="{{ compra.id }}">
-          {% if compra.status == "rascunho" or compra.status == "finalizacao_iniciada" %}
+          {% if compra.encerrada %}
+          <strong>{{ compra.situacao_historica }}</strong>
+          <a href="{% url 'estoque:compras_detalhe' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-view">Ver histórico #{{ compra.id }}</a>
+          {% elif compra.status == "rascunho" or compra.status == "finalizacao_iniciada" %}
           <a href="{% url 'estoque:compra_editar' compra.pk %}?continuar_itens=1" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-edit" data-compra-id="{{ compra.id }}">Continuar Compra #{{ compra.id }}</a>
           {% else %}
           <a href="{% url 'estoque:compras_detalhe' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-view" data-compra-id="{{ compra.id }}">Ver Compra #{{ compra.id }}</a>
           <a href="{% url 'estoque:compra_editar' compra.pk %}" class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-edit" data-compra-id="{{ compra.id }}">Editar Compra #{{ compra.id }}</a>
           {% endif %}
-          <button type="button"
+          {% if not compra.encerrada %}<button type="button"
                   class="compras-lista-btn compras-lista-btn-compact compras-lista-btn-danger btnAbrirModalExcluirCompra"
                   data-url="{% url 'estoque:compra_excluir' compra.pk %}"
                   data-compra="#{{ compra.id }}"
                   data-fornecedor="{{ compra.fornecedor.nome|default:'Fornecedor nao informado' }}"
                   data-total="R$ {{ compra.total_lista|floatformat:2 }}">
             Excluir
-          </button>
+          </button>{% endif %}
         </div>
       </article>
     {% empty %}

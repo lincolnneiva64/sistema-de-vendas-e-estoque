@@ -7916,7 +7916,7 @@ def conta_pagar_baixar(request, pk):
 
     with transaction.atomic():
         conta = get_object_or_404(
-            ContaPagar.objects.select_for_update(),
+            ContaPagar.objects.exclude(compra_id__in=Compra.objects.filter(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA))).select_for_update(),
             pk=pk,
         )
 
@@ -8182,7 +8182,7 @@ def pagar_fornecedor(request):
         try:
             with transaction.atomic():
                 contas = list(
-                    ContaPagar.objects
+                    ContaPagar.objects.exclude(compra_id__in=Compra.objects.filter(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA)))
                     .select_for_update()
                     .filter(
                         fornecedor=fornecedor,
@@ -8279,7 +8279,7 @@ def pagar_fornecedor(request):
         })
 
     contas = list(
-        ContaPagar.objects
+        ContaPagar.objects.exclude(compra_id__in=Compra.objects.filter(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA)))
         .select_related("fornecedor", "compra")
         .filter(valor_em_aberto__gt=0, fornecedor__isnull=False)
         .exclude(status__in=[ContaPagar.STATUS_PAGA, ContaPagar.STATUS_CANCELADA])
@@ -8358,7 +8358,7 @@ def pagar_fornecedor(request):
 
 def _situacao_financeira_compra_lista(compra, hoje=None):
     hoje = hoje or timezone.localdate()
-    if compra.cancelada or compra.status == Compra.STATUS_CANCELADA:
+    if compra.encerrada:
         return "Cancelada", "cancelada"
     if compra.status in {Compra.STATUS_RASCUNHO, Compra.STATUS_FINALIZACAO_INICIADA}:
         return "Rascunho", "alerta"
@@ -9173,6 +9173,8 @@ def _dados_parcelas_pagamento_nota(request, forma, valor_nota, prefixo="", venci
 
 def _salvar_pagamento_nota_compra(request, compra, dados):
     # Os chamadores mantem o lock da compra dentro da mesma transacao dos itens.
+    if compra.encerrada:
+        raise ValueError(f"{compra.situacao_historica}. Edicao bloqueada.")
     if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
         raise ValueError("Compra ja finalizada. Recarregue a pagina.")
     lista = _lista_origem_compra(compra)
@@ -10896,15 +10898,37 @@ def compras_lista_fornecedor_whatsapp_imagem(request, pk):
 
 
 def _compra_existente_lista_fornecedor(lista):
-    marcador_origem = f"Gerada a partir da Lista de Compras #{lista.id}"
     return (
-        Compra.objects.filter(Q(lista_fornecedor=lista) | Q(observacao__icontains=marcador_origem))
+        Compra.objects.filter(Q(lista_fornecedor=lista) | Q(lista_fornecedor__isnull=True,
+            observacao__iregex=rf"Gerada a partir da Lista de Compras #{lista.id}(\D|$)"))
+        .exclude(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA))
         .order_by("-id")
         .first()
     )
 
 
+@transaction.atomic
 def _criar_compra_rascunho_da_lista_fornecedor(lista, request, somente_coleta=False):
+    # Serializar as tentativas pela lista e reutilizar o vínculo operacional.
+    # A origem da descartada continua consultável pelo marcador histórico.
+    lista = ListaCompraFornecedor.objects.select_for_update().prefetch_related("itens__produto").get(pk=lista.pk)
+    existente = _compra_existente_lista_fornecedor(lista)
+    if existente:
+        raise ValueError(f"Esta lista ja gerou a Compra #{existente.pk}. Abra a compra existente.")
+    anterior = Compra.objects.select_for_update().filter(lista_fornecedor=lista).first()
+    if anterior:
+        # Só um rascunho sem efeitos pode liberar o vínculo operacional único.
+        # A compra descartada conserva ID, itens, motivo e origem textual.
+        if (anterior.estoque_entrada_realizada or anterior.estoque_entrada_realizada_em
+                or anterior.contas_pagar.exists()
+                or MovimentoFinanceiro.objects.filter(compra=anterior).exists()
+                or LancamentoCartao.objects.filter(compra=anterior).exists()):
+            raise ValueError("Esta lista possui compra cancelada com historico de estoque ou financeiro. Use uma nova lista para outra compra.")
+        marcador = f"Gerada a partir da Lista de Compras #{lista.pk}"
+        anterior.lista_fornecedor = None
+        if marcador not in (anterior.observacao or ""):
+            anterior.observacao = f"{marcador}\n{anterior.observacao or ''}"
+        anterior.save(update_fields=["lista_fornecedor", "observacao"])
     itens_validos = [
         item
         for item in lista.itens.all()
@@ -10985,26 +11009,24 @@ def compras_lista_fornecedor_gerar_compra(request, pk):
 
 
 @require_POST
+@transaction.atomic
 def compras_lista_fornecedor_descartar_compra(request, pk):
-    lista = get_object_or_404(ListaCompraFornecedor.objects.select_related("fornecedor"), pk=pk)
-    marcador_origem = f"Gerada a partir da Lista de Compras #{lista.id}"
-
-    compra = (
-        Compra.objects.filter(
-            observacao__icontains=marcador_origem,
-            cancelada=False,
-        )
-        .exclude(status=Compra.STATUS_CANCELADA)
-        .order_by("-id")
-        .first()
-    )
+    lista = get_object_or_404(ListaCompraFornecedor.objects.select_for_update(), pk=pk)
+    compra = _compra_existente_lista_fornecedor(lista)
+    if compra:
+        compra = Compra.objects.select_for_update().get(pk=compra.pk)
 
     if not compra:
         messages.warning(request, "Nao existe compra gerada por esta lista para descartar.")
         return redirect("estoque:compras_lista_fornecedor_detalhe", pk=lista.pk)
 
-    if compra.status not in {Compra.STATUS_RASCUNHO, Compra.STATUS_ABERTA}:
+    if compra.encerrada or compra.status not in {Compra.STATUS_RASCUNHO, Compra.STATUS_ABERTA} or compra.estoque_entrada_realizada or compra.estoque_entrada_realizada_em:
         messages.error(request, f"A Compra #{compra.id} nao pode ser descartada porque nao esta mais em rascunho.")
+        return redirect("estoque:compras_lista_fornecedor_detalhe", pk=lista.pk)
+
+    if (compra.contas_pagar.exists() or MovimentoFinanceiro.objects.filter(compra=compra).exists()
+            or LancamentoCartao.objects.filter(compra=compra).exists()):
+        messages.error(request, "Compra com registros financeiros nao pode ser descartada como rascunho.")
         return redirect("estoque:compras_lista_fornecedor_detalhe", pk=lista.pk)
 
     compra.status = Compra.STATUS_CANCELADA
@@ -11541,6 +11563,7 @@ def compras_lista_fornecedor_cancelar(request, pk):
 
 
 def compras_lista(request):
+    historico_canceladas = request.GET.get("historico") == "canceladas"
     compra_filtro = request.GET.get("compra", "").strip().lstrip("#")
     fornecedor_filtro = request.GET.get("fornecedor", "").strip()
     data_inicio = request.GET.get("data_inicio", "").strip()
@@ -11564,6 +11587,9 @@ def compras_lista(request):
         )
         .order_by("-data_compra", "-id")
     )
+
+    canceladas = Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA)
+    compras = compras.filter(canceladas) if historico_canceladas else compras.exclude(canceladas)
 
     if compra_filtro:
         if compra_filtro.isdigit():
@@ -11626,6 +11652,7 @@ def compras_lista(request):
         {
             **_contexto_compras_rascunho_alerta(),
             "compras": compras_lista_filtrada,
+            "historico_canceladas": historico_canceladas,
             "termo": fornecedor_filtro,
             "compra_filtro": compra_filtro,
             "compra_destaque": compra_filtro if request.GET.get("gerada") == "1" else "",
@@ -12071,6 +12098,8 @@ def _dados_compra_post(request, exigir_itens=True, compra_edicao=None):
 @serializar_grupos
 def _salvar_compra_e_itens(compra, dados, status):
     atual=Compra.objects.select_for_update().get(pk=compra.pk) if compra.pk else compra
+    if atual.encerrada:
+        raise ValueError(f"{atual.situacao_historica}. Edicao bloqueada.")
     if not _compra_editavel_ou_redireciona(atual) or atual.estoque_entrada_realizada:
         raise ValueError("Compra ja finalizada. Recarregue a pagina para consultar o resultado.")
     itens_anteriores = list(atual.itens.all())
@@ -12117,7 +12146,7 @@ def _salvar_compra_e_itens(compra, dados, status):
 
 
 def _compra_editavel_ou_redireciona(compra):
-    return compra.status in {Compra.STATUS_RASCUNHO, Compra.STATUS_FINALIZACAO_INICIADA, Compra.STATUS_ABERTA}
+    return not compra.encerrada and compra.status in {Compra.STATUS_RASCUNHO, Compra.STATUS_FINALIZACAO_INICIADA, Compra.STATUS_ABERTA}
 
 
 def _produtos_custo_atualizar_post(request):
@@ -12362,6 +12391,8 @@ def _criar_contas_pagar_compra(compra):
 
 
 def _criar_contas_pagar_compra_bloqueada(compra):
+    if compra.encerrada:
+        raise ValueError("Compra cancelada ou rascunho descartado nao pode gerar contas a pagar.")
     parcelas = _parcelas_financeiras_compra(compra)
     existentes = list(ContaPagar.objects.select_for_update().filter(compra=compra).order_by("numero_parcela", "id"))
     if existentes:
@@ -12404,6 +12435,8 @@ def _finalizar_compra_com_financeiro(compra, valores_origem=None, atualizar_cust
     with transaction.atomic():
         etapa_finalizacao_compra('bloqueios_estoque')
         compra = Compra.objects.select_for_update().get(pk=compra.pk)
+        if compra.encerrada:
+            raise ValueError("Compra cancelada ou rascunho descartado nao pode ser finalizado.")
         if compra.status == Compra.STATUS_FINALIZADA or compra.estoque_entrada_realizada:
             return
         itens = list(compra.itens.select_for_update().order_by('pk'))
@@ -12507,6 +12540,9 @@ def _retorno_compra(request, nome, **kwargs):
 
 
 def _retorno_reenvio_finalizacao_compra(request, compra):
+    if compra.encerrada:
+        messages.warning(request, f"{compra.situacao_historica}. Disponivel somente para consulta historica.")
+        return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
     if compra.status == Compra.STATUS_FINALIZADA and compra.lista_fornecedor_id:
         return _retorno_compra(request, "estoque:compras_lista")
     return _retorno_compra(request, "estoque:compras_detalhe", pk=compra.pk)
@@ -12628,7 +12664,9 @@ def compra_salvar_pre_revisao(request, pk=None):
                 pk = compra.pk
             compra = get_object_or_404(Compra.objects.select_for_update(), pk=pk)
             if not _compra_editavel_ou_redireciona(compra) or compra.estoque_entrada_realizada:
-                return JsonResponse({"ok": False, "erro": "Compra ja finalizada. Recarregue a pagina para consultar o resultado."}, status=409)
+                erro = (f"{compra.situacao_historica}. Edicao bloqueada." if compra.encerrada
+                        else "Compra ja finalizada. Recarregue a pagina para consultar o resultado.")
+                return JsonResponse({"ok": False, "erro": erro}, status=409)
             _salvar_compra_e_itens(compra, dados, Compra.STATUS_RASCUNHO)
             _salvar_pagamento_nota_compra(request, compra, dados)
             revisao_precos = decisoes_compra.preparar(compra, request.user)
@@ -12649,6 +12687,12 @@ def compra_salvar_pre_revisao(request, pk=None):
 def compra_editar(request, pk):
     compra_qs = Compra.objects.all() if request.method == "POST" else Compra.objects.prefetch_related("itens__produto")
     compra = get_object_or_404(compra_qs, pk=pk)
+    if compra.encerrada:
+        erro = f"{compra.situacao_historica}. Disponivel somente para consulta historica; edicao bloqueada."
+        if request.method == "POST":
+            return JsonResponse({"sucesso": False, "erro": erro}, status=409)
+        messages.warning(request, erro)
+        return redirect("estoque:compras_detalhe", pk=pk)
     if compra.status == Compra.STATUS_FINALIZADA and (
         request.method == "GET" or request.POST.get("acao_compra") in {"salvar_edicao_finalizada", "prever_correcao", "salvar_correcao_automatica", "salvar_correcao_simples"}
     ):
@@ -13057,7 +13101,7 @@ def _conta_pagar_valor_editavel(conta):
 
 def _compra_valores_editaveis(compra, contas=None):
     """Protecao compartilhada pela tela e pelo POST, inclusive para registros legados."""
-    if compra.cancelada or compra.status == Compra.STATUS_CANCELADA:
+    if compra.encerrada:
         return False, "Compra cancelada nao pode ter valores corrigidos por este fluxo."
     contas = list(contas if contas is not None else _contas_pagar_da_compra(compra))
     if _compra_pagamento_a_prazo(compra.tipo_pagamento) and compra.status == Compra.STATUS_FINALIZADA and not contas:
@@ -13474,6 +13518,9 @@ def compra_corrigir_itens(request, pk):
         Compra.objects.select_related("fornecedor").prefetch_related("itens__produto"),
         pk=pk,
     )
+    if compra.encerrada:
+        return _retorno_reenvio_finalizacao_compra(request, compra)
+
 
     from .models import ConciliacaoCompra
     if ConciliacaoCompra.objects.filter(compra=compra).exists():
@@ -13864,6 +13911,9 @@ def compra_corrigir_financeiro(request, pk):
         ),
         pk=pk,
     )
+    if compra.encerrada:
+        return _retorno_reenvio_finalizacao_compra(request, compra)
+
     from .models import ConciliacaoCompra
     if ConciliacaoCompra.objects.filter(compra=compra).exists():
         messages.warning(request, "Esta compra já possui conciliação auditada. Utilize Salvar correção na edição para preservar seus ajustes.")
@@ -14147,6 +14197,9 @@ def compra_corrigir_financeiro(request, pk):
 
 def compra_corrigir_origem_pagamento(request, pk):
     compra = get_object_or_404(Compra.objects.select_related("fornecedor"), pk=pk)
+    if compra.encerrada:
+        return _retorno_reenvio_finalizacao_compra(request, compra)
+
     from .models import ConciliacaoCompra
     if ConciliacaoCompra.objects.filter(compra=compra).exists():
         messages.warning(request, "Esta compra já possui conciliação auditada. Utilize Salvar correção na edição para preservar seus ajustes.")
@@ -14250,6 +14303,9 @@ def _compra_excluir_transacional(request, pk):
             Compra.objects.select_for_update().prefetch_related("itens__produto"),
             pk=pk,
         )
+
+        if compra.encerrada:
+            raise ValueError("Compra cancelada ou rascunho descartado deve permanecer no historico; exclusao bloqueada.")
 
         from .models import ConciliacaoCompra
         if ConciliacaoCompra.objects.filter(compra=compra).exists():
@@ -16574,6 +16630,7 @@ def _itens_revisao_precos_posterior():
     return ItemCompra.objects.filter(
         compra__revisao_precos_pendente=True,
         compra__status=Compra.STATUS_FINALIZADA,
+        compra__cancelada=False,
         preco_compra_anterior__isnull=False,
         revisao_preco_concluida=False,
     )
@@ -16656,7 +16713,7 @@ def revisao_precos_posterior_salvar(request):
             compra = Compra.objects.select_for_update().filter(pk=compra_id).first()
             if not compra:
                 return JsonResponse({"erro": "Compra nao encontrada."}, status=404)
-            if compra.status != Compra.STATUS_FINALIZADA or not compra.revisao_precos_pendente:
+            if compra.encerrada or compra.status != Compra.STATUS_FINALIZADA or not compra.revisao_precos_pendente:
                 return JsonResponse({"erro": "Compra sem revisao pendente."}, status=409)
             item = ItemCompra.objects.select_for_update().filter(pk=item_id, compra=compra).first()
             if not item:
@@ -28131,7 +28188,7 @@ def contas_pagar(request):
     fim_30 = hoje + timedelta(days=30)
 
     contas_base = (
-        ContaPagar.objects
+        ContaPagar.objects.exclude(compra_id__in=Compra.objects.filter(Q(cancelada=True) | Q(status=Compra.STATUS_CANCELADA)))
         .select_related("fornecedor", "compra")
         .prefetch_related(Prefetch("pagamentos", queryset=PagamentoContaPagar.objects.order_by("-data_pagamento", "-id")))
         .order_by("data_vencimento", "id")
