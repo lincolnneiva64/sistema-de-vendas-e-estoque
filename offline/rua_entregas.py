@@ -44,6 +44,7 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
     eventos=defaultdict(list)
     for ev in m.EventoVenda.objects.filter(venda_id__in=vendas_por_id,tipo_evento__in=(
         'observacao_offline','checklist_cliente_enviado','checklist_cliente_atualizado',EVENTO,CONFERENCIA,'conferencia_entrega_registrada','pendencia_parcial_corrigida',
+        'quantidade_item_alterada','item_adicionado_na_nota','produto_adicionado_na_nota',
         *TIPOS_ADMINISTRATIVOS)).order_by('-criado_em','-id').values(
             'id','venda_id','tipo_evento','descricao','canal','criado_em','usuario'):
         eventos[ev['venda_id']].append(ev)

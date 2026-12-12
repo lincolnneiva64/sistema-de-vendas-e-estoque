@@ -27,6 +27,11 @@ PUBLICAS = {'shell', 'sales_shell', 'revision_shell', 'versioned_asset', 'health
 
 # Unlisted commercial actions are restricted to active superusers. Never infer
 # authorization from is_staff, the URL prefix, selected employee or hidden UI.
+TRATAR_PENDENCIAS_ENTREGA = (
+    'estoque.view_entregarota', 'estoque.change_entregarotaitem',
+    'estoque.change_entregachecklistitem',
+)
+
 LEITURA = {
     'home': ('estoque.view_produto',), 'produto_detalhe': ('estoque.view_produto',),
     'verificar_produto': ('estoque.view_produto',),
@@ -34,6 +39,7 @@ LEITURA = {
     'clientes_autocomplete': ('estoque.view_cliente',),
     'vendas': ('estoque.view_venda', 'estoque.view_cliente', 'estoque.view_produto'),
     'consultar_vendas': ('estoque.view_venda',), 'venda_detalhe': ('estoque.view_venda',),
+    'venda_cancelar': ('estoque.change_venda',),
     'revisao_precos_posterior_pendentes': ('estoque.view_compra', 'estoque.view_produto'),
     'venda_editar_revisao': ('estoque.change_venda', 'estoque.view_cliente', 'estoque.view_produto'),
     'contas_receber': ('estoque.view_contareceber',),
@@ -47,12 +53,14 @@ LEITURA = {
     'compras_nova': ('estoque.add_compra',), 'fornecedores': ('estoque.view_fornecedor',),
     'contas_pagar': ('estoque.view_contapagar',),
     'entregas_dia': ('estoque.view_entregarota',),
+    'pendencias_entrega': TRATAR_PENDENCIAS_ENTREGA,
     'separacao_vendas_fila': ('estoque.view_separacaovenda',),
     'separacao_venda_detalhe': ('estoque.view_separacaovenda',),
     'entrega_rota_checklist': ('estoque.view_entregarota',),
     'entrega_rota_checklist_cliente': ('estoque.view_entregarota',),
 }
 ESCRITA = {
+    'pendencias_entrega': TRATAR_PENDENCIAS_ENTREGA,
     'home': ('estoque.change_produto',),
     'gravar_venda': ('estoque.add_venda', 'estoque.view_cliente', 'estoque.view_produto'),
     'venda_cancelar': ('estoque.change_venda',),
@@ -73,6 +81,10 @@ def requisitos(request, module, name):
     if module == 'offline.views' and name in {'online_sale', 'online_sale_result'}:
         return ('estoque.add_venda', 'estoque.view_cliente', 'estoque.view_produto')
     if module == 'estoque.views':
+        if name == 'vendas' and request.method in {'GET', 'HEAD'} and request.GET.get('pendencias_entrega') == '1':
+            return TRATAR_PENDENCIAS_ENTREGA
+        if name == 'entregas_dia' and request.method == 'POST' and request.POST.get('acao') == 'gestao_pendencia':
+            return TRATAR_PENDENCIAS_ENTREGA
         requirements = (LEITURA if request.method in {'GET', 'HEAD', 'OPTIONS'} else ESCRITA).get(name)
         # Creation permission never grants editing, deleting or financial corrections.
         if name == 'gravar_venda':

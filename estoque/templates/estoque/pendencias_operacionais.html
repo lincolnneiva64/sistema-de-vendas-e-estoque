@@ -57,7 +57,7 @@
     {% for pendencia in grupo.blocos %}
     <section>
       <p class="resolver-meta">{{ pendencia.motivo }}{% if grupo.blocos|length > 1 %} · Rota #{{ pendencia.bloco.rota_id }}{% endif %}</p>
-      {% if pendencia.permite_acao and request.user.is_superuser %}
+      {% if pendencia.permite_acao and pode_tratar_pendencias_entrega %}
       <form method="post" data-resolver-form>
         {% csrf_token %}
         <input type="hidden" name="bloco_id" value="{{ pendencia.bloco.id }}">
@@ -68,10 +68,11 @@
           <div class="resolver-acoes-principais">
           {% if not pendencia.entrega_parcial %}<button type="button" data-decisao="confirmar">Já foi entregue</button>
           <button type="button" data-decisao="reprogramar">Programar nova entrega</button>
-          {% endif %}{% with item=grupo.itens.0 %}{% if item.editor_url %}<a class="resolver-link resolver-corrigir" href="{{ item.editor_url }}">Corrigir nota de venda</a>{% endif %}{% endwith %}
+          {% endif %}{% if pendencia.editor_url %}<a class="resolver-link resolver-corrigir" href="{{ pendencia.editor_url }}">Corrigir nota de venda</a>{% endif %}
           </div>
           <div class="resolver-acoes-secundarias">
-          <button type="button" data-decisao="encerrar">Encerrar administrativamente</button>
+          {% if perms.estoque.change_venda %}<a class="resolver-link resolver-cancelar" style="background:#fff1f2;color:#9f1239;border-color:#fecdd3" href="{{ pendencia.cancelar_url }}">Cancelar nota de venda</a>{% endif %}
+          {% if request.user.is_superuser %}<button type="button" data-decisao="encerrar">Encerrar administrativamente</button>{% endif %}
           <button type="button" data-decisao="manter">Verificar depois</button>
           </div>
         </div>

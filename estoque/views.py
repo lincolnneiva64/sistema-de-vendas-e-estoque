@@ -1115,19 +1115,32 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False, inclu
         itens_rota = itens_rota.exclude(venda__cancelada=True).exclude(status=EntregaRotaItem.STATUS_CANCELADA)
     if venda_ids is not None:
         itens_rota = itens_rota.filter(venda_id__in=venda_ids)
-    # Filtrar no banco antes de trazer checklists: não reler todas as rotas
-    # ainda sem conferência nem entregas completas de todo o histórico.
+    # Filtrar antes de carregar checklists: preservar entregas anteriores em
+    # uso, sem reler planejamentos intocados e entregas completas do histórico.
     from django.db.models import Exists, OuterRef
     faltantes = EntregaChecklistItem.objects.filter(rota_item_id=OuterRef('pk'), entregue=False)
-    itens_rota = itens_rota.alias(tem_falta=Exists(faltantes)).filter(
+    from .services.gestao_pendencias_entrega import MARCO_OPERACIONAL, EVENTOS_ITENS, reconciliar_fila
+    checklists_existentes = EntregaChecklistItem.objects.filter(rota_item_id=OuterRef('pk'))
+    marcas_operacionais = checklists_existentes.filter(Q(carregado=True) | Q(entregue=True))
+    rota_em_entrega = EntregaRotaItem.objects.filter(rota_id=OuterRef('rota_id'), venda__cancelada=False).exclude(
+        status=EntregaRotaItem.STATUS_CANCELADA).filter(
+        Q(conferido_cliente=True) | Q(entrega_concluida=True) | Q(status__in=['entregue', 'parcial'])
+        | Q(observacao__contains=CHECKLIST_FASE_MARKERS['entrega']))
+    anterior_em_uso = Q(rota__data__gte=MARCO_OPERACIONAL, rota__data__lt=hoje_pendencias) & (
+        Q(tem_marcas=True) | Q(rota_iniciada=True)
+        | Q(observacao__contains=CHECKLIST_FASE_MARKERS['carregamento']))
+    itens_rota = itens_rota.alias(tem_falta=Exists(faltantes), tem_checklist=Exists(checklists_existentes),
+        tem_marcas=Exists(marcas_operacionais), rota_iniciada=Exists(rota_em_entrega)).filter(
         Q(status__in=['parcial', 'cancelada']) | Q(tem_falta=True)
+        | (anterior_em_uso & Q(tem_checklist=False))
     ).filter(Q(is_pendencia=True) | Q(conferido_cliente=True) | Q(entrega_concluida=True)
-             | Q(status__in=['parcial', 'cancelada']) | Q(observacao__contains=CHECKLIST_FASE_MARKERS['entrega']))
+             | Q(status__in=['parcial', 'cancelada']) | Q(observacao__contains=CHECKLIST_FASE_MARKERS['entrega'])
+             | anterior_em_uso)
     from .services.checklist_entrega import preparar_quantidades
     itens_rota = list(itens_rota)
     eventos_fila = list(EventoVenda.objects.filter(venda_id__in={b.venda_id for b in itens_rota},
         tipo_evento__in=('conferencia_entrega_registrada','pendencia_parcial_corrigida',
-            'gestao_pendencia_entrega','reentrega_checklist_registrado')).values('id','descricao','tipo_evento')) if itens_rota else []
+            'gestao_pendencia_entrega','reentrega_checklist_registrado', *EVENTOS_ITENS)).values('id','venda_id','descricao','tipo_evento','criado_em')) if itens_rota else []
     preparar_quantidades(itens_rota,eventos=eventos_fila)
     for item_rota in itens_rota:
         blocos_fila[item_rota.pk] = item_rota
@@ -1149,10 +1162,11 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False, inclu
                 EntregaRotaItem.STATUS_CANCELADA,
             }
         )
-        if not entrega_processada and not (item_rota.is_pendencia and itens_pendentes):
+        entrega_anterior = item_rota.rota.data < hoje_pendencias
+        if not entrega_processada and not entrega_anterior and not (item_rota.is_pendencia and itens_pendentes):
             continue
 
-        if not itens_pendentes and item_rota.status not in {
+        if not itens_pendentes and not (entrega_anterior and not checklists) and item_rota.status not in {
             EntregaRotaItem.STATUS_PARCIAL,
             EntregaRotaItem.STATUS_CANCELADA,
         }:
@@ -1238,6 +1252,7 @@ def listar_pendencias_entrega(limite=None, *, incluir_regularizadas=False, inclu
         pendencia['sugerivel'] = (not b.is_pendencia or pk in aguardando) and not b.tem_parciais
     if not incluir_regularizadas:
         pendencias = filtrar_regularizadas(pendencias)
+        pendencias = reconciliar_fila(pendencias, blocos_fila, eventos_fila)
     return pendencias[:limite] if limite else pendencias
 
 
@@ -1248,7 +1263,8 @@ def pendencias_sugeriveis_entrega():
 def listar_pendencias_resolvidas_entrega(limite=None, filtros=None):
     filtros = filtros or {}
     eventos = (
-        EventoVenda.objects.filter(tipo_evento__in=("pendencia_removida_da_nota", "pendencia_parcial_corrigida"))
+        EventoVenda.objects.filter(Q(tipo_evento__in=("pendencia_removida_da_nota", "pendencia_parcial_corrigida"))
+            | Q(tipo_evento='venda_cancelada', descricao__contains='Origem: pendencia de entrega, bloco #'))
         .select_related("venda", "venda__cliente")
         .order_by("-criado_em", "-id")
     )
@@ -1293,6 +1309,12 @@ def listar_pendencias_resolvidas_entrega(limite=None, filtros=None):
     pendencias = []
     for evento, rota_id in dados_eventos:
         descricao = evento.descricao or ""
+        if evento.tipo_evento == 'venda_cancelada':
+            pendencias.append(dict(id=evento.pk, cliente=evento.venda.cliente.nome if evento.venda.cliente else 'Consumidor',
+                venda=evento.venda, rota=rotas.get(rota_id), rota_id=rota_id, data=evento.criado_em,
+                produto='', quantidade='', unidade='', status='Resolvida', resolucao='Nota de venda cancelada',
+                resumo_resolucao='Nota de venda cancelada. '+descricao, documental=True))
+            continue
         if evento.tipo_evento == 'pendencia_parcial_corrigida':
             d=json.loads(descricao)
             pendencias.append(dict(id=evento.pk,cliente=evento.venda.cliente.nome if evento.venda.cliente else 'Consumidor',
@@ -1449,6 +1471,9 @@ def item_venda_ids_pendencia_origem(item_rota, *, checklists_por_origem=None):
 
     if checklists_por_origem is not None:
         return {checklist.item_venda_id for checklist in checklists_por_origem.get(origem.pk, ())}
+    existentes = getattr(origem, '_prefetched_objects_cache', {}).get('checklist_itens')
+    if existentes is not None:
+        return {checklist.item_venda_id for checklist in existentes}
     return set(origem.checklist_itens.values_list("item_venda_id", flat=True))
 
 
@@ -11562,6 +11587,15 @@ def compras_lista_fornecedor_cancelar(request, pk):
     return redirect("estoque:compras_listas_fornecedor")
 
 
+def _valor_cobrado_compra(compra):
+    """Leitura do plano financeiro existente, sem substituir o total comercial."""
+    if _compra_pagamento_a_prazo(compra.tipo_pagamento):
+        origem = compra.lista_fornecedor if compra.lista_fornecedor_id else compra
+        if origem.valor_nota_boleto is not None:
+            return origem.valor_nota_boleto
+    return compra.total
+
+
 def compras_lista(request):
     historico_canceladas = request.GET.get("historico") == "canceladas"
     compra_filtro = request.GET.get("compra", "").strip().lstrip("#")
@@ -11572,7 +11606,7 @@ def compras_lista(request):
     financeiro_filtro = request.GET.get("financeiro", "").strip()
 
     compras = (
-        Compra.objects.select_related("fornecedor").prefetch_related("contas_pagar")
+        Compra.objects.select_related("fornecedor", "lista_fornecedor").prefetch_related("contas_pagar")
         .annotate(
             total_itens_calculado=Coalesce(
                 Sum("itens__valor_total"),
@@ -11636,7 +11670,8 @@ def compras_lista(request):
         total_calculado = compra.total_itens_calculado
         if total_calculado is None:
             total_calculado = Decimal("0.00")
-        compra.total_lista = total_calculado.quantize(Decimal("0.01"))
+        compra.total_lista = (_valor_cobrado_compra(compra) if _compra_pagamento_a_prazo(compra.tipo_pagamento)
+                              else total_calculado).quantize(Decimal("0.01"))
         compra.situacao_financeira_texto, compra.situacao_financeira_classe = (
             _situacao_financeira_compra_lista(compra, hoje)
         )
@@ -12985,7 +13020,7 @@ def compra_produto_rapido(request, pk):
 
 def compras_detalhe(request, pk):
     compra = get_object_or_404(
-        Compra.objects.select_related("fornecedor").prefetch_related(
+        Compra.objects.select_related("fornecedor", "lista_fornecedor").prefetch_related(
             "itens__produto",
             Prefetch(
                 "contas_pagar",
@@ -12996,6 +13031,9 @@ def compras_detalhe(request, pk):
         ),
         pk=pk,
     )
+    compra.valor_cobrado_exibicao = _valor_cobrado_compra(compra)
+    compra.diferenca_exibicao = (compra.valor_cobrado_exibicao - (compra.total_produtos or compra.total)
+        if _compra_pagamento_a_prazo(compra.tipo_pagamento) else compra.ajuste_total)
     contas_pagar = _contas_pagar_da_compra(compra)
     for conta in contas_pagar:
         conta.total_pago_detalhe = _total_pago_conta_pagar(conta)
@@ -16894,6 +16932,9 @@ def _paineis_vendas(request):
 
 def vendas(request):
     if request.GET.get('pendencias_entrega') == '1':
+        from .services.gestao_pendencias_entrega import pode_tratar
+        if not pode_tratar(request.user):
+            return JsonResponse({'erro': 'Sua conta nao esta autorizada a tratar entregas.'}, status=403)
         from .services.pendencias_operacionais import resumo
         response = JsonResponse(resumo())
         response['Cache-Control'] = 'private, no-store'
@@ -21914,7 +21955,8 @@ def entregas_dia(request):
     )
     from .services.andamento_entregas import preparar_andamento
     preparar_andamento(rotas)
-    gestao.preparar_cards(rotas)
+    pendencias_operacionais = listar_pendencias_entrega()
+    gestao.preparar_cards(rotas, pendencias=pendencias_operacionais)
     planejamento.historico_substituicoes(rotas)
     for rota in rotas:
         itens = [item_rota for item_rota in rota.itens.all() if historico or entrega_rota_item_ativo(item_rota)]
@@ -21927,7 +21969,6 @@ def entregas_dia(request):
         rota.pode_excluir = not getattr(rota,'tem_reprogramacoes',False) and not any(b.is_pendencia for b in rota.itens.all()) and rota_pode_ser_excluida(rota)
         rota.pode_editar = rota.pode_excluir and not any(b.is_pendencia for b in rota.itens.all())
 
-    pendencias_operacionais = listar_pendencias_entrega()
     sugestoes = [p for p in pendencias_operacionais if p.get("id") and p['sugerivel']]
     selecionadas_pendencias = set(dados_planejamento.getlist('pendencias_rota'))
     for sugestao in sugestoes:
@@ -24683,10 +24724,13 @@ def venda_cancelar(request, pk):
         pk=pk,
     )
     retorno_url = _url_retorno_segura(request)
+    origem_id = request.GET.get('origem_pendencia', '')
+    origem_pendencia = (EntregaRotaItem.objects.filter(pk=origem_id, venda=venda).only('id','rota_id').first()
+        if origem_id.isdigit() and retorno_url else None)
     detalhe_url = reverse("estoque:venda_detalhe", kwargs={"pk": venda.pk})
     if venda.cancelada:
         messages.warning(request, "Esta venda ja esta cancelada.")
-        return redirect(_url_com_retorno(detalhe_url, retorno_url))
+        return redirect(retorno_url if origem_pendencia else _url_com_retorno(detalhe_url, retorno_url))
 
     conta_receber = _conta_receber_da_venda(venda)
     recebimentos_count = conta_receber.recebimentos.count() if conta_receber else 0
@@ -24776,7 +24820,7 @@ def venda_cancelar(request, pk):
                     )
                     if venda.cancelada:
                         messages.warning(request, "Esta venda ja esta cancelada.")
-                        return redirect(_url_com_retorno(detalhe_url, retorno_url))
+                        return redirect(retorno_url if origem_pendencia else _url_com_retorno(detalhe_url, retorno_url))
 
                     conta_receber = _conta_receber_da_venda(venda)
                     recebimentos_count = conta_receber.recebimentos.count() if conta_receber else 0
@@ -24870,6 +24914,8 @@ def venda_cancelar(request, pk):
                             f"{resumo_estoque} "
                             "Conta a receber vinculada cancelada/zerada quando existente. "
                             f"{resumo_separacao}"
+                            + (f" Origem: pendencia de entrega, bloco #{origem_pendencia.pk}, rota #{origem_pendencia.rota_id}."
+                               if origem_pendencia else "")
                         ),
                         canal="sistema",
                         usuario=responsavel_cancelamento,
@@ -24881,7 +24927,7 @@ def venda_cancelar(request, pk):
                 return redirect(_url_com_retorno(detalhe_url, retorno_url))
 
             messages.success(request, "Venda marcada como CANCELADA / VENDA NAO REALIZADA.")
-            return redirect(_url_com_retorno(detalhe_url, retorno_url))
+            return redirect(retorno_url if origem_pendencia else _url_com_retorno(detalhe_url, retorno_url))
 
     return render(
         request,

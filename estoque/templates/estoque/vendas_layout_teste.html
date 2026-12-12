@@ -1902,7 +1902,7 @@ td:first-child {
         <div class="topo-venda">
         <div class="titulo-venda">
           <h2>Vendas</h2>
-          {% if request.user.is_superuser and not rua_shell %}
+          {% if pode_tratar_pendencias_entrega and not rua_shell %}
           <aside id="avisoPendenciasEntrega" class="aviso-entrega-cabecalho" hidden role="status">
             <strong data-entregas-texto></strong>
             <a href="{% url 'estoque:pendencias_entrega' %}">Resolver</a>
@@ -2896,8 +2896,10 @@ window.addEventListener('DOMContentLoaded', function () {
     if(!box||window.ModoRua?.ativo||consultando)return;
     consultando=true;
     try{const r=await fetch('/vendas/?pendencias_entrega=1',{credentials:'same-origin',cache:'no-store'});
-      if(!r.ok)return;const d=await r.json();box.hidden=!d.total;
-      box.querySelector('[data-entregas-texto]').textContent=d.total+(d.total===1?' pendência de entrega':' pendências de entrega');
+      if(!r.ok)return;const d=await r.json();box.hidden=!(d.total||d.programadas);
+      box.querySelector('[data-entregas-texto]').textContent=d.total
+        ? d.total+(d.total===1?' pendência de entrega':' pendências de entrega')+(d.programadas?' · '+d.programadas+' programada(s)':'')
+        : d.programadas+(d.programadas===1?' reentrega programada':' reentregas programadas');
     }catch{}finally{consultando=false;}
   }
   window.addEventListener('pageshow',event=>{if(event.persisted)atualizar();});

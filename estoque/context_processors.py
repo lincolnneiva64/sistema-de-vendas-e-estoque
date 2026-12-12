@@ -20,6 +20,7 @@ LOCAL_LINK_HINT = (
 
 
 def ambiente_sistema(request):
+    from .services.gestao_pendencias_entrega import pode_tratar
     online_url = getattr(settings, "SISTEMA_ONLINE_URL", "https://sistema-de-vendas-e-estoque.onrender.com").rstrip("/")
 
     if not request:
@@ -49,6 +50,7 @@ def ambiente_sistema(request):
         local_aviso = LOCAL_LINK_HINT
 
     return {
+        "pode_tratar_pendencias_entrega": pode_tratar(getattr(request, 'user', None)),
         "clientes_consumo_proprio_ids": sorted(CLIENTES_CONSUMO_PROPRIO_IDS),
         "offline_environment_id": getattr(settings, "OFFLINE_ENVIRONMENT_ID", "") or host.lower(),
         "offline_suspended": getattr(settings, "OFFLINE_SUSPENDED", False),

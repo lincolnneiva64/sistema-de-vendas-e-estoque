@@ -1,13 +1,19 @@
 {
-  "published_commit": "e9a248cbf7d61b620322ba293e8c5e66bef5c27f",
+  "published_commit": "4fdaf2574d5724cf6d0cbacc0886721ee49d612d",
   "reviewed_changes": {
-    "estoque/models.py": "89070dec179e6308e78178687b423677751010b2c6e0d58f9930f35fb0e7f93a",
-    "estoque/services/compras_origem_consulta.py": "35d040759341890034e8e5c1da7dad8a33c3f4897e048aab0ab2b864dc6b9abc",
-    "estoque/templates/estoque/compras_detalhe.html": "cc2173c17b56ce164616e7090cade4161827cb30be4d4780bec6747b1022766f",
-    "estoque/templates/estoque/compras_lista.html": "ee98de1cb35f1e767f509931cb53bb3f9606545c318bf5b0a996a3fd46787358",
-    "estoque/tests_consulta_origem_desktop.py": "5c376c6844dfebbead807b6c1514051c7d312925befd9b169155e13b6fd54665",
-    "estoque/views.py": "36aff4a102bf2f9e25b44d732c5a417fe4a82ea8734e30f8c9979733dc7cb344",
-    "estoque/tests_compras_canceladas.py": "4bff0134e6f9b7814e1d393693bb2caf18dc0777fbf8329ee22d45e7b7da544e"
+    "estoque/context_processors.py": "dec197cc3e529d17e10cbbe60168291eb8a4aa04a9ce4aa9bf90cc9c23e31ad3",
+    "estoque/services/gestao_pendencias_entrega.py": "6c705ca7222cfdca9c32b746dcbbee32841a39342d06820433155d75dcd5a956",
+    "estoque/services/pendencias_operacionais.py": "169f516c585499ff7e78fb5b6b2379915098376e98874da9897ea80aa8ac1e0a",
+    "estoque/templates/estoque/compras_detalhe.html": "f3b576f8927726d586504fb5bdf2e10358a43207caa4281f3406a200bb838c72",
+    "estoque/templates/estoque/includes/rota_pendencias.html": "34241e568a3227fb53c22757138b684251d234e8e16532bf2d506630060d2bf0",
+    "estoque/templates/estoque/pendencias_operacionais.html": "655416fd3694d3468af8f3a7689ff14e8d5f03b111caa181c56da57949484588",
+    "estoque/templates/estoque/vendas_layout_teste.html": "61c6be369f2edf6aeb004643aa4fd481f6afc9a1b5bcada198413e036f4840f6",
+    "estoque/views.py": "38eb85d48c0fee0fcef47b3a80d051f5f0f3c0450e0efc551a39aef99b181f98",
+    "offline/rua_entregas.py": "3bcca6f5cc8b81f16a70a106534b87e640abac8757579756b5a18fd83aaabef0",
+    "sistema/acesso.py": "af6c89db89bd30f46e62d15e38f10cec430ddeace7cfc5dc4f7bf8195b9b62d9",
+    "estoque/tests_aviso_pendencias_atrasadas.py": "c16ea2f27f79beb177b5513eb0b8c4011302dba771dd92668312625e600c655b",
+    "estoque/tests_compra_valor_exibicao.py": "0c6a518b1399016c5d754828c10c0edb4138aae91a8f71443bd092efa2b65cf7",
+    "estoque/tests_marco_operacional_entregas.py": "3ff3f9cbd1810132fbd51272b1413b51fb3dd808d32b86683d90dfcd30911e4b"
   },
   "reviewed_deletions": {}
 }

@@ -6,6 +6,7 @@
   {% if rota.andamento.corrigidas_documentalmente %}<p>{{ rota.andamento.corrigidas_documentalmente }} pendência(s) resolvida(s) por correção da nota à quantidade entregue, sem confirmação de entrega integral da quantidade original.</p>{% endif %}
   {% endif %}
   <p class="entrega-pendencias-feedback" role="status" aria-live="polite" data-gestao-feedback></p>
+  {% if rota.historicas_sem_conferencia %}<p>{{ rota.historicas_sem_conferencia }} registro(s) histórico(s) sem conferência, preservados fora do acompanhamento iniciado em 11/12/2026.</p>{% endif %}
   {% for pendencia in rota.pendencias_cards %}
     {% if forloop.counter == 4 %}<details class="entrega-pendencias-todas"><summary>Ver todas as pendências ({{ rota.pendencias_cards|length }})</summary>{% endif %}
     <article class="entrega-pendencia" data-pendencia-bloco="{{ pendencia.bloco.id }}">
@@ -13,7 +14,9 @@
       <p>{{ pendencia.motivo|linebreaksbr }}</p>
       {% if pendencia.aguardando_rota %}<p class="entrega-pendencia-reprogramada">Programada para a próxima rota correspondente — aguardando inclusão na rota.</p>{% endif %}
       {% if pendencia.reprogramada %}<p class="entrega-pendencia-reprogramada">Reprogramada para {{ pendencia.reprogramada.rota.data|date:'d/m/Y' }} — rota #{{ pendencia.reprogramada.rota_id }}. A programação anterior permanece no histórico. <a href="{% url 'estoque:entregas_dia' %}?data={{ pendencia.reprogramada.rota.data|date:'Y-m-d' }}#rota-{{ pendencia.reprogramada.rota_id }}">Ver entrega reprogramada</a></p>{% endif %}
-      {% if pendencia.permite_acao and request.user.is_superuser and not rua_shell and not somente_leitura %}
+      {% if pendencia.permite_acao and pode_tratar_pendencias_entrega and not rua_shell and not somente_leitura %}
+      {% if pendencia.editor_url %}<a class="entregas-btn soft" href="{{ pendencia.editor_url }}">Corrigir nota de venda</a>{% endif %}
+      {% if perms.estoque.change_venda %}<a class="entregas-btn danger" href="{{ pendencia.cancelar_url }}">Cancelar nota de venda</a>{% endif %}
       <details><summary>Tratar esta pendência</summary>
         <form method="post" action="{% url 'estoque:entregas_dia' %}" data-gestao-pendencia>
           {% csrf_token %}

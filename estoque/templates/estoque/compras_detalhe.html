@@ -761,11 +761,11 @@
       </div>
       <div class="nota-compra-total">
         Ajuste/Diferen&ccedil;a:
-        <span>R$ {{ compra.ajuste_total|default:"0.00" }}</span>
+        <span>R$ {{ compra.diferenca_exibicao }}</span>
       </div>
       <div class="nota-compra-total">
         Total cobrado:
-        <span>R$ {{ compra.total }}</span>
+        <span>R$ {{ compra.valor_cobrado_exibicao }}</span>
       </div>
     </section>
   </div>
@@ -956,7 +956,7 @@
     </div>
     <div class="nota-compra-modal-corpo">
       Fornecedor: <strong>{{ compra.fornecedor.nome|default:"Fornecedor nao informado" }}</strong><br>
-      Total: <strong>R$ {{ compra.total }}</strong>
+      Total: <strong>R$ {{ compra.valor_cobrado_exibicao }}</strong>
 </div>
     <div class="nota-compra-modal-acoes">
       <button type="button" class="nota-compra-btn secundario" id="btnCancelarExcluirCompraDetalhe">Cancelar</button>

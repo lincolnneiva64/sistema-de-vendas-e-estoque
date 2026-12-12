@@ -4,7 +4,7 @@ from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.core import signing
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import JsonResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -41,7 +41,7 @@ def grupos(pendencias=None):
         rota._prefetched_objects_cache = {'itens': por_rota[pk]}
     from .andamento_entregas import preparar_andamento
     preparar_andamento(rotas.values())
-    gestao.preparar_cards(rotas.values())
+    gestao.preparar_cards(rotas.values(), pendencias=pendencias)
     checks = {c.pk: c for b in blocos for c in b.checklist_itens.all()}
     por_nota = defaultdict(list)
     por_bloco = {b.pk: b for b in blocos}
@@ -61,6 +61,7 @@ def grupos(pendencias=None):
         for b in por_nota[grupo['venda'].pk]:
             p = next((p for p in b.rota.pendencias_cards if p['bloco'].pk == b.pk), None)
             if p:
+                p.update(gestao.acoes_nota(b, list(b.checklist_itens.all()), reverse('estoque:pendencias_entrega')))
                 grupo['blocos'].append(p)
         grupo['programada'] = all(p['programada'] for p in grupo['itens'])
         grupo['aguardando_rota'] = grupo['programada'] and any(p['aguardando_rota'] for p in grupo['itens'])
@@ -73,13 +74,16 @@ def resumo():
     from estoque.views import listar_pendencias_entrega
     ps = listar_pendencias_entrega()
     atencao = [p for p in ps if not p['programada']]
-    return dict(total=len({p['venda'].pk for p in atencao}),
+    notas_atencao = {p['venda'].pk for p in atencao}
+    return dict(total=len(notas_atencao),
         mais_antiga=min((p['data'] for p in atencao), default=None),
-        programadas=len({p['venda'].pk for p in ps if p['programada']}),
+        programadas=len({p['venda'].pk for p in ps if p['programada']} - notas_atencao),
         url=reverse('estoque:pendencias_entrega'))
 
 
 def pagina(request):
+    if not gestao.pode_tratar(request.user):
+        raise PermissionDenied
     if request.method == 'POST':
         try:
             resultado = gestao.executar(usuario=request.user, post=request.POST)
