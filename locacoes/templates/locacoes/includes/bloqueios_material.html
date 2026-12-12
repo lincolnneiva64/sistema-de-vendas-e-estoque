@@ -1,0 +1,7 @@
+<section id="bloqueiosMaterial" role="status" style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:12px;margin:12px 0;color:#9a3412" {% if not bloqueios_material %}hidden{% endif %}>
+  <strong>Material bloqueado por recolhimentos não regularizados</strong>
+  <p style="margin:4px 0">Confirme as quantidades e o estado do material para liberar a disponibilidade. Encerrar uma tarefa administrativamente não confirma o retorno.</p>
+  <ul id="bloqueiosMaterialLista" style="margin:4px 0">
+    {% for bloqueio in bloqueios_material %}<li><a href="{% url 'locacoes:registrar_devolucao' bloqueio.id %}">#{{ bloqueio.id }} — {{ bloqueio.cliente }}: {{ bloqueio.mesas }} mesas / {{ bloqueio.cadeiras }} cadeiras{% if bloqueio.administrativo %} — encerrado administrativamente; conferir devolução{% else %} — recolhimento atrasado{% endif %}</a></li>{% endfor %}
+  </ul>
+</section>

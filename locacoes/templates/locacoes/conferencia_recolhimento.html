@@ -335,7 +335,8 @@
     <header class="topo">
       <div class="topo-linha">
         <div>
-          <h1>Checklist de recolhimento</h1>
+          <h1>{% if regularizacao_administrativa %}Regularizar material já recolhido{% else %}Checklist de recolhimento{% endif %}</h1>
+          {% if regularizacao_administrativa %}<p>Confirmação atual no depósito. O histórico administrativo permanece preservado. Este registro não informa uma data histórica nem uma nova viagem de recolhimento.</p>{% endif %}
 
           <p class="subtitulo">
             Locação #{{ locacao.id }} -
@@ -531,7 +532,7 @@
             id="botao-confirmar"
             type="submit"
           >
-            Confirmar recolhimento
+            {% if regularizacao_administrativa %}Confirmar material já recolhido{% else %}Confirmar recolhimento{% endif %}
           </button>
         </form>
       </section>
@@ -804,7 +805,7 @@
       });
       window.addEventListener('pageshow', function () {
         confirmando = false;
-        if (botao) botao.textContent = 'Confirmar recolhimento';
+        if (botao) botao.textContent = '{% if regularizacao_administrativa %}Confirmar material já recolhido{% else %}Confirmar recolhimento{% endif %}';
         atualizarResultado();
       });
       if (botao) botao.dataset.confirmacaoPronta = 'true';

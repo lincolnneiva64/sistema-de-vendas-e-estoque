@@ -599,6 +599,27 @@ class Locacao(models.Model):
         return {"mesas": mesas, "cadeiras": cadeiras}
 
     @classmethod
+    def bloqueios_recolhimento(cls, locacoes_rua=None):
+        agora = timezone.localtime()
+        if locacoes_rua is None:
+            locacoes_rua = cls.locacoes_com_material_na_rua().select_related('cliente').prefetch_related('tarefas_operacionais').filter(
+                models.Q(data_prevista_devolucao__lt=agora.date())
+                | models.Q(data_prevista_devolucao=agora.date(), horario_previsto_devolucao__lte=agora.time())
+                | models.Q(tarefas_operacionais__tipo='recolhimento', tarefas_operacionais__status='resolvida_admin')).distinct()
+        bloqueios = []
+        for locacao in locacoes_rua:
+            admin = any(t.tipo == 'recolhimento' and t.status == 'resolvida_admin' for t in locacao.tarefas_operacionais.all())
+            _, fim = cls.intervalo_reserva(locacao.data_entrega, locacao.data_prevista_devolucao,
+                locacao.horario_entrega, locacao.horario_previsto_devolucao)
+            if not admin and fim > agora:
+                continue
+            pendente = cls.material_pendente_na_rua(locacao)
+            if any(pendente.values()):
+                bloqueios.append(dict(id=locacao.pk, cliente=locacao.nome_contratante,
+                    administrativo=admin, **pendente))
+        return bloqueios
+
+    @classmethod
     def quadro_disponibilidade(
         cls,
         data_referencia,
@@ -606,6 +627,9 @@ class Locacao(models.Model):
         configuracao=None,
         locacoes_rua=None,
         data_prevista_devolucao=None,
+        horario_entrega=None,
+        horario_previsto_devolucao=None,
+        calcular_periodo=True,
     ):
         configuracao = configuracao or ConfiguracaoLocacao.obter()
         if locacoes_rua is None:
@@ -619,10 +643,20 @@ class Locacao(models.Model):
                 if not excluir_id or locacao.pk != excluir_id
             ]
 
+        locacoes_rua = list(locacoes_rua)
+        models.prefetch_related_objects(locacoes_rua, 'tarefas_operacionais', 'cliente')
+        bloqueios = cls.bloqueios_recolhimento(locacoes_rua)
+        bloqueados_ids = {b['id'] for b in bloqueios}
+        inicio = None
+        if calcular_periodo:
+            inicio, _ = cls.intervalo_reserva(data_referencia, data_prevista_devolucao or data_referencia,
+                horario_entrega, horario_previsto_devolucao)
         previsto = {"mesas": 0, "cadeiras": 0}
         for locacao in locacoes_rua:
             pendente = cls.material_pendente_na_rua(locacao)
-            if locacao.data_prevista_devolucao <= data_referencia:
+            _, retorno = cls.intervalo_reserva(locacao.data_entrega, locacao.data_prevista_devolucao,
+                locacao.horario_entrega, locacao.horario_previsto_devolucao)
+            if inicio and locacao.pk not in bloqueados_ids and timezone.now() < retorno <= inicio:
                 previsto["mesas"] += pendente["mesas"]
                 previsto["cadeiras"] += pendente["cadeiras"]
 
@@ -644,12 +678,14 @@ class Locacao(models.Model):
             pendente = cls.material_pendente_na_rua(locacao)
             for chave in rua_total:
                 rua_total[chave] += pendente[chave]
-        reservas = cls.reservados_no_periodo(data_referencia,
-            data_prevista_devolucao or data_referencia, excluir_id=excluir_id, locacoes_rua=[])
-        estoque_agora = linha(
-            int(configuracao.total_mesas or 0) - rua_total["mesas"] - reservas["mesas"],
-            int(configuracao.total_cadeiras or 0) - rua_total["cadeiras"] - reservas["cadeiras"],
+        fisico_deposito = linha(
+            int(configuracao.total_mesas or 0) - rua_total["mesas"],
+            int(configuracao.total_cadeiras or 0) - rua_total["cadeiras"],
         )
+        disponibilidade = cls.disponibilidade_periodo(data_referencia, data_prevista_devolucao or data_referencia,
+            excluir_id=excluir_id, configuracao=configuracao, locacoes_rua=locacoes_rua,
+            horario_entrega=horario_entrega, horario_previsto_devolucao=horario_previsto_devolucao) if calcular_periodo else None
+        estoque_agora = linha(disponibilidade['disponivel_mesas'], disponibilidade['disponivel_cadeiras']) if disponibilidade else None
         # Entregas ainda comprometidas no dia civil atual, sem inferir
         # execucao a partir do status de tarefas administrativas.
         entregas = cls.objects.filter(
@@ -672,13 +708,16 @@ class Locacao(models.Model):
             previsto["mesas"],
             previsto["cadeiras"],
         )
-        potencial_data = linha(
-            estoque_agora["mesas"] + previsto_recolher["mesas"],
-            estoque_agora["cadeiras"] + previsto_recolher["cadeiras"],
-        )
+        potencial_data = estoque_agora.copy() if estoque_agora is not None else None
 
         return {
             "estoque_agora": estoque_agora,
+            "patrimonio_total": linha(configuracao.total_mesas, configuracao.total_cadeiras),
+            "material_alugado": linha(**rua_total),
+            "fisico_deposito": fisico_deposito,
+            "disponibilidade_periodo": disponibilidade,
+            "bloqueado_recolhimento": linha(sum(b['mesas'] for b in bloqueios), sum(b['cadeiras'] for b in bloqueios)),
+            "bloqueios": bloqueios,
             "entregar_hoje": entregar_hoje,
             "previsto_recolher": previsto_recolher,
             "potencial_data": potencial_data,
@@ -2306,7 +2345,7 @@ class ConferenciaRecolhimentoLocacao(models.Model):
         super().save(*args, **kwargs)
 
     @classmethod
-    def registrar(cls, tarefa, dados):
+    def registrar(cls, tarefa, dados, *, regularizacao_administrativa=False):
         agora = timezone.now()
 
         with transaction.atomic():
@@ -2335,7 +2374,8 @@ class ConferenciaRecolhimentoLocacao(models.Model):
                     "Esta tarefa nao corresponde a um recolhimento."
                 )
 
-            if not tarefa.pendente_operacional:
+            regularizando = regularizacao_administrativa and tarefa.status == TarefaOperacionalLocacao.STATUS_RESOLVIDA_ADMIN
+            if not tarefa.pendente_operacional and not regularizando:
                 raise ValidationError(
                     "Este recolhimento ja foi concluido."
                 )
@@ -2468,7 +2508,8 @@ class ConferenciaRecolhimentoLocacao(models.Model):
                     f"{previsto['cadeiras']} cadeira(s)."
                 ),
                 (
-                    f"Recolhido em bom estado agora: "
+                    ('Confirmado em bom estado nesta regularização: ' if regularizando else 'Recolhido em bom estado agora: ')
+                    +
                     f"{atuais['boa_mesas']} mesa(s) e "
                     f"{atuais['boa_cadeiras']} cadeira(s)."
                 ),
@@ -2647,14 +2688,14 @@ class ConferenciaRecolhimentoLocacao(models.Model):
                     "checklist detalhado."
                 )
 
-            tarefa.save(update_fields=[
-                "status",
-                "data_agendada",
-                "horario_agendado",
-                "confirmado_em",
-                "confirmado_por",
-                "atualizado_em",
-            ])
+            if not regularizando:
+                tarefa.save(update_fields=[
+                    "status", "data_agendada", "horario_agendado",
+                    "confirmado_em", "confirmado_por", "atualizado_em",
+                ])
+            else:
+                descricao += (' Conferência posterior ao encerramento administrativo, preservado no histórico. '
+                    'Confirmação atual das quantidades; horário histórico do recolhimento não informado.')
 
             locacao._permitir_alterar_status = True
             locacao.save(

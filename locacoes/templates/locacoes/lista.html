@@ -456,6 +456,7 @@
 <body>
   {% include 'estoque/includes/sessao_usuario.html' %}
   <main class="page"{% if request.user.is_authenticated %} data-consulta-atalhos{% endif %}>
+    {% include 'locacoes/includes/bloqueios_material.html' %}
     {% include 'estoque/includes/atalhos_consultas.html' %}
     <header class="top">
       <div>

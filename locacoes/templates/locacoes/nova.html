@@ -172,6 +172,13 @@
       color: #166534;
     }
 
+    .disponibilidade-topo-linha.patrimonio span:first-child,
+    .disponibilidade-topo-linha.patrimonio strong { color: #1e3a5f; }
+    .disponibilidade-topo-linha.patrimonio span:first-child::before { background: #1e3a5f; }
+    .disponibilidade-topo-linha.alugado span:first-child,
+    .disponibilidade-topo-linha.alugado strong { color: #c2410c; }
+    .disponibilidade-topo-linha.alugado span:first-child::before { background: #f97316; }
+
     .disponibilidade-topo-linha.estoque span:first-child::before {
       background: #22c55e;
     }
@@ -606,12 +613,28 @@
           Disponibilidade - data da entrega
         </div>
         <div class="disponibilidade-topo-linhas">
-          <div class="disponibilidade-topo-linha estoque">
-            <span>Disponíveis agora</span>
+          <div class="disponibilidade-topo-linha patrimonio">
+            <span>Patrimônio total cadastrado</span>
             <div class="disponibilidade-topo-valores">
-              <strong id="resumoEstoqueJogos">0</strong> jogos |
-              <strong id="resumoEstoqueMesas">0</strong> mesas |
-              <strong id="resumoEstoqueCadeiras">0</strong> cadeiras
+              <strong id="resumoPatrimonioJogos">{% if quadro_inicial %}{{ quadro_inicial.patrimonio_total.jogos }}{% else %}—{% endif %}</strong> jogos |
+              <strong id="resumoPatrimonioMesas">{% if quadro_inicial %}{{ quadro_inicial.patrimonio_total.mesas }}{% else %}—{% endif %}</strong> mesas |
+              <strong id="resumoPatrimonioCadeiras">{% if quadro_inicial %}{{ quadro_inicial.patrimonio_total.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
+            </div>
+          </div>
+          <div class="disponibilidade-topo-linha alugado">
+            <span>Material atualmente alugado</span>
+            <div class="disponibilidade-topo-valores">
+              <strong id="resumoAlugadoJogos">{% if quadro_inicial %}{{ quadro_inicial.material_alugado.jogos }}{% else %}—{% endif %}</strong> jogos |
+              <strong id="resumoAlugadoMesas">{% if quadro_inicial %}{{ quadro_inicial.material_alugado.mesas }}{% else %}—{% endif %}</strong> mesas |
+              <strong id="resumoAlugadoCadeiras">{% if quadro_inicial %}{{ quadro_inicial.material_alugado.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
+            </div>
+          </div>
+          <div class="disponibilidade-topo-linha estoque">
+            <span>Disponível fisicamente no depósito</span>
+            <div class="disponibilidade-topo-valores">
+              <strong id="resumoEstoqueJogos">{% if quadro_inicial %}{{ quadro_inicial.fisico_deposito.jogos }}{% else %}—{% endif %}</strong> jogos |
+              <strong id="resumoEstoqueMesas">{% if quadro_inicial %}{{ quadro_inicial.fisico_deposito.mesas }}{% else %}—{% endif %}</strong> mesas |
+              <strong id="resumoEstoqueCadeiras">{% if quadro_inicial %}{{ quadro_inicial.fisico_deposito.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
             </div>
           </div>
           <div class="disponibilidade-topo-linha entregar">
@@ -624,7 +647,7 @@
             </div>
           </div>
           <div class="disponibilidade-topo-linha recolher">
-            <span>A recolher</span>
+            <span>Recolhimentos previstos até a entrega</span>
             <div class="disponibilidade-topo-valores">
               <strong id="resumoRecolherJogos">0</strong> jogos |
               <strong id="resumoRecolherMesas">0</strong> mesas |
@@ -632,16 +655,17 @@
             </div>
           </div>
           <div class="disponibilidade-topo-linha previsto">
-            <span>Total previsto livre</span>
+            <span>Disponível para o período contratado</span>
             <div class="disponibilidade-topo-valores">
-              <strong id="resumoPrevistoJogos">0</strong> jogos |
-              <strong id="resumoPrevistoMesas">0</strong> mesas |
-              <strong id="resumoPrevistoCadeiras">0</strong> cadeiras
-              <small class="d-block muted">Após recolhimentos previstos, se retornarem em bom estado.</small>
+              <strong id="resumoPrevistoJogos">{% if quadro_inicial.potencial_data %}{{ quadro_inicial.potencial_data.jogos }}{% else %}—{% endif %}</strong> jogos |
+              <strong id="resumoPrevistoMesas">{% if quadro_inicial.potencial_data %}{{ quadro_inicial.potencial_data.mesas }}{% else %}—{% endif %}</strong> mesas |
+              <strong id="resumoPrevistoCadeiras">{% if quadro_inicial.potencial_data %}{{ quadro_inicial.potencial_data.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
+              <small class="d-block muted">Considera todo o intervalo e as reservas futuras. Retornos previstos dependem da confirmação e do estado do material.</small>
             </div>
           </div>
         </div>
       </div>
+      {% include 'locacoes/includes/bloqueios_material.html' %}
       {% if modo_edicao %}
         <a class="btn btn-outline-secondary" href="{% url 'locacoes:lista' %}">Voltar</a>
       {% else %}
@@ -774,6 +798,7 @@
             <label class="form-label">Jogos</label>
             {{ itens_form.jogos }}
             {{ itens_form.jogos.errors }}
+            <p id="avisoQuantidadeJogos" role="status" aria-live="polite" class="availability-message indisponivel mt-2 mb-0" hidden></p>
             <label class="form-label mt-2">Preço diário do jogo</label>
             {{ itens_form.preco_jogo_diaria }}
             {{ itens_form.preco_jogo_diaria.errors }}
@@ -949,6 +974,7 @@
     </form>
   </main>
   {% include "locacoes/includes/enter_nav.html" %}
+  {{ quadro_inicial|json_script:"quadroDisponibilidadeInicial" }}
   <script>
     (function () {
       const form = document.querySelector("form[data-disponibilidade-url]");
@@ -958,7 +984,17 @@
       const avisoMaterialItens = document.getElementById("avisoMaterialItens");
       const resumoDisponibilidadeTitulo = document.getElementById("resumoDisponibilidadeTitulo");
       const camposResumoDisponibilidade = {
-        estoque_agora: {
+        patrimonio_total: {
+          jogos: document.getElementById('resumoPatrimonioJogos'),
+          mesas: document.getElementById('resumoPatrimonioMesas'),
+          cadeiras: document.getElementById('resumoPatrimonioCadeiras'),
+        },
+        material_alugado: {
+          jogos: document.getElementById('resumoAlugadoJogos'),
+          mesas: document.getElementById('resumoAlugadoMesas'),
+          cadeiras: document.getElementById('resumoAlugadoCadeiras'),
+        },
+        fisico_deposito: {
           jogos: document.getElementById("resumoEstoqueJogos"),
           mesas: document.getElementById("resumoEstoqueMesas"),
           cadeiras: document.getElementById("resumoEstoqueCadeiras"),
@@ -977,6 +1013,24 @@
       let ultimaDisponibilidade = {
         status: "incompleto",
       };
+      let assinaturaPeriodoConferido = null;
+      function assinaturaPeriodoAtual() {
+        return ['id_data_entrega','id_data_prevista_devolucao','id_horario_entrega','id_horario_previsto_devolucao']
+          .map(id => document.getElementById(id)?.value || '').join('|');
+      }
+      function atualizarAvisoQuantidadeJogos() {
+        const aviso = document.getElementById('avisoQuantidadeJogos');
+        const periodo = ultimaDisponibilidade.quadro?.disponibilidade_periodo;
+        if (!periodo || assinaturaPeriodoConferido !== assinaturaPeriodoAtual()) { aviso.hidden = true; return; }
+        const solicitados = numeroInteiro(document.getElementById('id_jogos')?.value);
+        const mesasAvulsas = numeroInteiro(document.getElementById('id_mesas_avulsas')?.value);
+        const cadeirasAvulsas = numeroInteiro(document.getElementById('id_cadeiras_avulsas')?.value);
+        const limite = Math.max(0, Math.min(periodo.disponivel_mesas - mesasAvulsas,
+          Math.floor((periodo.disponivel_cadeiras - cadeirasAvulsas) / 4)));
+        aviso.hidden = solicitados <= limite;
+        aviso.textContent = 'Solicitados ' + solicitados + ' jogos. Disponíveis para este período: ' + limite
+          + ' jogos. Reduza a quantidade ou revise as datas e horários.';
+      }
       let ultimaConsultaDisponibilidade = 0;
       const resumoDiarias = document.getElementById("resumoDiarias");
       const resumoJogos = document.getElementById("resumoJogos");
@@ -1410,29 +1464,45 @@
 
       function atualizarLinhaQuadro(chave, dados) {
         const campos = camposResumoDisponibilidade[chave];
-        const linha = dados?.[chave] || {};
+        const linha = dados?.[chave];
         if (!campos) return;
 
         if (campos.jogos) {
-          campos.jogos.textContent = numeroInteiro(linha.jogos);
+          campos.jogos.textContent = linha ? numeroInteiro(linha.jogos) : '—';
         }
         if (campos.mesas) {
-          campos.mesas.textContent = numeroInteiro(linha.mesas);
+          campos.mesas.textContent = linha ? numeroInteiro(linha.mesas) : '—';
         }
         if (campos.cadeiras) {
-          campos.cadeiras.textContent = numeroInteiro(linha.cadeiras);
+          campos.cadeiras.textContent = linha ? numeroInteiro(linha.cadeiras) : '—';
         }
       }
 
       function atualizarQuadroDisponibilidade(quadro) {
+        if (!quadro) return;
+        atualizarLinhaQuadro('patrimonio_total', quadro);
+        atualizarLinhaQuadro('material_alugado', quadro);
         if (resumoDisponibilidadeTitulo) {
           resumoDisponibilidadeTitulo.textContent =
             `Disponibilidade - ${formatarData(quadro?.data || campoDataEntrega?.value || "")}`;
         }
 
-        atualizarLinhaQuadro("estoque_agora", quadro);
+        atualizarLinhaQuadro("fisico_deposito", quadro);
         atualizarLinhaQuadro("previsto_recolher", quadro);
         atualizarLinhaQuadro("potencial_data", quadro);
+        const bloqueios = quadro?.bloqueios || [];
+        const caixaBloqueios = document.getElementById('bloqueiosMaterial');
+        const listaBloqueios = document.getElementById('bloqueiosMaterialLista');
+        caixaBloqueios.hidden = !bloqueios.length;
+        listaBloqueios.replaceChildren();
+        bloqueios.forEach(b => {
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.href = '{% url "locacoes:registrar_devolucao" 0 %}'.replace('/0/', '/' + b.id + '/');
+          link.textContent = '#' + b.id + ' — ' + b.cliente + ': ' + b.mesas + ' mesas / ' + b.cadeiras
+            + (b.administrativo ? ' cadeiras — encerrado administrativamente; conferir devolução' : ' cadeiras — recolhimento atrasado');
+          item.appendChild(link); listaBloqueios.appendChild(item);
+        });
         const entrega = quadro?.entregar_hoje || {};
         ["jogos", "mesas", "cadeiras"].forEach((chave) => {
           document.getElementById("resumoEntregar" + chave[0].toUpperCase() + chave.slice(1)).textContent = numeroInteiro(entrega[chave]);
@@ -1449,6 +1519,8 @@
         ultimaDisponibilidade = dados || {
           status: "incompleto",
         };
+        assinaturaPeriodoConferido = ultimaDisponibilidade.quadro?.disponibilidade_periodo
+          ? assinaturaPeriodoAtual() : null;
 
         atualizarQuadroDisponibilidade(
           ultimaDisponibilidade.quadro
@@ -1463,6 +1535,7 @@
           avisoMaterialItens,
           ultimaDisponibilidade
         );
+        atualizarAvisoQuantidadeJogos();
       }
 
       function parametrosDisponibilidade() {
@@ -1539,6 +1612,7 @@
 
       let temporizador = null;
       function verificarDisponibilidade() {
+        atualizarAvisoQuantidadeJogos();
         window.clearTimeout(temporizador);
         temporizador = window.setTimeout(function () {
           consultarDisponibilidade();
@@ -1731,7 +1805,13 @@
         campo.addEventListener("input", verificarDisponibilidade);
         campo.addEventListener("change", verificarDisponibilidade);
       });
-      verificarDisponibilidade();
+      const quadroInicialElemento = document.getElementById('quadroDisponibilidadeInicial');
+      const quadroInicial = quadroInicialElemento ? JSON.parse(quadroInicialElemento.textContent) : null;
+      if (quadroInicial && typeof quadroInicial === 'object') {
+        atualizarMensagemDisponibilidade({status:'incompleto', quadro:quadroInicial,
+          mensagem:'Informe os itens para verificar a disponibilidade.'});
+        if (['id_jogos','id_mesas_avulsas','id_cadeiras_avulsas'].some(id => numeroInteiro(document.getElementById(id)?.value)>0)) verificarDisponibilidade();
+      } else verificarDisponibilidade();
       atualizarResumoLocacao();
       atualizarResumoPagamento();
     })();

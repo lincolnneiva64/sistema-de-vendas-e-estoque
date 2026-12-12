@@ -959,6 +959,7 @@ def lista(request):
         "locacoes/lista.html",
         {
             "locacoes": locacoes,
+            "bloqueios_material": Locacao.bloqueios_recolhimento(),
             "resumo_financeiro": resumo_financeiro,
             **contexto_saldos(request.GET.get('saldo_categoria'), request.GET.get('saldo_pagina', 1)),
             "periodos_consulta": periodos,
@@ -1069,8 +1070,8 @@ def _inteiro_nao_negativo(valor):
 def _locacoes_rua_disponibilidade(excluir_id=None):
     locacoes_rua = Locacao.locacoes_com_material_na_rua(
         prefetch=False,
-    ).prefetch_related(
-        "conferencias_entrega",
+    ).select_related('cliente').prefetch_related(
+        "conferencias_entrega", "conferencias_recolhimento", "tarefas_operacionais",
     )
     if excluir_id:
         locacoes_rua = locacoes_rua.exclude(pk=excluir_id)
@@ -1104,41 +1105,46 @@ def _quadro_disponibilidade_locacao(
     configuracao=None,
     locacoes_rua=None,
     data_prevista_devolucao=None,
+    horario_entrega=None,
+    horario_previsto_devolucao=None,
+    calcular_periodo=True,
 ):
-    if not data_entrega:
-        return None
     return {
-        "data": data_entrega.isoformat(),
+        "data": data_entrega.isoformat() if data_entrega else None,
         **Locacao.quadro_disponibilidade(
             data_entrega,
             data_prevista_devolucao=data_prevista_devolucao,
             excluir_id=excluir_id,
             configuracao=configuracao,
             locacoes_rua=locacoes_rua,
+            horario_entrega=horario_entrega,
+            horario_previsto_devolucao=horario_previsto_devolucao,
+            calcular_periodo=bool(calcular_periodo and data_entrega and data_prevista_devolucao),
         ),
     }
 
 
-def _avaliar_disponibilidade_dinamica(data_entrega, data_prevista_devolucao, jogos=0, mesas_avulsas=0, cadeiras_avulsas=0, excluir_id=None, horario_entrega=None, horario_previsto_devolucao=None):
+def _avaliar_disponibilidade_dinamica(data_entrega, data_prevista_devolucao, jogos=0, mesas_avulsas=0, cadeiras_avulsas=0, excluir_id=None, horario_entrega=None, horario_previsto_devolucao=None, configuracao=None):
+    erro_periodo = None
     if data_entrega and data_prevista_devolucao:
         try:
             Locacao.intervalo_reserva(data_entrega, data_prevista_devolucao, horario_entrega, horario_previsto_devolucao)
         except (ValidationError, ValueError) as exc:
-            return {"status": "incompleto", "quadro": None,
-                    "mensagem": "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Horario invalido."}
-    configuracao = ConfiguracaoLocacao.obter()
-    locacoes_rua = (
-        _locacoes_rua_disponibilidade(excluir_id=excluir_id)
-        if data_entrega
-        else None
-    )
+            erro_periodo = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Horario invalido."
+    configuracao = configuracao or ConfiguracaoLocacao.obter()
+    locacoes_rua = _locacoes_rua_disponibilidade(excluir_id=excluir_id)
     quadro = _quadro_disponibilidade_locacao(
         data_entrega,
         data_prevista_devolucao=data_prevista_devolucao,
         excluir_id=excluir_id,
         configuracao=configuracao,
         locacoes_rua=locacoes_rua,
+        horario_entrega=horario_entrega,
+        horario_previsto_devolucao=horario_previsto_devolucao,
+        calcular_periodo=not erro_periodo,
     )
+    if erro_periodo:
+        return {"status": "incompleto", "quadro": quadro, "mensagem": erro_periodo}
     if not data_entrega or not data_prevista_devolucao:
         return {
             "status": "incompleto",
@@ -1163,15 +1169,7 @@ def _avaliar_disponibilidade_dinamica(data_entrega, data_prevista_devolucao, jog
     if cadeiras_avulsas:
         itens.append({"tipo": ItemLocacao.TIPO_CADEIRA_AVULSA, "quantidade": cadeiras_avulsas})
 
-    disponibilidade = Locacao.disponibilidade_periodo(
-        data_entrega,
-        data_prevista_devolucao,
-        excluir_id=excluir_id,
-        configuracao=configuracao,
-        locacoes_rua=locacoes_rua,
-        horario_entrega=horario_entrega,
-        horario_previsto_devolucao=horario_previsto_devolucao,
-    )
+    disponibilidade = quadro['disponibilidade_periodo']
     necessidade = Locacao.necessidades_itens(itens)
     disponivel_mesas = disponibilidade["disponivel_mesas"]
     disponivel_cadeiras = disponibilidade["disponivel_cadeiras"]
@@ -1215,6 +1213,19 @@ def _avaliar_disponibilidade_dinamica(data_entrega, data_prevista_devolucao, jog
             f"{restante_mesas} mesa(s) e {restante_cadeiras} cadeira(s) para o período."
         ),
     }
+
+
+def _quadro_inicial_reserva(form, configuracao, excluir_id=None):
+    def data(campo):
+        try:
+            return parse_date(str(form[campo].value() or ''))
+        except ValueError:
+            return None
+    return _avaliar_disponibilidade_dinamica(
+        data('data_entrega'), data('data_prevista_devolucao'),
+        horario_entrega=str(form['horario_entrega'].value() or '') or None,
+        horario_previsto_devolucao=str(form['horario_previsto_devolucao'].value() or '') or None,
+        excluir_id=excluir_id, configuracao=configuracao)['quadro']
 
 
 def resumo_valores_dinamico(request):
@@ -1386,6 +1397,7 @@ def nova(request):
                         "configuracao": configuracao,
                         "disponibilidade": disponibilidade,
                         "modo_edicao": False,
+                        "quadro_inicial": _quadro_inicial_reserva(locacao_form, configuracao),
                     },
                 )
             dados_locacao = dict(
@@ -1485,6 +1497,7 @@ def nova(request):
             "configuracao": configuracao,
             "disponibilidade": disponibilidade,
             "modo_edicao": False,
+            "quadro_inicial": _quadro_inicial_reserva(locacao_form, configuracao),
         },
     )
 
@@ -2111,9 +2124,14 @@ def conferencia_recolhimento(request, pk):
             messages.info(request, 'O checklist já foi atualizado. Nenhum novo recolhimento foi registrado nesta tentativa.')
             return redirect(reverse('locacoes:conferencia_recolhimento', kwargs={'pk': tarefa.pk})
                             + '?' + urlencode({'conferencia': latest.pk}))
-    if tarefa.status == TarefaOperacionalLocacao.STATUS_RESOLVIDA_ADMIN:
+    regularizando = (tarefa.status == TarefaOperacionalLocacao.STATUS_RESOLVIDA_ADMIN
+        and request.GET.get('regularizar') == '1' and grant is None
+        and request.user.is_authenticated and request.user.has_perms(PICKUP_PERMISSIONS))
+    if tarefa.status == TarefaOperacionalLocacao.STATUS_RESOLVIDA_ADMIN and not regularizando:
         messages.info(request, "Esta tarefa foi resolvida administrativamente.")
         return redirect("locacoes:detalhe", pk=locacao.pk)
+    if regularizando and request.method == 'GET':
+        messages.info(request, 'Conferência atual de material já recolhido. O encerramento administrativo será preservado; não informe um horário histórico estimado.')
     responsavel_checklist = (grant.funcionario.nome if grant else _nome_funcionario_checklist_por_id(
         request.GET.get("funcionario")
     ))
@@ -2163,7 +2181,7 @@ def conferencia_recolhimento(request, pk):
 
     # Rental-detail conferences retain their transport identity requirements.
     # A client-supplied simple-interface marker cannot relax this route.
-    avancada = grant is None and request.GET.get("embutido") == "1"
+    avancada = grant is None and request.GET.get("embutido") == "1" and not regularizando
     simplificada = bool(grant) or (not avancada and (request.method != "POST" or request.POST.get("interface_simplificada") == "1"))
     if request.method == "POST":
         dados_post = request.POST.copy()
@@ -2178,6 +2196,14 @@ def conferencia_recolhimento(request, pk):
         )
         dados_post["pessoa_local_relacao_outro"] = request.POST.get("pessoa_local_relacao_outro", "")
         dados_post["responsavel"] = responsavel
+        if regularizando:
+            dados_post['pessoa_local_nome'] = _responsavel_request(request)
+            dados_post['pessoa_local_relacao'] = ConferenciaEntregaLocacao.RELACAO_OUTRO
+            dados_post['pessoa_local_relacao_outro'] = 'Confirmação atual no depósito'
+            dados_post['modalidade'] = ''
+            dados_post['observacao'] = (str(dados_post.get('observacao') or '')
+                + '\nConfirmação atual de material já recolhido, registrada por ' + _responsavel_request(request)
+                + '. Data/hora histórica do recolhimento não informada; não representa nova viagem de recolhimento.')
         for campo in [
             "perdida_mesas",
             "perdida_cadeiras",
@@ -2197,6 +2223,7 @@ def conferencia_recolhimento(request, pk):
                 with transaction.atomic():
                     conferencia = ConferenciaRecolhimentoLocacao.registrar(
                         tarefa=tarefa, dados=form.cleaned_data,
+                        regularizacao_administrativa=regularizando,
                     )
                     funcionario = form.cleaned_data.get("funcionario")
                     identificacao_funcionario = f"#{funcionario.pk}: " if funcionario else ""
@@ -2335,13 +2362,14 @@ def conferencia_recolhimento(request, pk):
         request,
         "locacoes/conferencia_recolhimento.html",
         {
+            "regularizacao_administrativa": regularizando,
             "tarefa": tarefa,
             "locacao": locacao,
             **_dados_contato_locacao(locacao),
             "confirmacao_token": signing.dumps(token_data, salt='pickup-confirmation'),
             "autorizacao_individual": grant,
-            "data_operacao_checklist": tarefa.data_agendada,
-            "horario_operacao_checklist": tarefa.horario_agendado,
+            "data_operacao_checklist": timezone.localdate() if regularizando else tarefa.data_agendada,
+            "horario_operacao_checklist": timezone.localtime().time() if regularizando else tarefa.horario_agendado,
             "form": form,
             "previsto_mesas": form.previsto_mesas,
             "previsto_cadeiras": form.previsto_cadeiras,
@@ -2902,10 +2930,10 @@ def registrar_devolucao(request, pk):
         ),
     )
 
-    return redirect(
-        "locacoes:conferencia_recolhimento",
-        pk=tarefa.pk,
-    )
+    destino = reverse('locacoes:conferencia_recolhimento', kwargs={'pk': tarefa.pk})
+    if tarefa.status == TarefaOperacionalLocacao.STATUS_RESOLVIDA_ADMIN:
+        destino += '?regularizar=1'
+    return redirect(destino)
 
 @ensure_csrf_cookie
 def configuracoes(request):
