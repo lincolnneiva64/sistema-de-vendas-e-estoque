@@ -97,6 +97,6 @@ class QuadroDisponibilidadeTests(TestCase):
     def test_template_apresenta_rotulos_e_condicao(self):
         from django.template.loader import render_to_string
         html = render_to_string("locacoes/nova.html")
-        for texto in ("Disponível fisicamente no depósito", "A entregar hoje", "Disponível para o período contratado",
-                      "Recolhimentos previstos até a entrega", "Material bloqueado por recolhimentos", "Próxima entrega:"):
+        for texto in ("A entregar hoje", "Reservados para amanhã",
+                      "A recolher hoje", "Material bloqueado por recolhimentos", "Total comprometido hoje", "Disponíveis para alugar hoje"):
             self.assertIn(texto, html)

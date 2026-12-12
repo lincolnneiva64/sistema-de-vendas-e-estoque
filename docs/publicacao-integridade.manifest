@@ -1,14 +1,16 @@
 {
-  "published_commit": "523005dd6b9d0e3f999bf79647011176ef60238c",
+  "published_commit": "5a7a81daacfb1a662fa18719b77b8b3e82a3ce1f",
   "reviewed_changes": {
-    "locacoes/models.py": "d8f8990b4217d2490526aa0e6fa24618f0c02a0cf8a112ef8ddae1ff64413d4e",
-    "locacoes/views.py": "8d22ee9bbd46eaaccb535d18a854dc5bb08af530895517cc48f0747ef4f9b148",
-    "locacoes/templates/locacoes/conferencia_recolhimento.html": "61203828714e8d5aa87abafecc1e5d46edf98a3a02a5932b360916146b0c5b21",
-    "locacoes/templates/locacoes/lista.html": "00db722ef46984a03f35503454fc3b4b4b9782c36f5c833771cf746e86f0303b",
-    "locacoes/templates/locacoes/nova.html": "2bcd3317ff2eb6c50f60661ebdea5d4cf788a519e6d25fcf1db04b60f05bb616",
-    "locacoes/templates/locacoes/includes/bloqueios_material.html": "9d2aebf2288d00fef93f985f3038cc608f67c87bee189fbda252eb61d5bf90b0",
-    "locacoes/tests_quadro_disponibilidade.py": "6bb35c8464eaf544636d544219f42b0d20f52be89970f0c8f1bc04a542065d2e",
-    "locacoes/tests_reconciliacao_disponibilidade.py": "6f1c78a01918882d1fc035072adca4422e9c7f3c7dcb4a1eedb3f26733f3902f"
+    "locacoes/forms.py": "86a295e31343fe4b796da1b77fe33dea8fea469a472d92b03975d54210a33341",
+    "locacoes/models.py": "705be7cc809b89096fd3e365095d858dd4d62960264a05dd7dfdfec7287c10d5",
+    "locacoes/views.py": "0930491ef56bacb174d7b0e433d8f08a26a13f61088bdbb20d0bc37aa8ace921",
+    "locacoes/templates/locacoes/nova.html": "f8d99a7ee12a0964d45f5c359bc0ae9e79f6c9043149e33cfd091a41f2d0cb1c",
+    "locacoes/templates/locacoes/detalhe.html": "847147b805fd9a8048589eaee83165fd82792200fb3d6f7cae27bbfbdad0b0fa",
+    "locacoes/templates/locacoes/termo.html": "c516336b98547ccb2e7604882af3238f3c7936bc48183b6cd6073247ae79b83e",
+    "locacoes/tests_quadro_disponibilidade.py": "a442f309f8673ab84ba2998478851b283faba3a64470a270d2207387a9d1ce7b",
+    "locacoes/tests_reconciliacao_disponibilidade.py": "ff177dd8541102e30d9df6a975ff559b0518c7f5db35ab96b757d5bac264400d",
+    "locacoes/tests_total_contratado.py": "995c685a9239d526ec7bccacb16dc2770eefb4a29de70d1c818d4a231858e24f",
+    "locacoes/valores.py": "e52eb2c5e58e0fff6c122d440ee03afb2d7008a58c6a717751e0d294c2d12a27"
   },
   "reviewed_deletions": {}
 }

@@ -344,7 +344,7 @@
               <tr>
                 <td>{{ item.get_tipo_display }}</td>
                 <td>{{ item.quantidade }}</td>
-                <td>R$ {{ item.preco_diaria_snapshot|floatformat:2 }}</td>
+                <td>R$ {{ item.preco_diaria_snapshot|floatformat:2 }}{% if item.unitario_aproximado %}<small class="d-block">Equivalente aproximado</small>{% endif %}</td>
                 <td>{{ item.diarias }}</td>
                 <td>R$ {{ item.valor_total|floatformat:2 }}</td>
                 <td>{% if item.ajuste_manual %}Preco negociado{% else %}Tabela{% endif %}</td>

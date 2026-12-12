@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from decimal import Decimal
 
@@ -451,6 +451,7 @@ class Locacao(models.Model):
                                             horario_entrega, horario_previsto_devolucao)
         agora = timezone.localtime()
         eventos = []
+        compromissos = []
         reservadas = cls.objects.filter(status=cls.STATUS_RESERVADA,
                                         data_entrega__lte=data_prevista_devolucao).prefetch_related("itens")
         rua = locacoes_rua if locacoes_rua is not None else cls.locacoes_com_material_na_rua()
@@ -469,6 +470,12 @@ class Locacao(models.Model):
                 continue
             quantidade = (cls.material_pendente_na_rua(locacao) if na_rua else
                           cls.necessidades_quantidades_contratadas(locacao.quantidades_contratadas()))
+            if not na_rua:
+                compromissos.append({
+                    'id': locacao.pk, 'inicio': comeco.isoformat(), 'fim': termino.isoformat(),
+                    'mesas': quantidade['mesas'], 'cadeiras': quantidade['cadeiras'],
+                    'jogos': min(quantidade['mesas'], quantidade['cadeiras'] // ConfiguracaoLocacao.JOGO_CADEIRAS),
+                })
             eventos.append((max(comeco, inicio), 1, quantidade))
             eventos.append((min(termino, fim), -1, quantidade))
         atual = {"mesas": 0, "cadeiras": 0}
@@ -478,7 +485,7 @@ class Locacao(models.Model):
             for chave in atual:
                 atual[chave] += sinal * quantidade[chave]
                 pico[chave] = max(pico[chave], atual[chave])
-        return pico
+        return {**pico, 'reservas': compromissos, 'inicio': inicio.isoformat(), 'fim': fim.isoformat()}
 
     @staticmethod
     def intervalo_reserva(data_entrega, data_devolucao, horario_entrega=None, horario_devolucao=None):
@@ -652,8 +659,14 @@ class Locacao(models.Model):
             inicio, _ = cls.intervalo_reserva(data_referencia, data_prevista_devolucao or data_referencia,
                 horario_entrega, horario_previsto_devolucao)
         previsto = {"mesas": 0, "cadeiras": 0}
+        hoje = timezone.localdate()
+        amanha = hoje + timedelta(days=1)
+        recolher_hoje = {"mesas": 0, "cadeiras": 0}
         for locacao in locacoes_rua:
             pendente = cls.material_pendente_na_rua(locacao)
+            if locacao.data_prevista_devolucao == hoje:
+                for chave in recolher_hoje:
+                    recolher_hoje[chave] += pendente[chave]
             _, retorno = cls.intervalo_reserva(locacao.data_entrega, locacao.data_prevista_devolucao,
                 locacao.horario_entrega, locacao.horario_previsto_devolucao)
             if inicio and locacao.pk not in bloqueados_ids and timezone.now() < retorno <= inicio:
@@ -689,17 +702,28 @@ class Locacao(models.Model):
         # Entregas ainda comprometidas no dia civil atual, sem inferir
         # execucao a partir do status de tarefas administrativas.
         entregas = cls.objects.filter(
-            status=cls.STATUS_RESERVADA, data_entrega=timezone.localdate(),
+            status=cls.STATUS_RESERVADA, data_entrega__in=[hoje, amanha],
         ).prefetch_related("itens").order_by("horario_entrega", "pk")
         if excluir_id:
             entregas = entregas.exclude(pk=excluir_id)
         entregas = list(entregas)
+        reservas_amanha = {"mesas": 0, "cadeiras": 0}
+        for locacao in entregas:
+            if locacao.data_entrega == amanha:
+                necessidade = cls.necessidades_quantidades_contratadas(locacao.quantidades_contratadas())
+                for chave in reservas_amanha:
+                    reservas_amanha[chave] += necessidade[chave]
+        entregas = [locacao for locacao in entregas if locacao.data_entrega == hoje]
         componentes = {"mesas": 0, "cadeiras": 0}
         for locacao in entregas:
             necessidade = cls.necessidades_quantidades_contratadas(locacao.quantidades_contratadas())
             componentes["mesas"] += necessidade["mesas"]
             componentes["cadeiras"] += necessidade["cadeiras"]
         entregar_hoje = linha(**componentes)
+        comprometido_hoje = linha(rua_total['mesas'] + componentes['mesas'],
+                                  rua_total['cadeiras'] + componentes['cadeiras'])
+        livre_hoje = linha(fisico_deposito['mesas'] - componentes['mesas'],
+                           fisico_deposito['cadeiras'] - componentes['cadeiras'])
         entregar_hoje["quantidade_entregas"] = len(entregas)
         entregar_hoje["proxima_entrega"] = (
             entregas[0].horario_entrega.strftime("%H:%M") if entregas else None
@@ -719,6 +743,10 @@ class Locacao(models.Model):
             "bloqueado_recolhimento": linha(sum(b['mesas'] for b in bloqueios), sum(b['cadeiras'] for b in bloqueios)),
             "bloqueios": bloqueios,
             "entregar_hoje": entregar_hoje,
+            "comprometido_hoje": comprometido_hoje,
+            "livre_hoje": livre_hoje,
+            "recolher_hoje": linha(**recolher_hoje),
+            "reservas_amanha": {**linha(**reservas_amanha), 'data': amanha.isoformat()},
             "previsto_recolher": previsto_recolher,
             "potencial_data": potencial_data,
         }
@@ -752,6 +780,9 @@ class Locacao(models.Model):
             "reservado_cadeiras": reservado["cadeiras"],
             "disponivel_mesas": saldo_mesas - reservado["mesas"],
             "disponivel_cadeiras": saldo_cadeiras - reservado["cadeiras"],
+            "reservas": reservado['reservas'],
+            "inicio": reservado['inicio'],
+            "fim": reservado['fim'],
         }
 
     @staticmethod
@@ -866,6 +897,8 @@ class Locacao(models.Model):
             raise ValidationError("Inclua pelo menos um item na locacao.")
 
         diarias = cls.calcular_diarias(dados["data_entrega"], dados["data_prevista_devolucao"])
+        from .valores import calcular_itens
+        itens_validos = calcular_itens(itens_validos, diarias, dados.get('total_contratado'))
 
         with transaction.atomic():
             configuracao = ConfiguracaoLocacao.obter()
@@ -903,7 +936,7 @@ class Locacao(models.Model):
             for item in itens_validos:
                 quantidade = int(item["quantidade"])
                 preco_diaria = Decimal(item["preco_diaria"]).quantize(Decimal("0.01"))
-                valor_total = (Decimal(quantidade) * preco_diaria * Decimal(diarias)).quantize(Decimal("0.01"))
+                valor_total = item['valor_total']
                 ItemLocacao.objects.create(
                     locacao=locacao,
                     tipo=item["tipo"],
@@ -921,7 +954,9 @@ class Locacao(models.Model):
             EventoLocacao.objects.create(
                 locacao=locacao,
                 tipo="criada",
-                descricao="Reserva de locacao criada. Material ainda nao saiu para entrega.",
+                descricao=("Reserva de locacao criada. Material ainda nao saiu para entrega."
+                    + (f" Total contratado negociado: R$ {locacao.total:.2f}; unitários equivalentes aproximados quando necessário."
+                       if dados.get('total_contratado') is not None else '')),
                 responsavel=responsavel,
             )
             return locacao
@@ -940,6 +975,8 @@ class Locacao(models.Model):
             dados["data_entrega"],
             dados["data_prevista_devolucao"],
         )
+        from .valores import calcular_itens
+        itens_validos = calcular_itens(itens_validos, diarias, dados.get('total_contratado'))
         with transaction.atomic():
             configuracao = ConfiguracaoLocacao.obter()
             ConfiguracaoLocacao.objects.select_for_update().get(pk=configuracao.pk)
@@ -981,9 +1018,7 @@ class Locacao(models.Model):
             for item in itens_validos:
                 quantidade = int(item["quantidade"])
                 preco_diaria = Decimal(item["preco_diaria"]).quantize(Decimal("0.01"))
-                valor_total = (
-                    Decimal(quantidade) * preco_diaria * Decimal(diarias)
-                ).quantize(Decimal("0.01"))
+                valor_total = item['valor_total']
                 total += valor_total
                 novos_itens.append(
                     ItemLocacao(
@@ -1034,7 +1069,9 @@ class Locacao(models.Model):
             EventoLocacao.objects.create(
                 locacao=locacao,
                 tipo="editada",
-                descricao="Reserva de locacao editada antes da entrega.",
+                descricao=("Reserva de locacao editada antes da entrega."
+                    + (f" Total contratado negociado: R$ {locacao.total:.2f}; unitários equivalentes aproximados quando necessário."
+                       if dados.get('total_contratado') is not None else '')),
                 responsavel=responsavel,
             )
             self.refresh_from_db()
@@ -2742,6 +2779,10 @@ class ItemLocacao(models.Model):
 
     def __str__(self):
         return f"{self.get_tipo_display()} - Locacao #{self.locacao_id}"
+
+    @property
+    def unitario_aproximado(self):
+        return self.valor_total != self.quantidade * self.diarias * self.preco_diaria_snapshot
 
     def necessidade_estoque(self):
         if self.tipo == self.TIPO_JOGO:

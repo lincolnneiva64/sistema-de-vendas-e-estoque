@@ -47,7 +47,7 @@
     <section class="box">
       <h2>Materiais</h2>
       {% for item in locacao.itens.all %}
-        <p>{{ item.quantidade }} {{ item.get_tipo_display }} - diaria R$ {{ item.preco_diaria_snapshot|floatformat:2 }} - total R$ {{ item.valor_total|floatformat:2 }}</p>
+        <p>{{ item.quantidade }} {{ item.get_tipo_display }} - diaria R$ {{ item.preco_diaria_snapshot|floatformat:2 }}{% if item.unitario_aproximado %} (unitário equivalente aproximado){% endif %} - total R$ {{ item.valor_total|floatformat:2 }}</p>
       {% endfor %}
     </section>
     <section class="box">

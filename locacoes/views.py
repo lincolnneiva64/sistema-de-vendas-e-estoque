@@ -109,7 +109,8 @@ def _initial_itens_edicao(locacao):
         ItemLocacao.TIPO_MESA_AVULSA: ("mesas_avulsas", "preco_mesa_avulsa_diaria"),
         ItemLocacao.TIPO_CADEIRA_AVULSA: ("cadeiras_avulsas", "preco_cadeira_avulsa_diaria"),
     }
-    for item in locacao.itens.all():
+    itens = list(locacao.itens.all())
+    for item in itens:
         campos = mapa.get(item.tipo)
         if not campos:
             continue
@@ -117,6 +118,8 @@ def _initial_itens_edicao(locacao):
         initial[campo_qtd] += item.quantidade
         if initial[campo_preco] is None:
             initial[campo_preco] = item.preco_diaria_snapshot
+    if any(i.valor_total != i.quantidade * i.diarias * i.preco_diaria_snapshot for i in itens):
+        initial.update(modo_valor='total',total_contratado=str(locacao.total))
     return initial
 
 
@@ -1033,7 +1036,7 @@ def _contexto_disponibilidade(data_entrega, data_prevista_devolucao, itens, excl
     }
 
 
-def _resumo_valores_locacao(data_entrega, data_prevista_devolucao, itens):
+def _resumo_valores_locacao(data_entrega, data_prevista_devolucao, itens, total_contratado=None):
     try:
         diarias = Locacao.calcular_diarias(data_entrega, data_prevista_devolucao)
     except ValidationError:
@@ -1043,12 +1046,14 @@ def _resumo_valores_locacao(data_entrega, data_prevista_devolucao, itens):
         ItemLocacao.TIPO_MESA_AVULSA: Decimal("0.00"),
         ItemLocacao.TIPO_CADEIRA_AVULSA: Decimal("0.00"),
     }
-    for item in itens:
+    from .valores import calcular_itens
+    linhas = calcular_itens(itens, diarias, total_contratado, validar_unitario=False) if diarias else []
+    for item in linhas:
         quantidade = int(item.get("quantidade") or 0)
         if quantidade <= 0:
             continue
         preco_diaria = Decimal(item.get("preco_diaria") or "0").quantize(Decimal("0.01"))
-        subtotal = (Decimal(quantidade) * preco_diaria * Decimal(diarias)).quantize(Decimal("0.01"))
+        subtotal = item['valor_total']
         subtotais[item["tipo"]] += subtotal
     total = sum(subtotais.values(), Decimal("0.00")).quantize(Decimal("0.01"))
     return {
@@ -1057,6 +1062,7 @@ def _resumo_valores_locacao(data_entrega, data_prevista_devolucao, itens):
         "subtotal_mesas_avulsas": subtotais[ItemLocacao.TIPO_MESA_AVULSA].quantize(Decimal("0.01")),
         "subtotal_cadeiras_avulsas": subtotais[ItemLocacao.TIPO_CADEIRA_AVULSA].quantize(Decimal("0.01")),
         "total": total,
+        "equivalentes": {i['tipo']:str(i.get('preco_equivalente',i['preco_diaria'])) for i in linhas},
     }
 
 
@@ -1282,14 +1288,15 @@ def resumo_valores_dinamico(request):
             "total": Decimal("0.00"),
         }
     else:
-        resumo = _resumo_valores_locacao(
-            data_entrega,
-            data_prevista_devolucao,
-            itens,
-        )
+        try:
+            resumo = _resumo_valores_locacao(data_entrega, data_prevista_devolucao, itens,
+                total_contratado=request.GET.get('total_contratado') if request.GET.get('modo_valor') == 'total' else None)
+        except ValidationError as exc:
+            return JsonResponse({'erro': '; '.join(exc.messages)},status=400)
 
     return JsonResponse({
         "diarias": resumo["diarias"],
+        "equivalentes": resumo.get('equivalentes',{}),
         "subtotal_jogos": str(resumo["subtotal_jogos"]),
         "subtotal_mesas_avulsas": str(
             resumo["subtotal_mesas_avulsas"]
@@ -1383,6 +1390,7 @@ def nova(request):
                 locacao_form.cleaned_data["data_entrega"],
                 locacao_form.cleaned_data["data_prevista_devolucao"],
                 itens,
+                total_contratado=itens_form.total_negociado(),
             )
             sinal_valor = locacao_form.cleaned_data.get("sinal_valor") or Decimal("0.00")
             if sinal_valor > resumo_valores["total"]:
@@ -1403,6 +1411,7 @@ def nova(request):
             dados_locacao = dict(
                 locacao_form.cleaned_data
             )
+            dados_locacao['total_contratado'] = itens_form.total_negociado()
             if (
                 resumo_valores["total"] > Decimal("0.00")
                 and sinal_valor == resumo_valores["total"]
@@ -1547,6 +1556,7 @@ def editar(request, pk):
                 locacao_form.cleaned_data["data_entrega"],
                 locacao_form.cleaned_data["data_prevista_devolucao"],
                 itens,
+                total_contratado=itens_form.total_negociado(),
             )
             total_pago = locacao.total_pago
             if resumo_valores["total"] < total_pago:
@@ -1557,6 +1567,7 @@ def editar(request, pk):
                 messages.warning(request, "Revise os valores antes de salvar.")
             else:
                 dados_locacao = dict(locacao_form.cleaned_data)
+                dados_locacao['total_contratado'] = itens_form.total_negociado()
                 if resumo_valores["total"] == total_pago and total_pago > Decimal("0.00"):
                     dados_locacao["sem_vencimento_saldo"] = True
                     dados_locacao["data_vencimento_saldo"] = None

@@ -271,6 +271,31 @@ class LocacaoForm(forms.Form):
 
 
 class ItensLocacaoReservaForm(forms.Form):
+    modo_valor = forms.ChoiceField(required=False, choices=[('unitario','Unitário'),('total','Total negociado')],
+        initial='unitario', widget=forms.HiddenInput())
+    total_contratado = forms.CharField(required=False, max_length=32, label='Total contratado',
+        widget=forms.TextInput(attrs={'class':'form-control','inputmode':'decimal','autocomplete':'off'}))
+
+    def clean_total_contratado(self):
+        if self.data.get('modo_valor') != 'total':
+            return None
+        valor = self.cleaned_data.get('total_contratado')
+        if not valor:
+            if self.data.get('modo_valor') == 'total':
+                raise forms.ValidationError('Informe o total contratado.')
+            return None
+        from .valores import total_monetario
+        return total_monetario(valor)
+
+    def total_negociado(self):
+        return self.cleaned_data.get('total_contratado') if self.cleaned_data.get('modo_valor') == 'total' else None
+
+    def clean(self):
+        dados = super().clean()
+        if dados.get('modo_valor') == 'total' and not any(dados.get(c) for c in ('jogos','mesas_avulsas','cadeiras_avulsas')):
+            raise forms.ValidationError('Informe a quantidade dos itens para negociar o total.')
+        return dados
+
     jogos = forms.IntegerField(
         required=False,
         min_value=0,
