@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from datetime import date, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 from django.conf import settings
 from .services.pagamento_pix import dados_pix
 from .services.imagem_pagamento_pix import acrescentar_rodape_pix
@@ -27,6 +28,7 @@ from django.core import signing
 from django.db import IntegrityError, transaction, connection
 from django.db.models import Q, Sum, Max, Min, Prefetch
 from django.db.models.deletion import ProtectedError
+from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Coalesce
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse, urlsplit, urlunsplit
 from django.shortcuts import render, redirect, get_object_or_404
@@ -51,6 +53,8 @@ from .services.fornecedor_contatos import (
 from .services.avisos_fornecedores import (
     ESTADO_LISTA_ALTERADA_FALTA_REENVIAR,
     ESTADO_LISTA_PREPARADA_FALTA_ENVIAR,
+    ESTADO_PREPARAR_LISTA,
+    _fim_janela_aviso,
     data_ciclo_visita_valida,
     data_pertence_calendario_visita_fornecedor,
     obter_avisos_visitas_fornecedores,
@@ -68,6 +72,7 @@ from .services.estoque_manual import conferir_ou_ajustar_estoque
 from .documentos_horarios import acrescentar_rodape_imagem, desenhar_horarios, linhas_horarios
 from .horarios_recebimentos import (horario_legivel, campos_comprovante, campos_fechamento,
     metadados_recebimento, texto_horarios, imagem_com_horarios)
+from inventario.models import Inventario
 from inventario.rastreabilidade import identificar, referenciar_venda
 from .services import decisoes_precos_compra as decisoes_compra
 from .services import coleta_lista
@@ -16840,6 +16845,30 @@ def _resumo_vendas_hoje():
     return dict(vista=geral-prazo, prazo=prazo, geral=geral, quantidade=totais['quantidade'])
 
 
+def _incluir_conferencias_fornecedores(usuario, avisos):
+    cards = [aviso for aviso in avisos if aviso["acao"]["tipo"] == ESTADO_PREPARAR_LISTA]
+    if not cards or not usuario.has_perm("inventario.gerenciar_inventario"):
+        return
+
+    ids = {str(aviso["fornecedor_id"]) for aviso in cards}
+    ultimas = (
+        Inventario.objects
+        .filter(criterio="fornecedor", finalizada_em__isnull=False, cancelada_em__isnull=True)
+        .annotate(chave=KeyTextTransform("fornecedor_id", "filtro"))
+        .filter(chave__in=ids)
+        .values("chave")
+        .annotate(ultima=Max("finalizada_em"))
+    )
+    belem = ZoneInfo("America/Belem")
+    datas = {
+        linha["chave"]: timezone.localtime(linha["ultima"], belem).strftime("%d/%m")
+        for linha in ultimas
+    }
+    for aviso in cards:
+        aviso["pode_conferir_estoque"] = True
+        aviso["ultima_conferencia"] = datas.get(str(aviso["fornecedor_id"]))
+
+
 def _paineis_vendas(request):
     # Keep return links/signatures on the actual sale, not its JSON transport.
     request = copy.copy(request)
@@ -16877,6 +16906,9 @@ def _paineis_vendas(request):
         ),
         key=lambda aviso: (aviso["dias_para_visita"], aviso["fornecedor_nome"]),
     )
+    _incluir_conferencias_fornecedores(
+        request.user, avisos_visitas_fornecedores_painel + avisos_visitas_fornecedores_futuros
+    )
     contexto_rascunho = _contexto_compras_rascunho_alerta()
 
     itens_revisao_precos_pendentes = _itens_revisao_precos_posterior()
@@ -16905,6 +16937,8 @@ def _paineis_vendas(request):
         'avisos_visitas_fornecedores_futuros': avisos_visitas_fornecedores_futuros,
         'pendencias_vendas_qtd': pendencias_vendas_qtd,
         'pendencias_vendas_prioridade': pendencias_vendas_prioridade,
+        'data_visitas_hoje': hoje.isoformat(),
+        'fim_visitas_ms': int((_fim_janela_aviso(hoje) - timezone.now()).total_seconds() * 1000),
         'revisao_precos_pendentes_qtd': revisao_precos_pendentes_qtd,
         'revisao_precos_compras_qtd': revisao_precos_compras_qtd,
         'produtos_incompletos_vendas': produtos_incompletos_vendas,

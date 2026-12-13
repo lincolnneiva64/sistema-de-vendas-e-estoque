@@ -1,10 +1,12 @@
 {
-  "published_commit": "b581535b95dd99347ae98661fbd23c3c00083934",
+  "published_commit": "89cc4d956288cdb7c5aefd72b0250636f385a43b",
   "reviewed_changes": {
-    "inventario/tests_ensaio_piloto.py": "29378fb1fc845eb28d3053ae5212df3e81ba9cd76fe3a603335f25bc404e4869",
-    "inventario/tests_links_atribuicao.py": "df98b889a08fad0b842a89210e5d405ee6a7b9516c64b7cb44d224e8d4b9fff4",
-    "inventario/tests_participantes_unicos.py": "ba294508fa1d1f797c008c83fcb14b17cb308dcea62cf07be0c8a6655bd527c9",
-    "inventario/views.py": "e238fd89fc71e0a3d12bd132cea88a8a66da08b080a9d7a5da60edc3ad9fcdd3"
+    "estoque/templates/estoque/includes/atalho_conferir_estoque.html": "2256edd6d89f8400cf38627e1ed2f11ea963bc5cfd610abab0455064712e0adb",
+    "estoque/templates/estoque/includes/avisos_visitas_fornecedores.html": "e2943a96080fe64dc2b8240aad236fb005ca04674f26f41764e9696d4b40a631",
+    "estoque/tests_atalho_conferencia.py": "1fceed735a5bd9dcec62ca867f0ca71b4f3b868543ae6fcb8658f159fc5a8069",
+    "estoque/tests_pendencias_fornecedores_browser.py": "cb9bb9d502c7939f8f0177ce9eb3bc83ad7ebd6765c0e76fc9229d026863d16e",
+    "estoque/views.py": "5e1dd26f83afd42cae1423cc5a67fa1eac547213b7ba8c540f1786e88937a7d7",
+    "inventario/views.py": "fc943e3d76d0fb1e5418feeab356d8b44157ac973588c4dcc466fd42c6a40124"
   },
   "reviewed_deletions": {}
 }

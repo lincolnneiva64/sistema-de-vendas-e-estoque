@@ -63,18 +63,24 @@
   outline: 3px solid #2563eb;
   outline-offset: 2px;
 }
-.vendas-pendencias-lateral.prioridade-critica .vendas-pendencias-toggle {
-  border-color: #991b1b;
-  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+.vendas-pendencias-lateral[data-cor="amanha"] .vendas-pendencias-toggle {
+  border-color: #db2777;
+  background: linear-gradient(180deg, #fbcfe8 0%, #f9a8d4 100%);
+  color: #831843;
 }
-.vendas-pendencias-lateral.prioridade-alta .vendas-pendencias-toggle {
+.vendas-pendencias-lateral[data-cor="rascunho"] .vendas-pendencias-toggle {
   border-color: #c2410c;
   background: linear-gradient(180deg, #ea580c 0%, #c2410c 100%);
 }
-.vendas-pendencias-lateral.prioridade-media .vendas-pendencias-toggle {
-  border-color: #d97706;
-  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
-  color: #111827;
+.vendas-pendencias-lateral[data-cor="amarelo"] .vendas-pendencias-toggle {
+  border-color: #d4a000;
+  background: linear-gradient(180deg, #fff3a3 0%, #facc15 100%);
+  color: #713f12;
+}
+.vendas-pendencias-lateral[data-cor="futura"] .vendas-pendencias-toggle {
+  border-color: #3b82f6;
+  background: linear-gradient(180deg, #dbeafe 0%, #93c5fd 100%);
+  color: #1e3a8a;
 }
 .vendas-pendencias-lateral.pulsar .vendas-pendencias-toggle {
   animation: vendasPendenciasPulso 520ms ease-in-out 12;
@@ -207,29 +213,25 @@
 .vendas-pendencias-item:hover {
   background: rgba(239, 246, 255, .62);
 }
-.vendas-pendencias-item.prioridade-critica {
-  background: linear-gradient(90deg, #fff1f3 0%, #ffe4e8 100%);
+.vendas-pendencias-item:is(.prioridade-cadastro, [data-dias-visita]) {
+  background: linear-gradient(90deg, #eaf3ff 0%, #c9dcff 100%);
 }
-.vendas-pendencias-item.prioridade-alta {
-  background: linear-gradient(90deg, #fff5eb 0%, #ffe6cf 100%);
+.vendas-pendencias-item[data-dias-visita="0"] {
+  background: linear-gradient(90deg, #fff1f1 0%, #ffcaca 100%);
 }
-.vendas-pendencias-item.prioridade-media {
+.vendas-pendencias-item:is(.prioridade-media, [data-dias-visita="2"]) {
   background: linear-gradient(90deg, #fff9df 0%, #ffefb5 100%);
 }
-.vendas-pendencias-item.prioridade-baixa {
-  background: linear-gradient(90deg, #fff1f2 0%, #ffd6dc 100%);
-}
-.vendas-pendencias-item.prioridade-cadastro {
-  background: linear-gradient(90deg, #eaf3ff 0%, #c9dcff 100%);
+.vendas-pendencias-item[data-dias-visita="1"] {
+  background: linear-gradient(90deg, #fdf2f8 0%, #fbcfe8 100%);
 }
 .vendas-pendencias-item.prioridade-rascunho {
   background: linear-gradient(90deg, #fff4df 0%, #ffd79a 100%);
 }
-.vendas-pendencias-item.prioridade-critica::before { border-color: #e11d48; }
-.vendas-pendencias-item.prioridade-alta::before { border-color: #f97316; }
-.vendas-pendencias-item.prioridade-media::before { border-color: #e0a000; }
-.vendas-pendencias-item.prioridade-baixa::before { border-color: #ef1b2d; }
-.vendas-pendencias-item.prioridade-cadastro::before { border-color: #1261ff; }
+.vendas-pendencias-item:is(.prioridade-cadastro, [data-dias-visita])::before { border-color: #1261ff; }
+.vendas-pendencias-item[data-dias-visita="0"]::before { border-color: #dc2626; }
+.vendas-pendencias-item:is(.prioridade-media, [data-dias-visita="2"])::before { border-color: #e0a000; }
+.vendas-pendencias-item[data-dias-visita="1"]::before { border-color: #be185d; }
 .vendas-pendencias-item.prioridade-rascunho::before { border-color: #ff7a00; }
 .vendas-pendencias-item:hover::before {
   filter: saturate(1.24) brightness(.96);
@@ -261,11 +263,10 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-.prioridade-critica .vendas-pendencias-rotulo { color: #be123c; background: #ffe4e6; }
-.prioridade-alta .vendas-pendencias-rotulo { color: #c2410c; background: #ffedd5; }
-.prioridade-media .vendas-pendencias-rotulo { color: #9a6700; background: #fef3c7; }
-.prioridade-baixa .vendas-pendencias-rotulo { color: #d90429; background: #ffe0e5; }
-.prioridade-cadastro .vendas-pendencias-rotulo { color: #004de6; background: #cfe0ff; }
+:is(.prioridade-cadastro, [data-dias-visita]) .vendas-pendencias-rotulo { color: #004de6; background: #cfe0ff; }
+[data-dias-visita="0"] .vendas-pendencias-rotulo { color: #b91c1c; background: #fee2e2; }
+:is(.prioridade-media, [data-dias-visita="2"]) .vendas-pendencias-rotulo { color: #9a6700; background: #fef3c7; }
+[data-dias-visita="1"] .vendas-pendencias-rotulo { color: #9d174d; background: #fce7f3; }
 .prioridade-rascunho .vendas-pendencias-rotulo { color: #d95f00; background: #ffe2b8; }
 .vendas-pendencias-item-corpo {
   display: grid;
@@ -278,6 +279,24 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.vendas-pendencias-item-rodape:has(.vendas-pendencias-conferencia) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+}
+.vendas-pendencias-conferencia {
+  color: #475569;
+  font-size: .74rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.vendas-pendencias-conferencia strong {
+  color: #1e293b;
+  white-space: nowrap;
+}
+.vendas-pendencias-conferencia ~ .vendas-pendencias-sem-compra {
+  grid-column: 1 / -1;
 }
 .vendas-pendencias-mensagem {
   margin: 0;
@@ -327,24 +346,24 @@
 .vendas-pendencias-item-acao:active {
   background: #bfdbfe;
 }
-.prioridade-critica .vendas-pendencias-item-acao {
-  border-color: #e11d48;
-  background: linear-gradient(180deg, #fff5f6 0%, #ffcdd5 100%);
-  color: #be123c !important;
+:is(.prioridade-cadastro, [data-dias-visita]) .vendas-pendencias-item-acao {
+  border-color: #1261ff;
+  background: linear-gradient(180deg, #edf5ff 0%, #9fc5ff 100%);
+  color: #004de6 !important;
 }
-.prioridade-critica .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fff1f2 0%, #fecdd3 100%); border-color: #e11d48; box-shadow: 0 3px 8px rgba(225, 29, 72, .14); }
-.prioridade-alta .vendas-pendencias-item-acao {
-  border-color: #f97316;
-  background: linear-gradient(180deg, #fff5eb 0%, #ffd7b0 100%);
-  color: #c2410c !important;
+:is(.prioridade-cadastro, [data-dias-visita]) .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #eff6ff 0%, #bfdbfe 100%); border-color: #2563eb; box-shadow: 0 3px 8px rgba(37, 99, 235, .14); }
+[data-dias-visita="0"] .vendas-pendencias-item-acao {
+  border-color: #dc2626;
+  background: linear-gradient(180deg, #fff5f5 0%, #fca5a5 100%);
+  color: #b91c1c !important;
 }
-.prioridade-alta .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fff7ed 0%, #fed7aa 100%); border-color: #f97316; box-shadow: 0 3px 8px rgba(249, 115, 22, .14); }
-.prioridade-media .vendas-pendencias-item-acao {
+[data-dias-visita="0"] .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fee2e2 0%, #fca5a5 100%); border-color: #dc2626; box-shadow: 0 3px 8px rgba(220, 38, 38, .14); }
+:is(.prioridade-media, [data-dias-visita="2"]) .vendas-pendencias-item-acao {
   border-color: #d4a000;
   background: linear-gradient(180deg, #fff9df 0%, #ffe58a 100%);
   color: #9a6700 !important;
 }
-.prioridade-media .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: #d4a000; box-shadow: 0 3px 8px rgba(212, 160, 0, .14); }
+:is(.prioridade-media, [data-dias-visita="2"]) .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%); border-color: #d4a000; box-shadow: 0 3px 8px rgba(212, 160, 0, .14); }
 
 .prioridade-rascunho .vendas-pendencias-item-acao {
   border-color: #ff7a00;
@@ -352,18 +371,12 @@
   color: #c95000 !important;
 }
 .prioridade-rascunho .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fff7ed 0%, #fed7aa 100%); border-color: #e8790c; box-shadow: 0 3px 8px rgba(232, 121, 12, .14); }
-.prioridade-baixa .vendas-pendencias-item-acao {
-  border-color: #ff4055;
-  background: linear-gradient(180deg, #fff1f3 0%, #ffbdc6 100%);
-  color: #d90429 !important;
+[data-dias-visita="1"] .vendas-pendencias-item-acao {
+  border-color: #db2777;
+  background: linear-gradient(180deg, #fdf2f8 0%, #f9a8d4 100%);
+  color: #9d174d !important;
 }
-.prioridade-baixa .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #ffe4e8 0%, #ff9baa 100%); border-color: #ef1b2d; box-shadow: 0 3px 8px rgba(239, 27, 45, .20); }
-.prioridade-cadastro .vendas-pendencias-item-acao {
-  border-color: #1261ff;
-  background: linear-gradient(180deg, #edf5ff 0%, #9fc5ff 100%);
-  color: #004de6 !important;
-}
-.prioridade-cadastro .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #eff6ff 0%, #bfdbfe 100%); border-color: #2563eb; box-shadow: 0 3px 8px rgba(37, 99, 235, .14); }
+[data-dias-visita="1"] .vendas-pendencias-item-acao:hover { background: linear-gradient(180deg, #fce7f3 0%, #f9a8d4 100%); border-color: #be185d; box-shadow: 0 3px 8px rgba(219, 39, 119, .20); }
 .vendas-pendencias-produtos {
   grid-column: 1 / -1;
   display: grid;
@@ -516,7 +529,7 @@
   }
 }
 
-/* Alerta preventivo de fornecedor: visita amanha, visita hoje, lista pronta sem envio ou lista alterada sem reenvio. */
+/* Visita ativa no próprio dia. */
 .vendas-pendencias-lateral.tem-alerta .vendas-pendencias-toggle {
   background: linear-gradient(180deg, #ff1f1f 0%, #dc2626 55%, #991b1b 100%) !important;
   border-color: #7f1d1d !important;
@@ -599,7 +612,10 @@
 </style>
 
 <div
-  class="vendas-pendencias-lateral prioridade-{{ pendencias_vendas_prioridade }}{% if pendencias_vendas_prioridade == 'critica' or pendencias_vendas_prioridade == 'alta' %} pulsar{% endif %}"
+  class="vendas-pendencias-lateral"
+  data-prioridade="{{ pendencias_vendas_prioridade }}"
+  data-hoje="{{ data_visitas_hoje }}"
+  data-fim-visitas-ms="{{ fim_visitas_ms|stringformat:'d' }}"
   id="vendasPendenciasLateral"
   data-pulso-ms="15000"
   data-pausa-pulso-ms="300000"
@@ -630,7 +646,7 @@
     <div class="vendas-pendencias-lista">
       {% for aviso in avisos_visitas_fornecedores_painel %}
         {% if aviso.dias_para_visita == 0 %}
-          <article class="vendas-pendencias-item prioridade-critica" data-pendencia-fornecedor>
+          <article class="vendas-pendencias-item" data-pendencia-fornecedor="{{ aviso.data_visita }}" data-dias-visita="{{ aviso.dias_para_visita }}">
             <div class="vendas-pendencias-item-corpo">
               <div class="vendas-pendencias-item-topo">
                 <strong class="vendas-pendencias-item-titulo">{{ aviso.fornecedor_nome }}</strong>
@@ -649,6 +665,7 @@
               </p>
               <a class="vendas-pendencias-item-acao" href="{{ aviso.acao.url }}">{% if aviso.estado == "lista_alterada_falta_reenviar" %}Reenviar ao vendedor{% elif aviso.estado == "lista_preparada_falta_enviar" %}Enviar ao vendedor{% else %}Preparar lista{% endif %}</a>
               {% if aviso.acao.tipo == "preparar_lista" %}
+                {% include "estoque/includes/atalho_conferir_estoque.html" %}
                 <details class="vendas-pendencias-sem-compra">
                   <summary>Sem compra</summary>
                   <form method="post" action="{% url 'estoque:registrar_visita_fornecedor_sem_compra' %}" class="vendas-pendencias-sem-compra-form" data-form-sem-compra-visita>
@@ -664,7 +681,7 @@
             </div>
           </article>
         {% elif aviso.estado == "lista_preparada_falta_enviar" or aviso.estado == "lista_alterada_falta_reenviar" %}
-          <article class="vendas-pendencias-item prioridade-alta" data-pendencia-fornecedor>
+          <article class="vendas-pendencias-item" data-pendencia-fornecedor="{{ aviso.data_visita }}" data-dias-visita="{{ aviso.dias_para_visita }}">
             <div class="vendas-pendencias-item-corpo">
               <div class="vendas-pendencias-item-topo">
                 <strong class="vendas-pendencias-item-titulo">{{ aviso.fornecedor_nome }}</strong>
@@ -683,7 +700,7 @@
             </div>
           </article>
         {% elif aviso.dias_para_visita == 1 %}
-          <article class="vendas-pendencias-item prioridade-media" data-pendencia-fornecedor>
+          <article class="vendas-pendencias-item" data-pendencia-fornecedor="{{ aviso.data_visita }}" data-dias-visita="{{ aviso.dias_para_visita }}">
             <div class="vendas-pendencias-item-corpo">
               <div class="vendas-pendencias-item-topo">
                 <strong class="vendas-pendencias-item-titulo">{{ aviso.fornecedor_nome }}</strong>
@@ -694,6 +711,7 @@
               <p class="vendas-pendencias-mensagem">Visita amanha.</p>
               <a class="vendas-pendencias-item-acao" href="{{ aviso.acao.url }}">Preparar lista</a>
               {% if aviso.acao.tipo == "preparar_lista" %}
+                {% include "estoque/includes/atalho_conferir_estoque.html" %}
                 <details class="vendas-pendencias-sem-compra">
                   <summary>Sem compra</summary>
                   <form method="post" action="{% url 'estoque:registrar_visita_fornecedor_sem_compra' %}" class="vendas-pendencias-sem-compra-form" data-form-sem-compra-visita>
@@ -709,7 +727,7 @@
             </div>
           </article>
         {% else %}
-          <article class="vendas-pendencias-item prioridade-baixa" data-pendencia-fornecedor>
+          <article class="vendas-pendencias-item" data-pendencia-fornecedor="{{ aviso.data_visita }}" data-dias-visita="{{ aviso.dias_para_visita }}">
             <div class="vendas-pendencias-item-corpo">
               <div class="vendas-pendencias-item-topo">
                 <strong class="vendas-pendencias-item-titulo">{{ aviso.fornecedor_nome }}</strong>
@@ -727,6 +745,7 @@
                 </p>
                 <a class="vendas-pendencias-item-acao" href="{{ aviso.acao.url }}">Preparar lista</a>
                 {% if aviso.acao.tipo == "preparar_lista" %}
+                  {% include "estoque/includes/atalho_conferir_estoque.html" %}
                   <details class="vendas-pendencias-sem-compra">
                     <summary>Sem compra</summary>
                     <form method="post" action="{% url 'estoque:registrar_visita_fornecedor_sem_compra' %}" class="vendas-pendencias-sem-compra-form" data-form-sem-compra-visita>
@@ -888,7 +907,7 @@
         <section class="vendas-proximas-listas" aria-label="Proximas listas a preparar">
           <h3>Proximas listas a preparar</h3>
           {% for aviso in avisos_visitas_fornecedores_futuros %}
-            <article class="vendas-pendencias-item prioridade-baixa" data-pendencia-fornecedor>
+            <article class="vendas-pendencias-item" data-pendencia-fornecedor="{{ aviso.data_visita }}" data-dias-visita="{{ aviso.dias_para_visita }}">
               <div class="vendas-pendencias-item-corpo">
                 <div class="vendas-pendencias-item-topo">
                   <strong class="vendas-pendencias-item-titulo">{{ aviso.fornecedor_nome }}</strong>
@@ -899,6 +918,7 @@
                 <p class="vendas-pendencias-mensagem">Visita em {{ aviso.dias_para_visita }} dias<br>{{ aviso.data_visita_formatada|default:aviso.data_visita }}</p>
                 <a class="vendas-pendencias-item-acao" href="{{ aviso.acao.url }}">Preparar lista</a>
               {% if aviso.acao.tipo == "preparar_lista" %}
+                {% include "estoque/includes/atalho_conferir_estoque.html" %}
                 <details class="vendas-pendencias-sem-compra">
                   <summary>Sem compra</summary>
                   <form method="post" action="{% url 'estoque:registrar_visita_fornecedor_sem_compra' %}" class="vendas-pendencias-sem-compra-form" data-form-sem-compra-visita>
@@ -931,24 +951,39 @@
   const backdrop = document.getElementById("vendasPendenciasBackdrop");
   if (!lateral || !botao || !painel) return;
 
-  const itensPendenciasAlerta = Array.from(painel.querySelectorAll(".vendas-pendencias-item")).filter(function(item) { return !item.closest(".vendas-proximas-listas"); });
-  const possuiAlertaPreventivoFornecedor = itensPendenciasAlerta.some(function (item) {
-    const textoItem = (item.textContent || "").toUpperCase();
+  // A data efetiva e o fim da janela vêm do calendário de visitas do servidor.
+  const visitasHoje = painel.querySelectorAll('[data-pendencia-fornecedor="' + lateral.dataset.hoje + '"]');
+  function atualizarCorAba() {
+    if (painel.querySelector('[data-dias-visita="1"]')) lateral.dataset.cor = "amanha";
+    else if (painel.querySelector(".prioridade-rascunho")) lateral.dataset.cor = "rascunho";
+    else if (painel.querySelector('[data-dias-visita="2"], .prioridade-media')) lateral.dataset.cor = "amarelo";
+    else if (painel.querySelector("[data-dias-visita]") && !painel.querySelector(".prioridade-cadastro")) lateral.dataset.cor = "futura";
+    else delete lateral.dataset.cor;
+  }
 
-    return (
-      textoItem.includes("AMANH")
-      || textoItem.includes("HOJE")
-      || textoItem.includes("LISTA PREPARADA")
-      || textoItem.includes("FALTA ENVIAR")
-      || textoItem.includes("FALTA REENVIAR")
-      || textoItem.includes("FALTA REENVIAR")
-    );
-  });
-
-  if (possuiAlertaPreventivoFornecedor) {
-    lateral.classList.add("tem-alerta");
-  } else {
+  function retirarDestaqueHoje() {
     lateral.classList.remove("tem-alerta");
+    visitasHoje.forEach(item => item.remove());
+    const contador = painel.querySelector(".vendas-pendencias-contador");
+    const total = Number(contador.textContent) - visitasHoje.length;
+    const descricao = total + (total === 1 ? " pendencia" : " pendencias");
+    const badge = botao.querySelector(".vendas-pendencias-badge");
+    contador.textContent = badge.textContent = total;
+    badge.setAttribute("aria-label", descricao);
+    painel.querySelector(".vendas-pendencias-subtitulo").textContent = descricao + " para acompanhar.";
+    atualizarCorAba();
+  }
+
+  if (visitasHoje.length) {
+    const restante = Number(lateral.dataset.fimVisitasMs);
+    if (restante > 0) {
+      lateral.classList.add("tem-alerta");
+      window.setTimeout(retirarDestaqueHoje, restante);
+    } else {
+      retirarDestaqueHoje();
+    }
+  } else {
+    atualizarCorAba();
   }
 
   // O painel est? dentro da tela de Vendas, mas n?o faz parte da venda.

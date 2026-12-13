@@ -1,0 +1,4 @@
+{% if aviso.pode_conferir_estoque %}
+  <span class="vendas-pendencias-conferencia">{% if aviso.ultima_conferencia %}Última conferência: <strong>{{ aviso.ultima_conferencia }}</strong>{% else %}Sem conferência anterior{% endif %}</span>
+  <a class="vendas-pendencias-item-acao" href="{% url 'inventario:lista' %}?nova=1&amp;fornecedor={{ aviso.fornecedor_id|stringformat:'s' }}#nova-conferencia">Conferir estoque</a>
+{% endif %}

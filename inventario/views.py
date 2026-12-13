@@ -120,15 +120,24 @@ def lista(request):
     em_andamento = list(inventarios.filter(finalizada_em__isnull=True, cancelada_em__isnull=True))
     finalizados = list(inventarios.filter(finalizada_em__isnull=False, cancelada_em__isnull=True))
     preparar_titulos(em_andamento + finalizados)
+    pode_criar = request.user.has_perm("inventario.gerenciar_inventario")
+    fornecedores = Fornecedor.objects.filter(produtos_vinculados__ativo=True).distinct().order_by("nome")
+    criterio_criacao = request.POST.get("criterio", "categoria")
+    fornecedor_criacao = request.POST.get("fornecedor", "")
+    if request.method == "GET" and pode_criar and request.GET.get("nova") == "1":
+        sugerido = request.GET.get("fornecedor")
+        if sugerido and any(str(f.pk) == sugerido for f in fornecedores):
+            criterio_criacao = "fornecedor"
+            fornecedor_criacao = sugerido
     return render(request, "inventario/lista.html", {
         "em_andamento": em_andamento,
         "finalizados": finalizados, "erro": erro,
-        "criterio_criacao": request.POST.get('criterio', 'categoria'),
-        "fornecedor_criacao": request.POST.get('fornecedor', ''),
+        "criterio_criacao": criterio_criacao,
+        "fornecedor_criacao": fornecedor_criacao,
         "categoria_criacao": request.POST.get('categoria', ''),
         "categorias": produtos.exclude(categoria__isnull=True).exclude(categoria="").values_list("categoria", flat=True).distinct().order_by("categoria"),
-        "fornecedores": Fornecedor.objects.filter(produtos_vinculados__ativo=True).distinct().order_by("nome"),
-        "produtos": produtos_lista, "resumo": resumo_inicial(), "pode_criar": request.user.has_perm("inventario.gerenciar_inventario")})
+        "fornecedores": fornecedores,
+        "produtos": produtos_lista, "resumo": resumo_inicial(), "pode_criar": pode_criar})
 
 
 def linhas_revisao(inventario):
