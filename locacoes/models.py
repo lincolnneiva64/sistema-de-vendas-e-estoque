@@ -447,9 +447,8 @@ class Locacao(models.Model):
         horario_entrega=None,
         horario_previsto_devolucao=None,
     ):
-        inicio, fim = cls.intervalo_reserva(data_entrega, data_prevista_devolucao,
+        inicio, fim = cls.intervalo_projetado(data_entrega, data_prevista_devolucao,
                                             horario_entrega, horario_previsto_devolucao)
-        agora = timezone.localtime()
         eventos = []
         compromissos = []
         reservadas = cls.objects.filter(status=cls.STATUS_RESERVADA,
@@ -458,14 +457,12 @@ class Locacao(models.Model):
         for locacao in [*reservadas, *rua]:
             if excluir_id and locacao.pk == excluir_id:
                 continue
-            comeco, termino = cls.intervalo_reserva(
+            comeco, termino = cls.intervalo_projetado(
                 locacao.data_entrega, locacao.data_prevista_devolucao,
                 locacao.horario_entrega, locacao.horario_previsto_devolucao)
             na_rua = locacao.status != cls.STATUS_RESERVADA
-            # Previsao futura permite planejamento; atraso nao confirmado bloqueia
-            # indefinidamente, sem registrar uma devolucao fisica ficticia.
-            if termino <= agora:
-                termino = max(fim, agora) if na_rua else termino
+            # Projeção comercial segue a programação, inclusive se houver atraso.
+            # Pendências de recolhimento são informativas; não confirmam retorno.
             if comeco >= fim or termino <= inicio:
                 continue
             quantidade = (cls.material_pendente_na_rua(locacao) if na_rua else
@@ -486,6 +483,15 @@ class Locacao(models.Model):
                 atual[chave] += sinal * quantidade[chave]
                 pico[chave] = max(pico[chave], atual[chave])
         return {**pico, 'reservas': compromissos, 'inicio': inicio.isoformat(), 'fim': fim.isoformat()}
+
+    @staticmethod
+    def intervalo_projetado(data_entrega, data_devolucao, horario_entrega=None, horario_devolucao=None):
+        inicio, fim = Locacao.intervalo_reserva(data_entrega, data_devolucao, horario_entrega, horario_devolucao)
+        # Sem compromisso de horário, o retorno pode ser planejado na data.
+        # Isto não registra devolução nem altera o fluxo das confirmações.
+        if not horario_devolucao and data_devolucao > data_entrega:
+            fim = timezone.make_aware(datetime.combine(data_devolucao, time.min))
+        return inicio, fim
 
     @staticmethod
     def intervalo_reserva(data_entrega, data_devolucao, horario_entrega=None, horario_devolucao=None):
@@ -653,7 +659,6 @@ class Locacao(models.Model):
         locacoes_rua = list(locacoes_rua)
         models.prefetch_related_objects(locacoes_rua, 'tarefas_operacionais', 'cliente')
         bloqueios = cls.bloqueios_recolhimento(locacoes_rua)
-        bloqueados_ids = {b['id'] for b in bloqueios}
         inicio = None
         if calcular_periodo:
             inicio, _ = cls.intervalo_reserva(data_referencia, data_prevista_devolucao or data_referencia,
@@ -662,14 +667,16 @@ class Locacao(models.Model):
         hoje = timezone.localdate()
         amanha = hoje + timedelta(days=1)
         recolher_hoje = {"mesas": 0, "cadeiras": 0}
+        hora_previsao_hoje = time.min
         for locacao in locacoes_rua:
             pendente = cls.material_pendente_na_rua(locacao)
             if locacao.data_prevista_devolucao == hoje:
+                hora_previsao_hoje = max(hora_previsao_hoje, locacao.horario_previsto_devolucao or time.min)
                 for chave in recolher_hoje:
                     recolher_hoje[chave] += pendente[chave]
-            _, retorno = cls.intervalo_reserva(locacao.data_entrega, locacao.data_prevista_devolucao,
+            _, retorno = cls.intervalo_projetado(locacao.data_entrega, locacao.data_prevista_devolucao,
                 locacao.horario_entrega, locacao.horario_previsto_devolucao)
-            if inicio and locacao.pk not in bloqueados_ids and timezone.now() < retorno <= inicio:
+            if inicio and retorno <= inicio:
                 previsto["mesas"] += pendente["mesas"]
                 previsto["cadeiras"] += pendente["cadeiras"]
 
@@ -724,6 +731,9 @@ class Locacao(models.Model):
                                   rua_total['cadeiras'] + componentes['cadeiras'])
         livre_hoje = linha(fisico_deposito['mesas'] - componentes['mesas'],
                            fisico_deposito['cadeiras'] - componentes['cadeiras'])
+        previsao_hoje = cls.disponibilidade_periodo(hoje, amanha,
+            horario_entrega=hora_previsao_hoje, horario_previsto_devolucao=time.min,
+            excluir_id=excluir_id, configuracao=configuracao, locacoes_rua=locacoes_rua)
         entregar_hoje["quantidade_entregas"] = len(entregas)
         entregar_hoje["proxima_entrega"] = (
             entregas[0].horario_entrega.strftime("%H:%M") if entregas else None
@@ -745,6 +755,7 @@ class Locacao(models.Model):
             "entregar_hoje": entregar_hoje,
             "comprometido_hoje": comprometido_hoje,
             "livre_hoje": livre_hoje,
+            "prevista_hoje": linha(previsao_hoje['disponivel_mesas'], previsao_hoje['disponivel_cadeiras']),
             "recolher_hoje": linha(**recolher_hoje),
             "reservas_amanha": {**linha(**reservas_amanha), 'data': amanha.isoformat()},
             "previsto_recolher": previsto_recolher,

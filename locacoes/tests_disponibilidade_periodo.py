@@ -59,14 +59,15 @@ class DisponibilidadePeriodoTests(TestCase):
         locacao.marcar_saiu_para_entrega()
         self.assertEqual(self.disponivel()["disponivel_mesas"], 10)
         with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime(2030, 10, 18, 10, 1))):
-            self.assertEqual(self.disponivel()["disponivel_mesas"], 0)
-            with self.assertRaises(ValidationError):
-                self.reserva(dia=18, hora=11, devolucao=19, jogos=1)
+            self.assertEqual(self.disponivel()["disponivel_mesas"], 10)
+            self.reserva(dia=18, hora=11, devolucao=19, jogos=1)
+            locacao.refresh_from_db()
+            self.assertEqual(locacao.status, Locacao.STATUS_SAIU_PARA_ENTREGA)
 
-    def test_sem_horario_nao_libera_no_meio_do_dia(self):
+    def test_sem_horario_permite_planejar_na_data_sem_liberar_saida(self):
         locacao = self.reserva(jogos=10)
         Locacao.objects.filter(pk=locacao.pk).update(horario_previsto_devolucao=None)
-        self.assertEqual(self.disponivel()["disponivel_mesas"], 0)
+        self.assertEqual(self.disponivel()["disponivel_mesas"], 10)
 
     def test_avulsos_e_jogos_disputam_mesmo_patrimonio(self):
         self.reserva(jogos=8, retorno=12)

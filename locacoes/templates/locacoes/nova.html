@@ -640,6 +640,14 @@
               <strong id="resumoAlugadoCadeiras">{% if quadro_inicial %}{{ quadro_inicial.material_alugado.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
             </div>
           </div>
+          <div class="disponibilidade-topo-linha estoque">
+            <span>Fisicamente no depósito</span>
+            <div class="disponibilidade-topo-valores">
+              <strong id="resumoFisicoJogos">{{ quadro_inicial.fisico_deposito.jogos }}</strong> jogos |
+              <strong id="resumoFisicoMesas">{{ quadro_inicial.fisico_deposito.mesas }}</strong> mesas |
+              <strong id="resumoFisicoCadeiras">{{ quadro_inicial.fisico_deposito.cadeiras }}</strong> cadeiras
+            </div>
+          </div>
           <div id="linhaEntregarHoje" class="disponibilidade-topo-linha entregar"{% if not quadro_inicial.entregar_hoje.mesas and not quadro_inicial.entregar_hoje.cadeiras %} hidden{% endif %}>
             <span id="resumoEntregarTitulo">A entregar hoje</span>
             <div class="disponibilidade-topo-valores">
@@ -666,11 +674,19 @@
             </div>
           </div>
           <div class="disponibilidade-topo-linha estoque destaque-livre">
-            <span>Disponíveis para alugar hoje</span>
+            <span>Disponíveis agora</span>
             <div class="disponibilidade-topo-valores">
               <strong id="resumoLivreJogos">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.jogos }}{% else %}—{% endif %}</strong> jogos |
               <strong id="resumoLivreMesas">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.mesas }}{% else %}—{% endif %}</strong> mesas |
               <strong id="resumoLivreCadeiras">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
+            </div>
+          </div>
+          <div class="disponibilidade-topo-linha estoque destaque-livre">
+            <span>Disponibilidade prevista hoje</span>
+            <div class="disponibilidade-topo-valores">
+              <strong id="resumoPrevistaHojeJogos">{{ quadro_inicial.prevista_hoje.jogos }}</strong> jogos |
+              <strong id="resumoPrevistaHojeMesas">{{ quadro_inicial.prevista_hoje.mesas }}</strong> mesas |
+              <strong id="resumoPrevistaHojeCadeiras">{{ quadro_inicial.prevista_hoje.cadeiras }}</strong> cadeiras
             </div>
           </div>
           <div id="linhaReservasAmanha" class="disponibilidade-topo-linha previsto"{% if not quadro_inicial.reservas_amanha.mesas and not quadro_inicial.reservas_amanha.cadeiras %} hidden{% endif %}>
@@ -992,6 +1008,16 @@
           jogos: document.getElementById('resumoAlugadoJogos'),
           mesas: document.getElementById('resumoAlugadoMesas'),
           cadeiras: document.getElementById('resumoAlugadoCadeiras'),
+        },
+        fisico_deposito: {
+          jogos: document.getElementById('resumoFisicoJogos'),
+          mesas: document.getElementById('resumoFisicoMesas'),
+          cadeiras: document.getElementById('resumoFisicoCadeiras'),
+        },
+        prevista_hoje: {
+          jogos: document.getElementById('resumoPrevistaHojeJogos'),
+          mesas: document.getElementById('resumoPrevistaHojeMesas'),
+          cadeiras: document.getElementById('resumoPrevistaHojeCadeiras'),
         },
         recolher_hoje: {
           jogos: document.getElementById("resumoRecolherJogos"),
@@ -1528,7 +1554,7 @@
           return `${formatarData(data)} às ${hora.slice(0,5)}`;
         };
         document.getElementById('resumoPeriodoConsiderado').textContent = periodo
-          ? `Período considerado: ${instante(periodo.inicio)} até ${instante(periodo.fim)}`
+          ? `Período considerado: ${instante(periodo.inicio)} até ${(document.getElementById('id_horario_previsto_devolucao').value ? instante(periodo.fim) : formatarData(periodo.fim.split('T')[0]) + ' (recolhimento previsto)')}`
           : 'Informe as datas para calcular a disponibilidade do período.';
         atualizarLinhaQuadro('patrimonio_total', quadro);
         atualizarLinhaQuadro('material_alugado', quadro);
@@ -1537,10 +1563,12 @@
             "Disponibilidade do material";
         }
 
+        atualizarLinhaQuadro("fisico_deposito", quadro);
         atualizarLinhaQuadro("recolher_hoje", quadro);
         atualizarLinhaQuadro("reservas_amanha", quadro);
         atualizarLinhaQuadro("comprometido_hoje", quadro);
         atualizarLinhaQuadro("livre_hoje", quadro);
+        atualizarLinhaQuadro("prevista_hoje", quadro);
         [['linhaEntregarHoje','entregar_hoje'], ['linhaRecolherHoje','recolher_hoje'],
           ['linhaReservasAmanha','reservas_amanha']].forEach(([id,chave]) => {
             const linha = quadro[chave];

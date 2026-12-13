@@ -47,20 +47,20 @@ class QuadroDisponibilidadeTests(TestCase):
         locacao.confirmar_entrega()
         self.hoje = date(2026, 9, 5)
         quadro = self.quadro()
-        self.assertEqual(quadro["estoque_agora"]["jogos"], 3)
-        self.assertEqual(quadro["previsto_recolher"]["jogos"], 0)
+        self.assertEqual(quadro["estoque_agora"]["jogos"], 5)
+        self.assertEqual(quadro["previsto_recolher"]["jogos"], 2)
         self.assertEqual(quadro["bloqueado_recolhimento"]["jogos"], 2)
         self.assertEqual(quadro["entregar_hoje"]["jogos"], 0)
-        self.assertEqual(quadro["potencial_data"]["jogos"], 3)
+        self.assertEqual(quadro["potencial_data"]["jogos"], 5)
 
     def test_cadeiras_avulsas_completam_jogos_na_projecao(self):
         locacao = self.criar_locacao(jogos=0, cadeiras=8)
         locacao.marcar_saiu_para_entrega()
         self.hoje = date(2026, 9, 2)
         quadro = self.quadro()
-        self.assertEqual(quadro["estoque_agora"]["jogos"], 3)
+        self.assertEqual(quadro["estoque_agora"]["jogos"], 5)
         self.assertEqual(quadro["previsto_recolher"]["jogos"], 0)
-        self.assertEqual(quadro["potencial_data"], {"jogos": 3, "mesas": 5, "cadeiras": 12})
+        self.assertEqual(quadro["potencial_data"], {"jogos": 5, "mesas": 5, "cadeiras": 20})
         self.assertEqual(quadro["bloqueado_recolhimento"]["cadeiras"], 8)
 
     def test_resolucao_admin_nao_libera_material(self):
@@ -98,5 +98,5 @@ class QuadroDisponibilidadeTests(TestCase):
         from django.template.loader import render_to_string
         html = render_to_string("locacoes/nova.html")
         for texto in ("A entregar hoje", "Reservados para amanhã",
-                      "A recolher hoje", "Material bloqueado por recolhimentos", "Total comprometido hoje", "Disponíveis para alugar hoje"):
+                      "A recolher hoje", "Recolhimentos a conferir", "Total comprometido hoje", "Disponíveis agora"):
             self.assertIn(texto, html)

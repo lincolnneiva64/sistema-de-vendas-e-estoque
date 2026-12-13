@@ -1,16 +1,17 @@
 {
-  "published_commit": "5a7a81daacfb1a662fa18719b77b8b3e82a3ce1f",
+  "published_commit": "c5b7d0efe842cfa9e889b3cbcb6692456e1b3ad3",
   "reviewed_changes": {
-    "locacoes/forms.py": "86a295e31343fe4b796da1b77fe33dea8fea469a472d92b03975d54210a33341",
-    "locacoes/models.py": "705be7cc809b89096fd3e365095d858dd4d62960264a05dd7dfdfec7287c10d5",
-    "locacoes/views.py": "0930491ef56bacb174d7b0e433d8f08a26a13f61088bdbb20d0bc37aa8ace921",
-    "locacoes/templates/locacoes/nova.html": "f8d99a7ee12a0964d45f5c359bc0ae9e79f6c9043149e33cfd091a41f2d0cb1c",
-    "locacoes/templates/locacoes/detalhe.html": "847147b805fd9a8048589eaee83165fd82792200fb3d6f7cae27bbfbdad0b0fa",
-    "locacoes/templates/locacoes/termo.html": "c516336b98547ccb2e7604882af3238f3c7936bc48183b6cd6073247ae79b83e",
-    "locacoes/tests_quadro_disponibilidade.py": "a442f309f8673ab84ba2998478851b283faba3a64470a270d2207387a9d1ce7b",
-    "locacoes/tests_reconciliacao_disponibilidade.py": "ff177dd8541102e30d9df6a975ff559b0518c7f5db35ab96b757d5bac264400d",
-    "locacoes/tests_total_contratado.py": "995c685a9239d526ec7bccacb16dc2770eefb4a29de70d1c818d4a231858e24f",
-    "locacoes/valores.py": "e52eb2c5e58e0fff6c122d440ee03afb2d7008a58c6a717751e0d294c2d12a27"
+    "locacoes/models.py": "a467dda216cc30dd8e9b683d951117d2bb11b951d03c8e57a8cf1eda3cd18725",
+    "locacoes/templates/locacoes/includes/bloqueios_material.html": "33e9ba0e1d1c1b1973c9c3f0fa94ca09bc975901cd360d29942d99811551e072",
+    "locacoes/templates/locacoes/nova.html": "dfa5fba7ee7baa49d1e62e6e0145b3663185155352a9bc727d4ca39ef80fba01",
+    "locacoes/tests.py": "dcb93a1c241d1c31ec405caceec6077c6a29e136fc83ec1d6f275d495467c3ea",
+    "locacoes/tests_disponibilidade_periodo.py": "40f0f46ac5692122e27663109e3b80f718a4e2d39b5fddfdd61d89048d3c040e",
+    "locacoes/tests_previsao_hoje.py": "9dea261ce639b6c51731416a78b31ce8af6fba56bf308de1121d00a5eb77e49a",
+    "locacoes/tests_projecao_recolhimentos.py": "da66982c0d5dca0a0bb92caa41a74c3bd5d29152f5a7ce1417343bf6d7ef9d1d",
+    "locacoes/tests_quadro_disponibilidade.py": "e30bdc3d2a67a3548d0d7af7e0ca031742304a4fdd5a14a38100ae320ca25592",
+    "locacoes/tests_reconciliacao_disponibilidade.py": "26b7107a34951c02831ad68e6916544dde19bc158e15ea1a79fa08abf3c28785",
+    "locacoes/tests_total_contratado.py": "7206176a9b4392cbd6747d70f5372f710934704a6e255ebe23a30603686b644c",
+    "locacoes/views.py": "474bb56cc4296b6e5e2aa40440d5469c66ec38bd38db9ddc72965786a3db1416"
   },
   "reviewed_deletions": {}
 }

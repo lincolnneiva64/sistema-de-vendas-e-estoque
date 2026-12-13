@@ -86,15 +86,14 @@ class TotalContratadoTests(TestCase):
         quadro = Locacao.quadro_disponibilidade(date(2026,12,12),
             data_prevista_devolucao=date(2026,12,13), horario_entrega=time(12))
         self.assertEqual(quadro['fisico_deposito']['jogos'],40)
-        self.assertEqual(quadro['potencial_data']['jogos'],32)
+        self.assertEqual(quadro['potencial_data']['jogos'],40)
         self.assertEqual(quadro['recolher_hoje']['jogos'],0)
         self.assertEqual(quadro['reservas_amanha']['jogos'],8)
         self.assertEqual(quadro['reservas_amanha']['data'],'2026-12-13')
         periodo = quadro['disponibilidade_periodo']
         self.assertIn('T12:00', periodo['inicio'])
-        self.assertIn('T23:59', periodo['fim'])
-        self.assertEqual(periodo['reservas'][0]['id'],reserva.pk)
-        self.assertEqual(periodo['reservas'][0]['jogos'],8)
+        self.assertIn('T00:00', periodo['fim'])
+        self.assertEqual(periodo['reservas'],[])  # Reserva posterior ao retorno projetado.
         sem_conflito = Locacao.disponibilidade_periodo(date(2026,12,12),date(2026,12,13),
             horario_entrega=time(12),horario_previsto_devolucao=time(8))
         self.assertEqual(sem_conflito['reservas'],[])
@@ -199,7 +198,7 @@ class TotalContratadoBrowserTests(StaticLiveServerTestCase):
                     tab.call('Input.dispatchKeyEvent',dict(type='keyUp',key='Enter',code='Enter',windowsVirtualKeyCode=13))
                     self.assertEqual(tab.evaluate('document.activeElement.id'),destino)
                 tab.wait("document.getElementById('resumoPeriodoConsiderado').textContent.includes('12:00')")
-                self.assertIn('23:59',tab.evaluate("document.getElementById('resumoPeriodoConsiderado').textContent"))
+                self.assertIn('recolhimento previsto',tab.evaluate("document.getElementById('resumoPeriodoConsiderado').textContent"))
                 tab.evaluate("digitar('id_sinal_valor','250');document.getElementById('id_sinal_observacao').focus();")
                 for destino in ['id_sinal_responsavel','salvar-reserva']:
                     tab.call('Input.dispatchKeyEvent',dict(type='keyDown',key='Enter',code='Enter',windowsVirtualKeyCode=13))

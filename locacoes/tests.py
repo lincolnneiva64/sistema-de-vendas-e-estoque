@@ -522,7 +522,7 @@ class LocacoesReservasTests(TestCase):
         self.assertEqual(necessidade, {"mesas": 2, "cadeiras": 8})
 
     def test_reserva_bloqueia_periodo_inclusive_e_dia_seguinte_fica_livre(self):
-        Locacao.criar_reserva(self.dados_base(), self.itens(jogos=2))
+        Locacao.criar_reserva(self.dados_base(horario_previsto_devolucao=time(23,59)), self.itens(jogos=2))
 
         ocupado_dia_final = Locacao.disponibilidade_periodo(date(2026, 8, 11), date(2026, 8, 11))
         livre_dia_seguinte = Locacao.disponibilidade_periodo(date(2026, 8, 12), date(2026, 8, 12))
@@ -542,7 +542,7 @@ class LocacoesReservasTests(TestCase):
         self.assertEqual(disponibilidade["reservado_cadeiras"], 0)
 
     def test_impede_excesso_de_mesas_ou_cadeiras_no_periodo(self):
-        Locacao.criar_reserva(self.dados_base(), self.itens(jogos=9))
+        Locacao.criar_reserva(self.dados_base(horario_previsto_devolucao=time(23,59)), self.itens(jogos=9))
 
         with self.assertRaises(ValidationError):
             Locacao.criar_reserva(

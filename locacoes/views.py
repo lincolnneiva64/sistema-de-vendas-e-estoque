@@ -1215,8 +1215,9 @@ def _avaliar_disponibilidade_dinamica(data_entrega, data_prevista_devolucao, jog
         **dados,
         "status": "disponivel",
         "mensagem": (
-            f"Disponível: {jogos_disponiveis} jogo(s), "
-            f"{restante_mesas} mesa(s) e {restante_cadeiras} cadeira(s) para o período."
+            f"Projeção para o período: {max(0,min(disponivel_mesas,disponivel_cadeiras // 4))} jogo(s), "
+            f"{disponivel_mesas} mesa(s) e {disponivel_cadeiras} cadeira(s). "
+            f"Após esta reserva: {jogos_disponiveis} jogo(s), {restante_mesas} mesa(s) e {restante_cadeiras} cadeira(s)."
         ),
     }
 
