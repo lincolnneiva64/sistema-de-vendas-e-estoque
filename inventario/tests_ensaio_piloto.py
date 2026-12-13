@@ -146,7 +146,8 @@ class PublicHttpsTests(TestCase):
         from django.conf import settings
         self.assertFalse(settings.INVENTARIO_AJUSTES_HABILITADOS)
         self.assertNotIn('inventario.demo_access.AcessoDiretoDemoMiddleware',settings.MIDDLEWARE)
-        with override_settings(ALLOWED_HOSTS=['piloto.example.test'],SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'),
+        with override_settings(CHECKLIST_BASE_URL='https://piloto.example.test',
+                ALLOWED_HOSTS=['piloto.example.test'],SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'),
                 CSRF_TRUSTED_ORIGINS=['https://piloto.example.test']):
             browser=Client(enforce_csrf_checks=True,HTTP_HOST='piloto.example.test',HTTP_X_FORWARDED_PROTO='https')
             self.assertEqual(browser.get('/vendas/').status_code,200)

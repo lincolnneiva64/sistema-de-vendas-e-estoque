@@ -1,18 +1,10 @@
 {
-  "published_commit": "90392d8ef6041d82b4e4c4dddc01181511ad21e5",
+  "published_commit": "b581535b95dd99347ae98661fbd23c3c00083934",
   "reviewed_changes": {
-    "locacoes/consulta.py": "62b0ce98ff50e99de1263f05217aff6f466d4d19f047fa0ac2ed2cd8852b3195",
-    "locacoes/models.py": "21460ad3b67278cf5c5ac942dc447b3250897c6b2dd1cd98573ca66ebe4926aa",
-    "locacoes/templates/locacoes/includes/filtros_consulta.html": "63e4738d8d5aed14386ae27256c92a10035a6ea880fd7c661ae2596fe7d18897",
-    "locacoes/templates/locacoes/includes/resumo_valores.html": "96e9d7620b4dda319a96c0c96b28540958d92e8fedc957547494aa648b1e535e",
-    "locacoes/templates/locacoes/lista.html": "0d01fc9e52b9fcd0934a4df4ee1f454fbbb1cfb0f14532243bbd8a692663d058",
-    "locacoes/templates/locacoes/nova.html": "fce791569e68ef4ebb15550ba06f0b9fa78c33911b63d257cf4304dc26ac325a",
-    "locacoes/tests_previsao_hoje.py": "0e530325ff75e1c3fead9f75104bbc3a21aa3e9336b644a8993086a53661ca01",
-    "locacoes/tests_quadro_disponibilidade.py": "b8ef3f133fad1a5231b5598fce5601034f4404876cbfd2ee82c843959593b62e",
-    "locacoes/tests_reconciliacao_disponibilidade.py": "68c9b883207a2b1435d259d3a659931a0db132c0d1bc4fb554f3f6a72920810a",
-    "locacoes/views.py": "79e83d62a8168d605388f1ff420bdd98b1830dafc32b68b223d06014755cb45b",
-    "static/locacoes/consulta-operacional.css": "fc0a43c6f58d5cc87dcecd01f0d88952d068e991efb7a77c7c69bd9d536373da",
-    "static/locacoes/resumo-saldos.css": "914aad697fe1cbcb7d35f0f81d1083c431f0ef229692a27dbcbab49dc6749121"
+    "inventario/tests_ensaio_piloto.py": "29378fb1fc845eb28d3053ae5212df3e81ba9cd76fe3a603335f25bc404e4869",
+    "inventario/tests_links_atribuicao.py": "df98b889a08fad0b842a89210e5d405ee6a7b9516c64b7cb44d224e8d4b9fff4",
+    "inventario/tests_participantes_unicos.py": "ba294508fa1d1f797c008c83fcb14b17cb308dcea62cf07be0c8a6655bd527c9",
+    "inventario/views.py": "e238fd89fc71e0a3d12bd132cea88a8a66da08b080a9d7a5da60edc3ad9fcdd3"
   },
   "reviewed_deletions": {}
 }

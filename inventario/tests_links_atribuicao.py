@@ -1,9 +1,10 @@
 from datetime import timedelta
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -117,28 +118,66 @@ class LinksAtribuicaoTests(TestCase):
                 self.assertContains(response, 'Informe uma validade inteira entre 1 e 168 horas.')
         self.assertFalse(AcessoInventario.objects.exists())
 
-    def test_link_local_usa_mesmo_host_porta_e_token_da_requisicao(self):
+    def abrir_convite(self, link):
+        url = urlsplit(link)
+        self.assertEqual(url.scheme, 'https')
+        self.assertNotRegex(link, r'\s')
+        celular = Client(HTTP_HOST=url.netloc)
+        entrada = celular.get(url.path, secure=True)
+        self.assertEqual(entrada.status_code, 302)
+        self.assertEqual(entrada.url, reverse('inventario:mobile'))
+        self.assertEqual(celular.get(entrada.url, secure=True).status_code, 200)
+
+    @override_settings(CHECKLIST_BASE_URL='  https://contagem.example.test/\r\n',
+                       SISTEMA_ONLINE_URL='https://sistema.example.test',
+                       ALLOWED_HOSTS=['testserver','127.0.0.1','contagem.example.test'])
+    def test_link_local_compartilha_https_configurado_no_campo_e_whatsapp(self):
+        self.funcionario.telefone_whatsapp = '11999999999'
+        self.funcionario.save()
         response=self.client.post(self.url,dict(acao='acesso',versao=self.inv.versao,
             funcionario=self.funcionario.pk,rodadas=self.rodadas,horas='24'),HTTP_HOST='127.0.0.1:8000')
         self.assertEqual(response.status_code,200)
         link=response.context['link']
         token=link.rstrip('/').split('/')[-1]
-        self.assertEqual(link,'http://127.0.0.1:8000'+reverse('inventario:convite',args=[token]))
+        self.assertEqual(link,'https://contagem.example.test'+reverse('inventario:convite',args=[token]))
+        campos = Elementos(response.content.decode()).ids
+        self.assertEqual(campos['link-funcionario']['value'], link)
+        mensagem = parse_qs(urlsplit(campos['enviar-whatsapp']['href']).query)['text'][0]
+        self.assertEqual(mensagem.splitlines()[-1], link)
+        self.abrir_convite(link)
         self.assertEqual(services.acesso_token(token).inventario_id,self.inv.pk)
         self.assertEqual(AcessoInventario.objects.count(),1)
 
-    @override_settings(ALLOWED_HOSTS=['testserver','sistema-de-vendas-e-estoque.onrender.com'])
+    @override_settings(CHECKLIST_BASE_URL='', SISTEMA_ONLINE_URL='https://sistema-de-vendas-e-estoque.onrender.com/',
+                       ALLOWED_HOSTS=['testserver','sistema-de-vendas-e-estoque.onrender.com'])
     def test_link_publicado_preserva_https_e_host_do_render(self):
         response=self.client.post(self.url,dict(acao='acesso',versao=self.inv.versao,
             funcionario=self.funcionario.pk,rodadas=self.rodadas,horas='24'),
             HTTP_HOST='sistema-de-vendas-e-estoque.onrender.com',secure=True)
         self.assertEqual(response.status_code,200)
         self.assertTrue(response.context['link'].startswith('https://sistema-de-vendas-e-estoque.onrender.com/inventario/acesso/'))
+        self.abrir_convite(response.context['link'])
 
-    def test_renovacao_local_usa_host_local_preservando_atribuicoes(self):
+    @override_settings(CHECKLIST_BASE_URL='https://127.0.0.1:8000', SISTEMA_ONLINE_URL='https://sistema.example.test',
+                       ALLOWED_HOSTS=['testserver','127.0.0.1','sistema.example.test'])
+    def test_renovacao_local_usa_host_publico_preservando_atribuicoes(self):
         acesso,token=self.atribuir()
         antes=list(AtribuicaoContagem.objects.values())
         response=self.client.post(self.url,dict(acao='renovar',acesso=acesso.pk),HTTP_HOST='127.0.0.1:8000')
         self.assertEqual(response.status_code,200)
-        self.assertTrue(response.context['link'].startswith('http://127.0.0.1:8000/inventario/acesso/'))
+        self.assertTrue(response.context['link'].startswith('https://sistema.example.test/inventario/acesso/'))
+        self.abrir_convite(response.context['link'])
+        with self.assertRaises(PermissionDenied):
+            services.acesso_token(token)
         self.assertEqual(list(AtribuicaoContagem.objects.values()),antes)
+
+    @override_settings(CHECKLIST_BASE_URL='https://conta\ngem.example.test', SISTEMA_ONLINE_URL='http://localhost:8000')
+    def test_base_invalida_nao_emite_nem_invalida_acesso(self):
+        resposta = self.client.post(self.url, dict(acao='acesso', versao=self.inv.versao,
+            funcionario=self.funcionario.pk, rodadas=self.rodadas, horas='24'))
+        self.assertContains(resposta, 'endereço público HTTPS')
+        self.assertFalse(self.inv.acessos.exists())
+        acesso, token = self.atribuir()
+        resposta = self.client.post(self.url, dict(acao='renovar', acesso=acesso.pk))
+        self.assertContains(resposta, 'endereço público HTTPS')
+        self.assertEqual(services.acesso_token(token).pk, acesso.pk)

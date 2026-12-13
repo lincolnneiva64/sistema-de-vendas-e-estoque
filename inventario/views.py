@@ -1,7 +1,8 @@
 import csv
 from collections import defaultdict
 import secrets
-from urllib.parse import urlencode
+from ipaddress import ip_address
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 from decimal import Decimal
 from functools import wraps
@@ -9,7 +10,8 @@ from functools import wraps
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.core.validators import URLValidator
 from django.middleware.csrf import get_token
 from django.db.models import Count, F, Q, OuterRef, Subquery, Prefetch
 from django.db import transaction
@@ -35,6 +37,29 @@ from .selecao import itens_incluidos, rodadas_incluidas, salvar_selecao, conferi
 from .rastreabilidade import ORIGENS
 from .titulos import preparar_titulos
 from .ordenacao import chave_produto
+
+
+def _base_publica_convites():
+    """Valida o destino antes de gerar ou substituir uma credencial."""
+    validar = URLValidator(schemes=["https"])
+    for valor in (settings.CHECKLIST_BASE_URL, settings.SISTEMA_ONLINE_URL):
+        base = (valor or "").strip().rstrip("/")
+        try:
+            validar(base)
+            url = urlsplit(base)
+        except (ValidationError, ValueError):
+            continue
+        host = (url.hostname or "").rstrip(".")
+        if url.username is not None or url.query or url.fragment or any(c.isspace() for c in base):
+            continue
+        try:
+            if not ip_address(host).is_global:
+                continue
+        except ValueError:
+            if host == "localhost" or host.endswith((".localhost", ".local")):
+                continue
+        return base
+    raise ValueError("Configure um endereço público HTTPS para compartilhar os acessos da conferência.")
 
 
 def privado(view):
@@ -307,14 +332,15 @@ def detalhe(request, inventario_id, *, consulta_auditoria=False):
                 selecionados = request.POST.getlist("rodadas")
                 funcionarios = {pk: request.POST.get("funcionario_" + pk) or request.POST.get("funcionario")
                     for pk in selecionados}
+                base = _base_publica_convites()
                 gerados = services.distribuir_participantes(request.user, inventario.pk, selecionados,
                     funcionarios, request.POST.get("horas", 24), request.POST.get("versao"))
                 sucesso = "Participantes salvos. Atribuição concluída. Entregue cada link somente ao funcionário indicado."
                 if gerados:
                     acesso, token = gerados[0]
-                    link = request.build_absolute_uri(reverse("inventario:convite", args=[token]))
+                    link = base + reverse("inventario:convite", args=[token])
                     links_adicionais = [{"nome": a.funcionario_nome,
-                        "link": request.build_absolute_uri(reverse("inventario:convite", args=[t]))}
+                        "link": base + reverse("inventario:convite", args=[t])}
                         for a, t in gerados[1:]]
             elif acao == "reabrir_conferencia":
                 services.reabrir_conferencia(request.user, inventario.pk, request.POST.get("motivo", ""))
@@ -323,8 +349,9 @@ def detalhe(request, inventario_id, *, consulta_auditoria=False):
                 if acao == "revogar":
                     services.revogar_acesso(request.user, acesso.pk)
                 else:
+                    base = _base_publica_convites()
                     acesso, token = services.renovar_acesso(request.user, acesso.pk)
-                    link = request.build_absolute_uri(reverse("inventario:convite", args=[token]))
+                    link = base + reverse("inventario:convite", args=[token])
                     sucesso = "Acesso renovado. O link anterior foi invalidado; copie o novo link abaixo."
             elif acao == "recontar":
                 services.recontar(request.user, rodada_id, request.POST.get("motivo", ""))

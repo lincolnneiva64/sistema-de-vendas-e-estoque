@@ -184,6 +184,7 @@ class ParticipantesUnicosTests(ParticipantesFixture, TestCase):
 class ParticipantesBrowserTests(ParticipantesFixture, StaticLiveServerTestCase):
     quantidade = 30
 
+    @override_settings(CHECKLIST_BASE_URL='https://contagem.example.test/')
     def test_dois_funcionarios_links_e_copia(self):
         with TemporaryDirectory(prefix='participantes-multiplos-') as profile:
             chrome = Chrome(CHROME, profile).start()
@@ -200,6 +201,9 @@ class ParticipantesBrowserTests(ParticipantesFixture, StaticLiveServerTestCase):
                 tab.wait("!!document.querySelector('[data-link-adicional]')")
                 primeiro = tab.evaluate("document.querySelector('#link-funcionario').value")
                 segundo = tab.evaluate("document.querySelector('[data-link-adicional]').value")
+                self.assertNotEqual(primeiro, segundo)
+                for link in (primeiro, segundo):
+                    self.assertRegex(link, r'^https://contagem\.example\.test/inventario/acesso/[\w-]+/$')
                 _, ana = self.mobile(primeiro)
                 _, bruno = self.mobile(segundo)
                 self.assertEqual(len(ana['produtos']), 25)
@@ -254,7 +258,8 @@ class ParticipantesBrowserTests(ParticipantesFixture, StaticLiveServerTestCase):
                 tab.wait("!!document.querySelector('#link-funcionario')")
                 self.assertIn('29 produtos', tab.evaluate("document.querySelector('#total-participantes').textContent"))
                 link = tab.evaluate("document.querySelector('#link-funcionario').value")
-                tab.call('Page.navigate', {'url': link})
+                # O convite é público, mas somente o servidor descartável deve receber o token do teste.
+                tab.call('Page.navigate', {'url': self.live_server_url + urlsplit(link).path})
                 tab.wait("!!document.querySelector('form button')")
                 tab.evaluate("document.querySelector('form button').click();true")
                 tab.wait('window.inventarioContagemPronta === true')
