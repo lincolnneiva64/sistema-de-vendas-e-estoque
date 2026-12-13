@@ -1,9 +1,10 @@
 """Read-only grouping of rentals; never regularizes historical records."""
+from bisect import bisect_left, bisect_right
 from datetime import date
 
 from django.utils import timezone
 
-from .models import Locacao, TarefaOperacionalLocacao
+from .models import ConfiguracaoLocacao, ItemLocacao, Locacao, TarefaOperacionalLocacao
 
 
 MARCO_OPERACIONAL = date(2026, 10, 1)
@@ -83,6 +84,58 @@ def resumo_financeiro_locacoes(cliente="", status="", financeiro="", inicio=None
         restricoes.append("Financeiro atual: " + {"com_saldo": "Com saldo a receber", "quitadas": "Quitadas"}[financeiro])
     valores["restricoes"] = restricoes
     return valores
+
+
+def disponibilidade_por_dia(datas):
+    """Consulta rápida e rodapé usam os mesmos compromissos, sem filtros da tabela."""
+    dias = sorted(set(datas))
+    if not dias:
+        return {}
+    intervalo = Locacao.periodo_conflita_q(dias[0], dias[-1])
+    configuracao = ConfiguracaoLocacao.objects.order_by("id").first() or ConfiguracaoLocacao()
+
+    def agrupar(contratos):
+        # Só separa candidatos por data. Horários e picos ficam no cálculo comercial.
+        grupos = {dia: [] for dia in dias}
+        for contrato in contratos.filter(intervalo):
+            inicio = bisect_left(dias, contrato.data_entrega)
+            fim = bisect_right(dias, contrato.data_prevista_devolucao)
+            for dia in dias[inicio:fim]:
+                grupos[dia].append(contrato)
+        return grupos
+
+    reservas = agrupar(Locacao.objects.filter(status=Locacao.STATUS_RESERVADA).prefetch_related("itens"))
+    rua = agrupar(Locacao.locacoes_com_material_na_rua())
+    jogos = ConfiguracaoLocacao.jogos_completos
+    resultado = {}
+    for dia in dias:
+        periodo = Locacao.disponibilidade_periodo(
+            dia, dia, configuracao=configuracao, locacoes_rua=rua[dia], reservadas=reservas[dia])
+        resultado[dia] = {
+            "alugados": jogos(periodo["reservado_mesas"], periodo["reservado_cadeiras"]),
+            "disponiveis": max(0, jogos(periodo["disponivel_mesas"], periodo["disponivel_cadeiras"])),
+        }
+    return resultado
+
+
+def totais_entregas_por_dia(locacoes):
+    """Agrupa o conjunto filtrado antes da paginação, pela mesma data da consulta."""
+    from django.db.models import Count, Q, Sum
+
+    def quantidade(tipo):
+        return Sum("itens__quantidade", filter=Q(itens__tipo=tipo), default=0)
+
+    dias = (locacoes.exclude(status=Locacao.STATUS_CANCELADA)
+            .values("_data_operacao")
+            .annotate(locacoes=Count("pk", distinct=True),
+                      jogos=quantidade(ItemLocacao.TIPO_JOGO),
+                      mesas_avulsas=quantidade(ItemLocacao.TIPO_MESA_AVULSA),
+                      cadeiras_avulsas=quantidade(ItemLocacao.TIPO_CADEIRA_AVULSA))
+            .order_by("_data_operacao"))
+    saldos = disponibilidade_por_dia(dia["_data_operacao"] for dia in dias)
+    return [dict(data=dia["_data_operacao"], locacoes=dia["locacoes"], jogos=dia["jogos"],
+                 disponiveis=saldos[dia["_data_operacao"]]["disponiveis"],
+                 **Locacao.necessidades_quantidades_contratadas(dia)) for dia in dias]
 
 
 def consulta_operacional(queryset, aba, realizadas=False, todas=False):

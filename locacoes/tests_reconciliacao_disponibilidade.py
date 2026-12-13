@@ -183,20 +183,79 @@ class ReconciliacaoDisponibilidadeTests(TestCase):
             self.assertEqual(r['quadro']['fisico_deposito'],dict(jogos=70,mesas=70,cadeiras=283))
             self.assertIsNone(r['quadro']['potencial_data'])
 
+    def test_patrimonio_consulta_e_periodo_padrao_removivel(self):
+        self.client.force_login(get_user_model().objects.create_superuser('periodo-teste', password='teste'))
+        ConfiguracaoLocacao.objects.filter(pk=self.config.pk).update(total_mesas=63)
+        self.assertContains(self.client.get(reverse('locacoes:nova')), 'id="diaPatrimonio">63</b>')
+        for dia in (date(2026,11,30), date(2026,12,1), date(2026,12,12), date(2026,12,24)):
+            self.locacao(status='reservada', entrega=dia, devolucao=dia+timedelta(days=1))
+        url = reverse('locacoes:lista')
+        pagina = self.client.get(url).context
+        self.assertEqual((pagina['data_inicio'], pagina['data_fim']), ('2026-12-01', '2026-12-12'))
+        self.assertEqual([l.data_entrega.day for l in pagina['locacoes']], [12, 1])
+        self.assertIn('data_inicio=2026-12-01', pagina['abas'][1]['url'])
+        self.assertIn('data_fim=2026-12-12', pagina['abas'][1]['url'])
+        personalizada = self.client.get(url, dict(cliente="Teste", financeiro="com_saldo", status="reservada",
+            situacao="pendentes", data_inicio="2026-12-24", data_fim="2026-12-24")).context
+        limpa = self.client.get(url + personalizada['url_limpar']).context
+        self.assertEqual((limpa['data_inicio'], limpa['data_fim'], len(limpa['locacoes'])), ('2026-12-01', '2026-12-12', 2))
+        self.assertTrue(limpa['todas_entregas'])
+        self.assertFalse(any(limpa[k] for k in ('cliente_filtro', 'status_filtro', 'financeiro_filtro')))
+        self.assertFalse(self.client.get(url + pagina['abas'][1]['url']).context['totais_entregas'])
+
+    def test_totais_entregas_incluem_todas_paginas_e_avulsos(self):
+        self.client.force_login(get_user_model().objects.create_superuser('totais-teste', password='teste'))
+        dia = date(2026,12,24)
+        for _ in range(26):
+            reserva = self.locacao(2, status='reservada', entrega=dia, devolucao=dia+timedelta(days=1))
+        for tipo, qtd in [('mesa_avulsa', 2), ('cadeira_avulsa', 8)]:
+            ItemLocacao.objects.create(locacao=reserva, tipo=tipo, quantidade=qtd,
+                preco_diaria_snapshot=1, diarias=1, valor_total=qtd)
+        self.locacao(3, status='reservada', entrega=dia+timedelta(days=1), devolucao=dia+timedelta(days=2))
+        self.locacao(9, status='cancelada', entrega=dia, devolucao=dia+timedelta(days=1))
+        url = reverse('locacoes:lista')
+        pagina = self.client.get(url, dict(data_inicio='2026-12-24', data_fim='2026-12-25')).context
+        totais = [dict(data=dia, locacoes=26, jogos=52, mesas=54, cadeiras=216, disponiveis=21),
+                  dict(data=dia+timedelta(days=1), locacoes=1, jogos=3, mesas=3, cadeiras=12, disponiveis=72)]
+        self.assertEqual(pagina['totais_entregas'], totais)
+        segunda = self.client.get(url + pagina['url_proxima']).context
+        self.assertEqual(segunda['totais_entregas'], totais)
+        self.assertEqual((segunda['data_inicio'], segunda['data_fim']), ('2026-12-24','2026-12-25'))
+
+    def test_disponibilidade_independe_dos_filtros_e_consultas_nao_crescem_por_dia(self):
+        from .consulta import disponibilidade_por_dia
+        self.client.force_login(get_user_model().objects.create_superuser('saldo-teste', password='teste'))
+        dia = date(2026,12,24)
+        reserva = self.locacao(10, status='reservada', entrega=dia, devolucao=dia+timedelta(days=1))
+        Locacao.objects.filter(pk=reserva.pk).update(pessoa_avulsa_nome='Selecionado')
+        self.locacao(30, status='reservada', entrega=dia, devolucao=dia+timedelta(days=1))
+        self.locacao(8, entrega=dia-timedelta(days=1), devolucao=dia+timedelta(days=1))
+        pagina = self.client.get(reverse('locacoes:lista'), dict(data_inicio=dia, data_fim=dia,
+            status='reservada', cliente='Selecionado', financeiro='com_saldo')).context
+        self.assertEqual(pagina['totais_entregas'], [
+            dict(data=dia, locacoes=1, jogos=10, mesas=10, cadeiras=40, disponiveis=27)])
+        with CaptureQueriesContext(connection) as uma:
+            unico = disponibilidade_por_dia([dia])
+        with CaptureQueriesContext(connection) as varias:
+            saldos = disponibilidade_por_dia([dia+timedelta(days=i) for i in range(10)])
+        self.assertEqual(len(uma), len(varias))
+        self.assertEqual(saldos[dia], unico[dia])
+        self.assertEqual(saldos[dia+timedelta(days=1)]['disponiveis'], 75)
+
     def test_nova_entrega_saldo_no_html_antes_do_javascript(self):
         self.locacao(20)
         user=get_user_model().objects.create_superuser('abertura-ficticia',password='teste');self.client.force_login(user)
         r=self.client.get(reverse('locacoes:nova'))
-        self.assertContains(r,'id="resumoLivreMesas">55</strong>')
-        self.assertContains(r,'id="resumoLivreCadeiras">223</strong>')
+        self.assertContains(r,'id="resumoFisicoMesas">55</strong>')
+        self.assertContains(r,'id="resumoFisicoCadeiras">223</strong>')
         self.assertEqual(r.context['quadro_inicial']['fisico_deposito']['jogos'],55)
 
     def test_deposito_realmente_sem_mesas_mostra_zero_e_nao_valor_desconhecido(self):
         self.locacao(75)
         user=get_user_model().objects.create_superuser('deposito-vazio-ficticio',password='teste');self.client.force_login(user)
         r=self.client.get(reverse('locacoes:nova'))
-        self.assertContains(r,'id="resumoLivreMesas">0</strong>')
-        self.assertContains(r,'id="resumoLivreCadeiras">3</strong>')
+        self.assertContains(r,'id="resumoFisicoMesas">0</strong>')
+        self.assertContains(r,'id="resumoFisicoCadeiras">3</strong>')
 
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -236,6 +295,75 @@ class DisponibilidadeReconciliadaBrowserTests(StaticLiveServerTestCase):
     locacao=ReconciliacaoDisponibilidadeTests.locacao
     tarefa_admin=ReconciliacaoDisponibilidadeTests.tarefa_admin
 
+    def test_consulta_dia_independente_e_filtros_com_resposta_atrasada(self):
+        dia = date(2026, 12, 24)
+        # Os 40 jogos recolhidos às 10h podem sair de novo nesse horário.
+        self.locacao(40, entrega=dia-timedelta(days=1), devolucao=dia, retorno=time(10))
+        self.locacao(15, status='cancelada', entrega=dia, devolucao=date(2026, 12, 25))
+        reservas = [
+            self.locacao(q, status='reservada', entrega=dia, devolucao=date(2026, 12, 25), hora=time(h))
+            for q, h in [(10, 10), (9, 15), (4, 16), (25, 23)]
+        ]
+        self.locacao(15, status='reservada', entrega=date(2026, 12, 27), devolucao=date(2026, 12, 28))
+        self.client.force_login(get_user_model().objects.create_superuser('consulta-dia-teste', password='teste'))
+        with TemporaryDirectory(ignore_cleanup_errors=True) as perfil:
+            chrome = Chrome(r'C:\Program Files\Google\Chrome\Application\chrome.exe', perfil).start()
+            try:
+                tab = chrome.tab()
+                tab.call('Network.setCookie', dict(name=settings.SESSION_COOKIE_NAME,
+                    value=self.client.cookies[settings.SESSION_COOKIE_NAME].value, url=self.live_server_url))
+                tab.call('Page.navigate', dict(url=self.live_server_url + reverse('locacoes:nova')))
+                tab.wait("document.readyState==='complete' && !!document.getElementById('consultaDia')")
+                tab.wait("performance.getEntriesByType('resource').some(r=>r.name.includes(document.querySelector('form[data-resumo-url]').dataset.resumoUrl+'?'))")
+                tab.evaluate("""window.dadosAntes = new URLSearchParams(new FormData(document.querySelector('form[data-disponibilidade-url]'))).toString();
+                    consultaDia.value='2026-12-24'; consultaDia.dispatchEvent(new Event('input',{bubbles:true}));""")
+                tab.wait("diaAlugados.textContent==='48' && diaDisponiveis.textContent==='27'")
+                self.assertEqual(tab.evaluate("diaPatrimonio.textContent"), '75')
+                self.assertTrue(tab.evaluate("dadosAntes===new URLSearchParams(new FormData(document.querySelector('form[data-disponibilidade-url]'))).toString()"))
+                self.assertEqual(tab.evaluate("document.querySelectorAll('.top-nav a').length"), 4)
+                for largura in (1366, 390, 320):
+                    tab.call('Emulation.setDeviceMetricsOverride', dict(width=largura, height=900, deviceScaleFactor=1, mobile=largura<700))
+                    self.assertTrue(tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+                    if largura == 1366:
+                        self.assertTrue(tab.evaluate("Math.abs(consultaDia.getBoundingClientRect().top-diaAlugados.getBoundingClientRect().top)<12"))
+                tab.call('Page.navigate', dict(url=self.live_server_url + reverse('locacoes:lista') + '?status=reservada'))
+                tab.wait("document.readyState==='complete' && !!document.getElementById('filtros-locacoes')")
+                tab.evaluate("""window.filtros=document.getElementById('filtros-locacoes');
+                    const original=window.fetch;
+                    window.fetch=async (url,params)=>{
+                      if(!String(url).includes('data_fim=&') && !String(url).endsWith('data_fim=')) return original(url,params);
+                      const resposta=await original(url);
+                      await new Promise(r=>window.liberarInicio=r);
+                      return resposta;
+                    };
+                    window.preencher=c=>{c.value='2026-12-24'; c.dispatchEvent(new Event('change',{bubbles:true}));};
+                    preencher(filtros.elements.data_inicio);""")
+                tab.wait("!!window.liberarInicio")
+                tab.evaluate("preencher(filtros.elements.data_fim)")
+                tab.wait("location.search.includes('data_fim=2026-12-24')")
+                tab.evaluate("liberarInicio(); new Promise(r=>setTimeout(r,100))")
+                self.assertEqual(tab.evaluate("[filtros.elements.data_inicio.value,filtros.elements.data_fim.value,filtros.elements.status.value]"),
+                                 ['2026-12-24', '2026-12-24', 'reservada'])
+                self.assertEqual(tab.evaluate("document.querySelector('.filtros-ativos').textContent.split('2026-12-24').length"), 3)
+                self.assertCountEqual(tab.evaluate("""Array.from(document.querySelectorAll('#resultado-consulta tbody tr td:first-child a'),a=>a.textContent)"""),
+                                      [f'#{r.pk}' for r in reservas])
+                self.assertEqual(tab.evaluate("document.querySelector('.totais-entregas').textContent.trim().split(/\\s+/).join(' ')"),
+                                 '24/12/2026 — 4 locações 48 jogos 48 mesas 192 cadeiras Disponíveis: 27 jogos')
+                for largura in (320, 1366):
+                    tab.call('Emulation.setDeviceMetricsOverride', dict(width=largura, height=900, deviceScaleFactor=1, mobile=largura<700))
+                    self.assertTrue(tab.evaluate("document.querySelector('.totais-entregas').getBoundingClientRect().right<=innerWidth+1"))
+                for seletor in ('#estado-filtros a', '#limpar-filtros-locacoes'):
+                    tab.evaluate(f"document.querySelector('{seletor}').click(); true")
+                    tab.wait("location.search==='?aba=entregas' && document.getElementById('data-fim-locacoes')?.value==='2026-12-12'")
+                    self.assertEqual(tab.evaluate("document.getElementById('data-inicio-locacoes').value"), '2026-12-01')
+                    if seletor == '#estado-filtros a':
+                        tab.evaluate("""const form=document.getElementById('filtros-locacoes');
+                            form.elements.data_inicio.value=form.elements.data_fim.value='2026-12-24';
+                            form.elements.data_fim.dispatchEvent(new Event('change',{bubbles:true}));""")
+                        tab.wait("location.search.includes('data_fim=2026-12-24')")
+            finally:
+                chrome.stop()
+
     def test_abertura_sem_datas_e_alerta_imediato_abaixo_dos_jogos(self):
         self.locacao(20,entrega=date(2026,12,12),devolucao=date(2026,12,13),retorno=time(10))
         self.locacao(8,status='reservada',entrega=date(2026,12,13),devolucao=date(2026,12,14),hora=time(8,30))
@@ -246,30 +374,30 @@ class DisponibilidadeReconciliadaBrowserTests(StaticLiveServerTestCase):
                 tab=chrome.tab();tab.call('Network.setCookie',dict(name=settings.SESSION_COOKIE_NAME,
                     value=self.client.cookies[settings.SESSION_COOKIE_NAME].value,url=self.live_server_url))
                 tab.call('Page.navigate',dict(url=self.live_server_url+reverse('locacoes:nova')))
-                tab.wait("document.readyState==='complete' && document.getElementById('resumoLivreMesas')?.textContent==='55'")
+                tab.wait("document.readyState==='complete' && document.getElementById('resumoFisicoMesas')?.textContent==='55'")
                 self.assertEqual(tab.evaluate("document.getElementById('resumoPatrimonioMesas').textContent"),'75')
                 self.assertEqual(tab.evaluate("document.getElementById('resumoPatrimonioCadeiras').textContent"),'303')
                 self.assertEqual(tab.evaluate("document.getElementById('resumoAlugadoMesas').textContent"),'20')
                 self.assertEqual(tab.evaluate("document.getElementById('resumoAlugadoCadeiras').textContent"),'80')
                 self.assertEqual(tab.evaluate("Array.from(document.querySelectorAll('.disponibilidade-topo-linha > span')).map(e=>e.textContent)"),
-                    ['Patrimônio total','Atualmente alugados','Fisicamente no depósito','A entregar hoje','Total comprometido hoje',
-                     'A recolher hoje','Disponíveis agora','Disponibilidade prevista hoje','Reservados para amanhã (13/12)'])
+                    ['Patrimônio total','Atualmente alugados','Fisicamente no depósito',
+                     'A recolher hoje','A entregar hoje','Disponibilidade prevista hoje'])
                 for identificador in ['linhaEntregarHoje','linhaRecolherHoje']:
                     self.assertEqual(tab.evaluate("getComputedStyle(document.getElementById('"+identificador+"')).display"),'none')
-                self.assertFalse(tab.evaluate("document.getElementById('linhaReservasAmanha').hidden"))
+                self.assertFalse(tab.evaluate("!!document.getElementById('linhaReservasAmanha')"))
                 self.assertFalse(tab.evaluate("!!document.getElementById('resumoEstoqueMesas')"))
-                self.assertTrue(tab.evaluate("parseFloat(getComputedStyle(document.getElementById('resumoLivreMesas')).fontSize)>parseFloat(getComputedStyle(document.getElementById('resumoAlugadoMesas')).fontSize)"))
-                for classe,cor in [('patrimonio','rgb(30, 58, 95)'),('alugado','rgb(194, 65, 12)'),('estoque','rgb(22, 101, 52)'),('previsto','rgb(29, 78, 216)')]:
+                self.assertTrue(tab.evaluate("parseFloat(getComputedStyle(document.getElementById('resumoPrevistaHojeMesas')).fontSize)>parseFloat(getComputedStyle(document.getElementById('resumoAlugadoMesas')).fontSize)"))
+                for classe,cor in [('patrimonio','rgb(30, 58, 95)'),('alugado','rgb(194, 65, 12)'),('estoque','rgb(22, 101, 52)'),('recolher','rgb(194, 65, 12)'),('entregar','rgb(194, 65, 12)')]:
                     self.assertEqual(tab.evaluate("getComputedStyle(document.querySelector('.disponibilidade-topo-linha."+classe+" strong')).color"),cor)
                 tab.evaluate("""window.campoTeste=(id,v)=>{const c=document.getElementById(id);c.value=v;c.dispatchEvent(new Event('input',{bubbles:true}));};campoTeste('id_data_entrega','');campoTeste('id_data_prevista_devolucao','');""")
-                tab.wait("document.getElementById('resumoAmanhaMesas').textContent==='8'")
-                self.assertEqual(tab.evaluate("document.getElementById('resumoLivreMesas').textContent"),'55')
+                tab.wait("document.getElementById('resumoPrevistaHojeMesas').textContent==='55'")
+                self.assertEqual(tab.evaluate("document.getElementById('resumoFisicoMesas').textContent"),'55')
                 tab.evaluate("campoTeste('id_data_entrega','2026-12-12');campoTeste('id_data_prevista_devolucao','2026-12-13');campoTeste('id_horario_entrega','12:00');")
                 tab.wait("document.getElementById('resumoPeriodoConsiderado').textContent.includes('12:00')")
                 self.assertTrue(tab.evaluate("campoTeste('id_jogos','56'); !document.getElementById('avisoQuantidadeJogos').hidden"))
                 self.assertIn('55 jogos',tab.evaluate("document.getElementById('avisoQuantidadeJogos').textContent"))
                 self.assertTrue(tab.evaluate("document.getElementById('avisoMaterialItens').hidden"))
-                self.assertEqual(tab.evaluate("document.querySelectorAll('.disponibilidade-topo-linha').length"),9)
+                self.assertEqual(tab.evaluate("document.querySelectorAll('.disponibilidade-topo-linha').length"),6)
                 self.assertFalse(tab.evaluate("document.querySelector('.disponibilidade-topo').contains(document.getElementById('resumoPeriodoConsiderado'))"))
                 self.assertTrue(tab.evaluate("document.getElementById('avisoQuantidadeJogos').parentElement===document.getElementById('id_jogos').parentElement"))
                 self.assertTrue(tab.evaluate("campoTeste('id_jogos','55'); document.getElementById('avisoQuantidadeJogos').hidden"))
@@ -296,19 +424,15 @@ class DisponibilidadeReconciliadaBrowserTests(StaticLiveServerTestCase):
                 tab.wait("document.readyState==='complete' && !!document.getElementById('id_jogos')")
                 tab.evaluate("""window.campoTeste=(id,v)=>{const c=document.getElementById(id);c.value=v;c.dispatchEvent(new Event('input',{bubbles:true}));};campoTeste('id_data_entrega','2026-12-12');campoTeste('id_data_prevista_devolucao','2026-12-13');campoTeste('id_horario_entrega','12:00');campoTeste('id_jogos','30');""")
                 tab.wait("document.getElementById('avisoMaterialItens').textContent.includes('10 jogo(s)')")
-                self.assertEqual(tab.evaluate("document.getElementById('resumoLivreMesas').textContent"),'22')
-                self.assertFalse(tab.evaluate("document.getElementById('bloqueiosMaterial').hidden"))
+                self.assertEqual(tab.evaluate("document.getElementById('resumoFisicoMesas').textContent"),'22')
+                self.assertFalse(tab.evaluate("!!document.getElementById('bloqueiosMaterial')"))
                 for l in antigas:l.registrar_devolucao({l.itens.get().pk:dict(devolvida_boa=l.itens.get().quantidade)})
                 tab.evaluate("campoTeste('id_jogos','30')")
-                tab.wait("document.getElementById('resumoLivreMesas').textContent==='40'")
-                self.assertEqual(tab.evaluate("document.getElementById('resumoLivreMesas').textContent"),'40')
-                self.assertEqual(tab.evaluate("document.getElementById('resumoAmanhaCadeiras').textContent"),'32')
+                tab.wait("document.getElementById('resumoFisicoMesas').textContent==='40'")
+                self.assertEqual(tab.evaluate("document.getElementById('resumoFisicoMesas').textContent"),'40')
                 self.assertIn('12/12/2026 às 12:00',tab.evaluate("document.getElementById('resumoPeriodoConsiderado').textContent"))
                 self.assertIn('13/12/2026 (recolhimento previsto)',tab.evaluate("document.getElementById('resumoPeriodoConsiderado').textContent"))
-                compromissos=tab.evaluate("document.getElementById('resumoAmanhaTitulo').textContent")
-                self.assertEqual(tab.evaluate("document.getElementById('resumoAmanhaJogos').textContent"),'8')
-                self.assertIn('13/12',compromissos)
-                self.assertTrue(tab.evaluate("document.getElementById('bloqueiosMaterial').hidden"))
+                self.assertFalse(tab.evaluate("!!document.getElementById('bloqueiosMaterial')"))
                 tab.evaluate("campoTeste('id_data_entrega','2026-12-13');campoTeste('id_horario_entrega','11:00');campoTeste('id_data_prevista_devolucao','2026-12-14');")
                 tab.wait("document.getElementById('avisoMaterialItens').textContent.includes('37 jogo(s)')")
                 self.assertIn('13/12/2026 às 11:00',tab.evaluate("document.getElementById('resumoPeriodoConsiderado').textContent"))

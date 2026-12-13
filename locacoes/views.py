@@ -22,7 +22,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from urllib.parse import quote, urlencode
 
-from .consulta import ABAS, MARCO_OPERACIONAL, classificar_locacao, consulta_operacional, resumo_financeiro_locacoes
+from .consulta import (ABAS, MARCO_OPERACIONAL, classificar_locacao, consulta_operacional,
+                       disponibilidade_por_dia, resumo_financeiro_locacoes, totais_entregas_por_dia)
 from .periodos import periodos_consulta
 from .horarios import agenda_locacao, instante_locacao
 from .services import funcionarios_operacionais_locacoes, indicador_operacional_locacao
@@ -827,6 +828,10 @@ def lista(request):
     hoje = timezone.localdate()
     data_inicio_texto = request.GET.get("data_inicio", "").strip()
     data_fim_texto = request.GET.get("data_fim", "").strip()
+    # Apenas na entrada direta. A navegação e a limpeza já trazem parâmetros próprios.
+    if not historico and set(request.GET) <= {"aba"}:
+        data_inicio_texto = hoje.replace(day=1).isoformat()
+        data_fim_texto = hoje.isoformat()
     def ler_data(texto):
         try:
             return parse_date(texto or "")
@@ -943,7 +948,11 @@ def lista(request):
             }
         locacao.acoes_consulta = _acoes_locacao(locacao, request=request, somente_leitura=True)
         locacao.saldo_vencido_lista = locacao.saldo_vencido_em(hoje)
-    parametros = {key: request.GET[key] for key in ("cliente", "status", "financeiro", "data_inicio", "data_fim") if request.GET.get(key)}
+    parametros = {key: request.GET[key] for key in ("cliente", "status", "financeiro") if request.GET.get(key)}
+    if data_inicio_texto:
+        parametros["data_inicio"] = data_inicio_texto
+    if data_fim_texto:
+        parametros["data_fim"] = data_fim_texto
     contexto_consulta = {"aba": aba}
     if historico:
         contexto_consulta["visao"] = "historico"
@@ -962,6 +971,7 @@ def lista(request):
         "locacoes/lista.html",
         {
             "locacoes": locacoes,
+            "totais_entregas": totais_entregas_por_dia(locacoes_qs) if locacoes and aba == "entregas" and not historico else [],
             "bloqueios_material": Locacao.bloqueios_recolhimento(),
             "resumo_financeiro": resumo_financeiro,
             **contexto_saldos(request.GET.get('saldo_categoria'), request.GET.get('saldo_pagina', 1)),
@@ -986,7 +996,7 @@ def lista(request):
             "url_anterior": "?" + urlencode({**parametros_pagina, "pagina": pagina.previous_page_number()}) if pagina.has_previous() else "",
             "url_proxima": "?" + urlencode({**parametros_pagina, "pagina": pagina.next_page_number()}) if pagina.has_next() else "",
             "url_historico": "?" + urlencode({**parametros_navegacao, "aba": aba, "visao": "historico"}),
-            "url_limpar": "?" + urlencode({**contexto_consulta, **parametros_resumo}),
+            "url_limpar": "?" + urlencode({"aba": aba}),
             "filtros_ativos": [
                 {"rotulo": {"cliente": "Cliente", "status": "Status", "financeiro": "Financeiro", "data_inicio": "Data inicial", "data_fim": "Data final"}[chave],
                  "valor": (dict(Locacao.STATUS_CHOICES).get(valor, valor) if chave == "status" else {"com_saldo": "Com saldo a receber", "quitadas": "Quitadas"}.get(valor, valor))}
@@ -1310,6 +1320,14 @@ def resumo_valores_dinamico(request):
 
 
 def disponibilidade_dinamica(request):
+    if "consulta_dia" in request.GET:
+        try:
+            dia = parse_date(request.GET["consulta_dia"])
+        except ValueError:
+            dia = None
+        if not dia:
+            return JsonResponse({"erro": "Data inválida."}, status=400)
+        return JsonResponse(disponibilidade_por_dia([dia])[dia])
     data_entrega = parse_date(request.GET.get("data_entrega", ""))
     data_prevista_devolucao = parse_date(request.GET.get("data_prevista_devolucao", ""))
     excluir_id = _inteiro_nao_negativo(request.GET.get("excluir_id")) or None

@@ -1,13 +1,41 @@
 <script>
   (function () {
     const formulario = document.getElementById("filtros-locacoes");
-    const limpar = document.getElementById("limpar-filtros-locacoes");
     const resumo = document.getElementById("filtros-resumo");
     const periodo = document.getElementById("periodo-locacoes");
     const dadosPeriodos = document.getElementById("periodos-locacoes");
     const periodos = dadosPeriodos ? JSON.parse(dadosPeriodos.textContent) : {};
     let temporizador;
     let enviando = false;
+    let filtrandoDatas = false;
+    let consulta;
+
+    // A consulta inicial pode terminar enquanto o operador ainda digita a data final.
+    // Mantenha os campos originais e aplique somente a resposta mais recente.
+    async function aplicarDatas() {
+      const url = new URL(location.href);
+      url.search = new URLSearchParams(new FormData(formulario));
+      consulta = new AbortController();
+      const {signal} = consulta;
+      const estado = document.getElementById("estado-filtros");
+      estado.textContent = "Filtrando…";
+      try {
+        const resposta = await fetch(url, {signal, cache: "no-store"});
+        if (!resposta.ok) throw new Error();
+        const html = await resposta.text();
+        if (signal.aborted) return;
+        const pagina = new DOMParser().parseFromString(html, "text/html");
+        const seletores = ["#estado-filtros", ".consulta-operacional", "#resultado-consulta"];
+        if (!seletores.every(s => pagina.querySelector(s))) throw new Error();
+        for (const seletor of seletores) {
+          document.querySelector(seletor).replaceWith(pagina.querySelector(seletor));
+        }
+        resumo?.querySelector('[name="pagina"]')?.remove();
+        history.replaceState(history.state, "", url);
+      } catch {
+        if (!signal.aborted) estado.textContent = "Falha ao filtrar. Revise as datas e tente novamente.";
+      }
+    }
     function preservarOutroFormulario(form) {
       // A tabela mantém o período financeiro aplicado no servidor, nunca
       // incorpora datas personalizadas ainda em digitação no outro formulário.
@@ -34,6 +62,11 @@
       if (!event.target.matches("input, select")) return;
       clearTimeout(temporizador);
       const form = event.currentTarget;
+      if (form === formulario) {
+        consulta?.abort();
+        filtrandoDatas = event.target.type === "date";
+        if (filtrandoDatas && event.target.value.startsWith("0")) return;
+      }
       if (form === resumo && event.target === periodo) {
         const datas = periodos[periodo.value];
         document.getElementById("datas-resumo").hidden = Boolean(datas);
@@ -57,13 +90,25 @@
       form.addEventListener("submit", function (event) {
         clearTimeout(temporizador);
         if (enviando) { event.preventDefault(); return; }
+        consulta?.abort();
+        if (form === formulario && filtrandoDatas) {
+          event.preventDefault();
+          aplicarDatas();
+          return;
+        }
         preservarOutroFormulario(form);
         enviando = true;
       });
     });
-    limpar.addEventListener("click", function () {
+    // O link de remoção é recriado quando a consulta de datas termina.
+    document.addEventListener("click", function (event) {
+      const link = event.target.closest("#limpar-filtros-locacoes, #estado-filtros .filtros-ativos a");
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      consulta?.abort();
       clearTimeout(temporizador);
       enviando = true;
+      location.replace(link.href);
     });
   })();
 </script>

@@ -1,17 +1,18 @@
 {
-  "published_commit": "c5b7d0efe842cfa9e889b3cbcb6692456e1b3ad3",
+  "published_commit": "90392d8ef6041d82b4e4c4dddc01181511ad21e5",
   "reviewed_changes": {
-    "locacoes/models.py": "a467dda216cc30dd8e9b683d951117d2bb11b951d03c8e57a8cf1eda3cd18725",
-    "locacoes/templates/locacoes/includes/bloqueios_material.html": "33e9ba0e1d1c1b1973c9c3f0fa94ca09bc975901cd360d29942d99811551e072",
-    "locacoes/templates/locacoes/nova.html": "dfa5fba7ee7baa49d1e62e6e0145b3663185155352a9bc727d4ca39ef80fba01",
-    "locacoes/tests.py": "dcb93a1c241d1c31ec405caceec6077c6a29e136fc83ec1d6f275d495467c3ea",
-    "locacoes/tests_disponibilidade_periodo.py": "40f0f46ac5692122e27663109e3b80f718a4e2d39b5fddfdd61d89048d3c040e",
-    "locacoes/tests_previsao_hoje.py": "9dea261ce639b6c51731416a78b31ce8af6fba56bf308de1121d00a5eb77e49a",
-    "locacoes/tests_projecao_recolhimentos.py": "da66982c0d5dca0a0bb92caa41a74c3bd5d29152f5a7ce1417343bf6d7ef9d1d",
-    "locacoes/tests_quadro_disponibilidade.py": "e30bdc3d2a67a3548d0d7af7e0ca031742304a4fdd5a14a38100ae320ca25592",
-    "locacoes/tests_reconciliacao_disponibilidade.py": "26b7107a34951c02831ad68e6916544dde19bc158e15ea1a79fa08abf3c28785",
-    "locacoes/tests_total_contratado.py": "7206176a9b4392cbd6747d70f5372f710934704a6e255ebe23a30603686b644c",
-    "locacoes/views.py": "474bb56cc4296b6e5e2aa40440d5469c66ec38bd38db9ddc72965786a3db1416"
+    "locacoes/consulta.py": "62b0ce98ff50e99de1263f05217aff6f466d4d19f047fa0ac2ed2cd8852b3195",
+    "locacoes/models.py": "21460ad3b67278cf5c5ac942dc447b3250897c6b2dd1cd98573ca66ebe4926aa",
+    "locacoes/templates/locacoes/includes/filtros_consulta.html": "63e4738d8d5aed14386ae27256c92a10035a6ea880fd7c661ae2596fe7d18897",
+    "locacoes/templates/locacoes/includes/resumo_valores.html": "96e9d7620b4dda319a96c0c96b28540958d92e8fedc957547494aa648b1e535e",
+    "locacoes/templates/locacoes/lista.html": "0d01fc9e52b9fcd0934a4df4ee1f454fbbb1cfb0f14532243bbd8a692663d058",
+    "locacoes/templates/locacoes/nova.html": "fce791569e68ef4ebb15550ba06f0b9fa78c33911b63d257cf4304dc26ac325a",
+    "locacoes/tests_previsao_hoje.py": "0e530325ff75e1c3fead9f75104bbc3a21aa3e9336b644a8993086a53661ca01",
+    "locacoes/tests_quadro_disponibilidade.py": "b8ef3f133fad1a5231b5598fce5601034f4404876cbfd2ee82c843959593b62e",
+    "locacoes/tests_reconciliacao_disponibilidade.py": "68c9b883207a2b1435d259d3a659931a0db132c0d1bc4fb554f3f6a72920810a",
+    "locacoes/views.py": "79e83d62a8168d605388f1ff420bdd98b1830dafc32b68b223d06014755cb45b",
+    "static/locacoes/consulta-operacional.css": "fc0a43c6f58d5cc87dcecd01f0d88952d068e991efb7a77c7c69bd9d536373da",
+    "static/locacoes/resumo-saldos.css": "914aad697fe1cbcb7d35f0f81d1083c431f0ef229692a27dbcbab49dc6749121"
   },
   "reviewed_deletions": {}
 }

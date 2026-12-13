@@ -62,7 +62,7 @@ class PrevisaoHojeBrowserTests(StaticLiveServerTestCase):
     dados=PrevisaoHojeTests.dados
     reservar=PrevisaoHojeTests.reservar
 
-    def test_linha_verde_logo_abaixo_do_imediato_e_atualizacao_dinamica(self):
+    def test_linha_verde_apos_entregas_e_atualizacao_dinamica(self):
         self.cenario()
         user=get_user_model().objects.create_superuser('previsao-hoje-ficticia',password='teste')
         self.client.force_login(user)
@@ -73,7 +73,7 @@ class PrevisaoHojeBrowserTests(StaticLiveServerTestCase):
                     value=self.client.cookies[settings.SESSION_COOKIE_NAME].value,url=self.live_server_url))
                 tab.call('Page.navigate',dict(url=self.live_server_url+reverse('locacoes:nova')))
                 tab.wait("document.getElementById('resumoPrevistaHojeJogos')?.textContent==='67'")
-                self.assertEqual(tab.evaluate("document.getElementById('resumoLivreJogos').closest('.disponibilidade-topo-linha').nextElementSibling.querySelector('span').textContent"),'Disponibilidade prevista hoje')
+                self.assertEqual(tab.evaluate("document.getElementById('linhaEntregarHoje').nextElementSibling.querySelector('span').textContent"),'Disponibilidade prevista hoje')
                 self.assertEqual(tab.evaluate("getComputedStyle(document.getElementById('resumoPrevistaHojeJogos')).color"),'rgb(22, 101, 52)')
                 self.reservar(30)
                 tab.evaluate("const c=document.getElementById('id_jogos');c.value='1';c.dispatchEvent(new Event('input',{bubbles:true}));")

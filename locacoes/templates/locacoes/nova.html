@@ -89,6 +89,59 @@
       gap: 8px;
     }
 
+    .consulta-dia {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      margin-top: 10px;
+      padding: 7px 5px;
+      background: #fff;
+      border: 1px solid #fdba74;
+      border-radius: 10px;
+      font-size: .8rem;
+      font-weight: 700;
+    }
+    .consulta-dia label, .consulta-dia output {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .consulta-dia input {
+      width: 123px;
+      padding: 4px;
+      color: #1e3a5f;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font: inherit;
+    }
+    .consulta-dia strong { font-size: .94rem; font-weight: 900; }
+    .consulta-dia .alugados { color: #c2410c; }
+    .consulta-dia .disponiveis { color: #166534; }
+    .consulta-dia small {
+      flex-basis: 100%;
+      text-align: center;
+      color: #475569;
+      font-size: .75rem;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    @media (min-width: 821px) {
+      .top:has(.consulta-dia) {
+        grid-template-columns: minmax(142px, .43fr) minmax(320px, 1fr) minmax(242px, 1.03fr);
+        padding-inline: 14px;
+        gap: 10px;
+      }
+      .top:has(.consulta-dia) h1 { font-size: 1.8rem; }
+    }
+    @media (min-width: 1100px) {
+      .top:has(.consulta-dia) .disponibilidade-topo-linha {
+        grid-template-columns: 1fr max-content;
+      }
+    }
+
     .top .btn:hover,
     .top .btn:focus {
       border-color: var(--locacoes-orange);
@@ -186,30 +239,12 @@
     .disponibilidade-topo-linha.patrimonio span:first-child,
     .disponibilidade-topo-linha.patrimonio strong { color: #1e3a5f; }
     .disponibilidade-topo-linha.patrimonio span:first-child::before { background: #1e3a5f; }
-    .disponibilidade-topo-linha.alugado span:first-child,
-    .disponibilidade-topo-linha.alugado strong { color: #c2410c; }
-    .disponibilidade-topo-linha.alugado span:first-child::before { background: #f97316; }
+    .disponibilidade-topo-linha:is(.alugado, .entregar, .recolher) span:first-child,
+    .disponibilidade-topo-linha:is(.alugado, .entregar, .recolher) strong { color: #c2410c; }
+    .disponibilidade-topo-linha:is(.alugado, .entregar, .recolher) span:first-child::before { background: #f97316; }
 
     .disponibilidade-topo-linha.estoque span:first-child::before {
       background: #22c55e;
-    }
-
-    .disponibilidade-topo-linha.recolher span:first-child,
-    .disponibilidade-topo-linha.recolher strong {
-      color: #9a3412;
-    }
-
-    .disponibilidade-topo-linha.recolher span:first-child::before {
-      background: #f97316;
-    }
-
-    .disponibilidade-topo-linha.previsto span:first-child,
-    .disponibilidade-topo-linha.previsto strong {
-      color: #1d4ed8;
-    }
-
-    .disponibilidade-topo-linha.previsto span:first-child::before {
-      background: #3b82f6;
     }
 
     .disponibilidade-topo-valores {
@@ -648,37 +683,20 @@
               <strong id="resumoFisicoCadeiras">{{ quadro_inicial.fisico_deposito.cadeiras }}</strong> cadeiras
             </div>
           </div>
-          <div id="linhaEntregarHoje" class="disponibilidade-topo-linha entregar"{% if not quadro_inicial.entregar_hoje.mesas and not quadro_inicial.entregar_hoje.cadeiras %} hidden{% endif %}>
-            <span id="resumoEntregarTitulo">A entregar hoje</span>
-            <div class="disponibilidade-topo-valores">
-              <strong id="resumoEntregarJogos">0</strong> jogos |
-              <strong id="resumoEntregarMesas">0</strong> mesas |
-              <strong id="resumoEntregarCadeiras">0</strong> cadeiras
-              <small id="resumoEntregarHorario" class="d-block muted"></small>
-            </div>
-          </div>
-          <div class="disponibilidade-topo-linha alugado">
-            <span>Total comprometido hoje</span>
-            <div class="disponibilidade-topo-valores">
-              <strong id="resumoComprometidoJogos">{% if quadro_inicial %}{{ quadro_inicial.comprometido_hoje.jogos }}{% else %}—{% endif %}</strong> jogos |
-              <strong id="resumoComprometidoMesas">{% if quadro_inicial %}{{ quadro_inicial.comprometido_hoje.mesas }}{% else %}—{% endif %}</strong> mesas |
-              <strong id="resumoComprometidoCadeiras">{% if quadro_inicial %}{{ quadro_inicial.comprometido_hoje.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
-            </div>
-          </div>
           <div id="linhaRecolherHoje" class="disponibilidade-topo-linha recolher"{% if not quadro_inicial.recolher_hoje.mesas and not quadro_inicial.recolher_hoje.cadeiras %} hidden{% endif %}>
             <span>A recolher hoje</span>
             <div class="disponibilidade-topo-valores">
-              <strong id="resumoRecolherJogos">0</strong> jogos |
-              <strong id="resumoRecolherMesas">0</strong> mesas |
-              <strong id="resumoRecolherCadeiras">0</strong> cadeiras
+              <strong id="resumoRecolherJogos">{{ quadro_inicial.recolher_hoje.jogos }}</strong> jogos |
+              <strong id="resumoRecolherMesas">{{ quadro_inicial.recolher_hoje.mesas }}</strong> mesas |
+              <strong id="resumoRecolherCadeiras">{{ quadro_inicial.recolher_hoje.cadeiras }}</strong> cadeiras
             </div>
           </div>
-          <div class="disponibilidade-topo-linha estoque destaque-livre">
-            <span>Disponíveis agora</span>
+          <div id="linhaEntregarHoje" class="disponibilidade-topo-linha entregar"{% if not quadro_inicial.entregar_hoje.mesas and not quadro_inicial.entregar_hoje.cadeiras %} hidden{% endif %}>
+            <span>A entregar hoje</span>
             <div class="disponibilidade-topo-valores">
-              <strong id="resumoLivreJogos">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.jogos }}{% else %}—{% endif %}</strong> jogos |
-              <strong id="resumoLivreMesas">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.mesas }}{% else %}—{% endif %}</strong> mesas |
-              <strong id="resumoLivreCadeiras">{% if quadro_inicial %}{{ quadro_inicial.livre_hoje.cadeiras }}{% else %}—{% endif %}</strong> cadeiras
+              <strong id="resumoEntregarJogos">{{ quadro_inicial.entregar_hoje.jogos }}</strong> jogos |
+              <strong id="resumoEntregarMesas">{{ quadro_inicial.entregar_hoje.mesas }}</strong> mesas |
+              <strong id="resumoEntregarCadeiras">{{ quadro_inicial.entregar_hoje.cadeiras }}</strong> cadeiras
             </div>
           </div>
           <div class="disponibilidade-topo-linha estoque destaque-livre">
@@ -689,26 +707,30 @@
               <strong id="resumoPrevistaHojeCadeiras">{{ quadro_inicial.prevista_hoje.cadeiras }}</strong> cadeiras
             </div>
           </div>
-          <div id="linhaReservasAmanha" class="disponibilidade-topo-linha previsto"{% if not quadro_inicial.reservas_amanha.mesas and not quadro_inicial.reservas_amanha.cadeiras %} hidden{% endif %}>
-            <span id="resumoAmanhaTitulo">Reservados para amanhã</span>
-            <div class="disponibilidade-topo-valores">
-              <strong id="resumoAmanhaJogos">0</strong> jogos |
-              <strong id="resumoAmanhaMesas">0</strong> mesas |
-              <strong id="resumoAmanhaCadeiras">0</strong> cadeiras
-            </div>
-          </div>
+
         </div>
       </div>
-      {% include 'locacoes/includes/bloqueios_material.html' %}
       {% if modo_edicao %}
+        {% include 'locacoes/includes/bloqueios_material.html' %}
         <a class="btn btn-outline-secondary" href="{% url 'locacoes:lista' %}">Voltar</a>
       {% else %}
+        <div>
         <nav class="top-nav" aria-label="Atalhos de navegação">
           <a class="btn btn-outline-secondary" href="{% url 'locacoes:lista' %}">Consulta de locações</a>
           <a class="btn btn-outline-secondary" href="{% url 'estoque:vendas' %}">Vendas</a>
           <a class="btn btn-outline-secondary" href="{% url 'estoque:home' %}">Painel principal</a>
           <a class="btn btn-outline-secondary" href="{% url 'locacoes:checklist_operacional' %}">Entregas e Recolhimentos</a>
         </nav>
+        <div class="consulta-dia">
+          <label>Conferir locações <input type="date" id="consultaDia" lang="pt-BR"></label>
+          <output for="consultaDia" aria-label="Jogos na data consultada">
+            <span class="alugados">Alugados: <strong id="diaAlugados">—</strong></span>
+            <span class="disponiveis">Disponíveis: <strong id="diaDisponiveis">—</strong></span>
+          </output>
+          <small>Total do patrimônio: <b id="diaPatrimonio">{{ quadro_inicial.patrimonio_total.jogos }}</b> jogos</small>
+          <span id="erroConsultaDia" role="alert" hidden>Não foi possível consultar a data.</span>
+        </div>
+        </div>
       {% endif %}
     </header>
 
@@ -995,6 +1017,39 @@
       const form = document.querySelector("form[data-disponibilidade-url]");
       if (!form) return;
 
+      const consultaDia = document.getElementById("consultaDia");
+      if (consultaDia) {
+        const alugados = document.getElementById("diaAlugados");
+        const disponiveis = document.getElementById("diaDisponiveis");
+        const erro = document.getElementById("erroConsultaDia");
+        let espera, consulta;
+        function consultarDia() {
+          clearTimeout(espera);
+          consulta?.abort();
+          erro.hidden = true;
+          alugados.textContent = disponiveis.textContent = "—";
+          const dia = consultaDia.value;
+          if (!dia || !consultaDia.validity.valid || dia.startsWith("0")) return;
+          consulta = new AbortController();
+          const {signal} = consulta;
+          espera = setTimeout(async () => {
+            try {
+              const resposta = await fetch(form.dataset.disponibilidadeUrl + "?consulta_dia=" + dia,
+                {signal, cache: "no-store"});
+              if (!resposta.ok) throw new Error();
+              const dados = await resposta.json();
+              if (signal.aborted) return;
+              alugados.textContent = dados.alugados;
+              disponiveis.textContent = dados.disponiveis;
+            } catch {
+              if (!signal.aborted) erro.hidden = false;
+            }
+          }, 250);
+        }
+        consultaDia.addEventListener("input", consultarDia);
+        consultaDia.addEventListener("change", consultarDia);
+      }
+
       const disponibilidadeMensagem = document.getElementById("disponibilidadeMensagem");
       const avisoMaterialItens = document.getElementById("avisoMaterialItens");
       const resumoDisponibilidadeTitulo = document.getElementById("resumoDisponibilidadeTitulo");
@@ -1024,20 +1079,10 @@
           mesas: document.getElementById("resumoRecolherMesas"),
           cadeiras: document.getElementById("resumoRecolherCadeiras"),
         },
-        comprometido_hoje: {
-          jogos: document.getElementById("resumoComprometidoJogos"),
-          mesas: document.getElementById("resumoComprometidoMesas"),
-          cadeiras: document.getElementById("resumoComprometidoCadeiras"),
-        },
-        livre_hoje: {
-          jogos: document.getElementById("resumoLivreJogos"),
-          mesas: document.getElementById("resumoLivreMesas"),
-          cadeiras: document.getElementById("resumoLivreCadeiras"),
-        },
-        reservas_amanha: {
-          jogos: document.getElementById("resumoAmanhaJogos"),
-          mesas: document.getElementById("resumoAmanhaMesas"),
-          cadeiras: document.getElementById("resumoAmanhaCadeiras"),
+        entregar_hoje: {
+          jogos: document.getElementById("resumoEntregarJogos"),
+          mesas: document.getElementById("resumoEntregarMesas"),
+          cadeiras: document.getElementById("resumoEntregarCadeiras"),
         },
       };
       let ultimaDisponibilidade = {
@@ -1557,6 +1602,8 @@
           ? `Período considerado: ${instante(periodo.inicio)} até ${(document.getElementById('id_horario_previsto_devolucao').value ? instante(periodo.fim) : formatarData(periodo.fim.split('T')[0]) + ' (recolhimento previsto)')}`
           : 'Informe as datas para calcular a disponibilidade do período.';
         atualizarLinhaQuadro('patrimonio_total', quadro);
+        const patrimonioDia = document.getElementById("diaPatrimonio");
+        if (patrimonioDia) patrimonioDia.textContent = camposResumoDisponibilidade.patrimonio_total.jogos.textContent;
         atualizarLinhaQuadro('material_alugado', quadro);
         if (resumoDisponibilidadeTitulo) {
           resumoDisponibilidadeTitulo.textContent =
@@ -1565,16 +1612,13 @@
 
         atualizarLinhaQuadro("fisico_deposito", quadro);
         atualizarLinhaQuadro("recolher_hoje", quadro);
-        atualizarLinhaQuadro("reservas_amanha", quadro);
-        atualizarLinhaQuadro("comprometido_hoje", quadro);
-        atualizarLinhaQuadro("livre_hoje", quadro);
+        atualizarLinhaQuadro("entregar_hoje", quadro);
         atualizarLinhaQuadro("prevista_hoje", quadro);
-        [['linhaEntregarHoje','entregar_hoje'], ['linhaRecolherHoje','recolher_hoje'],
-          ['linhaReservasAmanha','reservas_amanha']].forEach(([id,chave]) => {
-            const linha = quadro[chave];
-            document.getElementById(id).hidden = !linha || !(linha.mesas || linha.cadeiras);
-          });
-        document.getElementById("resumoAmanhaTitulo").textContent = `Reservados para amanhã (${formatarData(quadro.reservas_amanha?.data).slice(0,5)})`;
+        [['linhaEntregarHoje','entregar_hoje'], ['linhaRecolherHoje','recolher_hoje']].forEach(([id,chave]) => {
+          const linha = quadro[chave];
+          document.getElementById(id).hidden = !linha || !(linha.mesas || linha.cadeiras);
+        });
+        {% if modo_edicao %}
         const bloqueios = quadro?.bloqueios || [];
         const caixaBloqueios = document.getElementById('bloqueiosMaterial');
         const listaBloqueios = document.getElementById('bloqueiosMaterialLista');
@@ -1588,12 +1632,7 @@
             + (b.administrativo ? ' cadeiras — encerrado administrativamente; conferir devolução' : ' cadeiras — recolhimento atrasado');
           item.appendChild(link); listaBloqueios.appendChild(item);
         });
-        const entrega = quadro?.entregar_hoje || {};
-        ["jogos", "mesas", "cadeiras"].forEach((chave) => {
-          document.getElementById("resumoEntregar" + chave[0].toUpperCase() + chave.slice(1)).textContent = numeroInteiro(entrega[chave]);
-        });
-        document.getElementById("resumoEntregarTitulo").textContent = "A entregar hoje";
-        document.getElementById("resumoEntregarHorario").textContent = "";
+        {% endif %}
       }
 
       function atualizarMensagemDisponibilidade(dados) {

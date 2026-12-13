@@ -213,6 +213,32 @@
       color: #ffffff;
     }
 
+    .totais-entregas {
+      margin: 8px 0;
+      padding: 3px 12px;
+      background: var(--locacoes-orange-soft);
+      border: 1px solid #fdba74;
+      border-radius: 10px;
+      font-size: .86rem;
+      font-weight: 700;
+    }
+    .totais-entregas > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 10px;
+      align-items: center;
+      padding: 5px 0;
+    }
+    .totais-entregas > div + div { border-top: 1px solid #fed7aa; }
+    .totais-entregas strong { color: var(--locacoes-orange-dark); }
+    .totais-entregas span { white-space: nowrap; }
+    .totais-entregas span + span { border-left: 1px solid #fdba74; padding-left: 10px; }
+    .totais-entregas .disponiveis { color: #166534; font-weight: 900; }
+    @media (max-width: 600px) {
+      .totais-entregas strong { flex-basis: 100%; }
+      .totais-entregas span.disponiveis { flex-basis: 100%; border: 0; padding: 0; }
+    }
+
     .table-responsive {
       overflow-x: auto;
       border: 1px solid #fed7aa;
@@ -513,9 +539,11 @@
       {% endif %}
       {% if realizadas and not historico %}<p class="muted">Sem confirmação datada no registro, a data prevista é usada como referência.</p>{% endif %}
       <p class="muted">O período abaixo considera {% if todas_entregas %}a data efetiva ou prevista de entrega{% else %}a data prevista de {{ periodo_rotulo }}{% endif %}{% if not historico %}, incluindo reagendamentos{% endif %}. Quitação financeira não encerra entrega ou recolhimento.</p>
+      <div id="estado-filtros">
       {% if filtros_ativos %}<div class="filtros-ativos" role="status"><strong>Filtros ativos — resultados restritos:</strong> {% for filtro in filtros_ativos %}<span>{{ filtro.rotulo }}: {{ filtro.valor }}</span> {% endfor %}<a href="{{ url_limpar }}">Remover filtros</a></div>{% endif %}
       {% if datas_invalidas %}<p class="alert alert-warning">Revise as datas informadas: use um período válido, com a data inicial anterior ou igual à final.</p>{% endif %}
-      <form method="get" class="filters" id="filtros-locacoes" data-enter-nav>
+      </div>
+      <form method="get" class="filters" id="filtros-locacoes" autocomplete="off" data-enter-nav>
         <input type="hidden" name="aba" value="{{ aba }}">
         {% for chave, valor in parametros_resumo.items %}<input type="hidden" name="{{ chave }}" value="{{ valor }}" data-preservar-consulta>{% endfor %}
         {% if historico %}<input type="hidden" name="visao" value="historico">{% else %}
@@ -570,7 +598,7 @@
       <a class="historico-consulta" href="{{ url_historico }}" {% if historico %}aria-current="page"{% endif %}>Histórico completo</a>
     </nav>
 
-    <section class="cardx">
+    <section class="cardx" id="resultado-consulta">
       <h2>{% if historico %}Histórico completo{% else %}{{ aba|capfirst }}{% endif %} — {{ pagina.paginator.count }} registro{{ pagina.paginator.count|pluralize:"s" }}</h2>
       <div class="table-responsive resultados-locacoes">
         <table class="table align-middle">
@@ -674,6 +702,19 @@
           </tbody>
         </table>
       </div>
+      {% if totais_entregas %}
+      <div class="totais-entregas" role="group" aria-label="Totais contratados por dia de entrega">
+        {% for dia in totais_entregas %}
+          <div>
+            <strong>{{ dia.data|date:"d/m/Y" }} — {{ dia.locacoes }} locaç{{ dia.locacoes|pluralize:"ão,ões" }}</strong>
+            <span>{{ dia.jogos }} jogo{{ dia.jogos|pluralize:"s" }}</span>
+            <span>{{ dia.mesas }} mesa{{ dia.mesas|pluralize:"s" }}</span>
+            <span>{{ dia.cadeiras }} cadeira{{ dia.cadeiras|pluralize:"s" }}</span>
+            <span class="disponiveis">Disponíveis: {{ dia.disponiveis }} jogo{{ dia.disponiveis|pluralize:"s" }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      {% endif %}
       <nav class="paginacao-locacoes" aria-label="Páginas da consulta">
         {% if url_anterior %}<a class="btn btn-outline-secondary" href="{{ url_anterior }}">Anterior</a>{% endif %}
         <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} registro{{ pagina.paginator.count|pluralize:"s" }}</span>

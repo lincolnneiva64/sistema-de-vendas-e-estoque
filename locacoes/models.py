@@ -86,6 +86,10 @@ class ConfiguracaoLocacao(models.Model):
         return cls.objects.create()
 
     @classmethod
+    def jogos_completos(cls, mesas, cadeiras):
+        return min(mesas // cls.JOGO_MESAS, cadeiras // cls.JOGO_CADEIRAS)
+
+    @classmethod
     def composicao_jogo(cls):
         return {
             "mesas": cls.JOGO_MESAS,
@@ -446,13 +450,15 @@ class Locacao(models.Model):
         locacoes_rua=None,
         horario_entrega=None,
         horario_previsto_devolucao=None,
+        reservadas=None,
     ):
         inicio, fim = cls.intervalo_projetado(data_entrega, data_prevista_devolucao,
                                             horario_entrega, horario_previsto_devolucao)
         eventos = []
         compromissos = []
-        reservadas = cls.objects.filter(status=cls.STATUS_RESERVADA,
-                                        data_entrega__lte=data_prevista_devolucao).prefetch_related("itens")
+        if reservadas is None:
+            reservadas = cls.objects.filter(status=cls.STATUS_RESERVADA,
+                                            data_entrega__lte=data_prevista_devolucao).prefetch_related("itens")
         rua = locacoes_rua if locacoes_rua is not None else cls.locacoes_com_material_na_rua()
         for locacao in [*reservadas, *rua]:
             if excluir_id and locacao.pk == excluir_id:
@@ -684,10 +690,7 @@ class Locacao(models.Model):
             mesas = int(mesas or 0)
             cadeiras = int(cadeiras or 0)
             return {
-                "jogos": min(
-                    mesas,
-                    cadeiras // ConfiguracaoLocacao.JOGO_CADEIRAS,
-                ),
+                "jogos": ConfiguracaoLocacao.jogos_completos(mesas, cadeiras),
                 "mesas": mesas,
                 "cadeiras": cadeiras,
             }
@@ -772,6 +775,7 @@ class Locacao(models.Model):
         locacoes_rua=None,
         horario_entrega=None,
         horario_previsto_devolucao=None,
+        reservadas=None,
     ):
         configuracao = configuracao or ConfiguracaoLocacao.obter()
         reservado = cls.reservados_no_periodo(
@@ -779,6 +783,7 @@ class Locacao(models.Model):
             data_prevista_devolucao,
             excluir_id=excluir_id,
             locacoes_rua=locacoes_rua,
+            reservadas=reservadas,
             horario_entrega=horario_entrega,
             horario_previsto_devolucao=horario_previsto_devolucao,
         )

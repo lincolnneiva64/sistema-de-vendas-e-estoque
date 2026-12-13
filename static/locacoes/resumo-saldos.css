@@ -8,12 +8,35 @@
 .saldos-consulta h3{font-size:1rem;margin:16px 0 8px}
 .saldos-consulta h3 small{font-weight:500;color:#64748b}
 .saldos-indicadores{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.saldos-indicadores button{padding:10px;text-align:left;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;color:#7c2d12;cursor:pointer;min-width:0}
-.saldos-indicadores button{display:flex;flex-direction:column}
+.saldos-indicadores button{
+  position:relative;display:flex;flex-direction:column;min-width:0;
+  padding:10px;text-align:left;cursor:pointer;color:#7c2d12;
+  background:#fff7ed;border:1px solid #fdba74;border-radius:8px;
+  box-shadow:inset 0 1px 0 #fff,0 2px 0 #fed7aa,0 4px 8px #7c2d1214;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease,background-color .16s ease;
+}
+.saldos-indicadores button::after{
+  content:"";position:absolute;right:12px;bottom:16px;
+  width:8px;height:8px;border:solid #c2410c;border-width:2px 2px 0 0;
+  transform:rotate(45deg);pointer-events:none;
+}
+@media(hover:hover) and (pointer:fine){
+  .saldos-indicadores button:hover{
+    transform:translateY(-2px);border-color:#fb923c;
+    box-shadow:inset 0 1px 0 #fff,0 2px 0 #fdba74,0 6px 12px #7c2d1221;
+  }
+}
+.saldos-indicadores button:focus-visible{outline:3px solid #1e3a5f;outline-offset:2px}
 .saldo-titulo{min-height:4em;line-height:1.3}
 .saldos-indicadores .saldo-explicacao{font-size:.75rem;color:#64748b;line-height:1.25;margin-top:3px;font-weight:400}
 @supports(grid-template-rows:subgrid){.saldos-indicadores button{display:grid;grid-template-rows:subgrid;grid-row:span 3;row-gap:4px}.saldo-titulo{min-height:0}}
-.saldos-indicadores button[aria-pressed=true]{border:2px solid #ea580c;background:#ffedd5;padding:9px}
+.saldos-indicadores button[aria-pressed=true],.saldos-indicadores button:active{
+  border-color:#ea580c;background:#ffedd5;transform:translateY(1px);
+  box-shadow:inset 0 0 0 1px #ea580c,inset 0 3px 6px #9a341226;
+}
+@media(prefers-reduced-motion:reduce){
+  .saldos-indicadores button[data-saldo-categoria]{transition:none;transform:none}
+}
 .saldos-indicadores strong,.saldos-indicadores small{display:block;margin-top:4px;overflow-wrap:anywhere}
 .saldos-indicadores strong{font-size:1.15rem}
 .saldos-lista{display:grid;gap:8px}

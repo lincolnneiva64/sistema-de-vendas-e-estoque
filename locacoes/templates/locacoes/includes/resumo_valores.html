@@ -3,7 +3,8 @@
       {% if datas_financeiras_invalidas %}
         <p class="alert alert-warning" role="alert">Resumo indisponível. {{ erro_periodo_financeiro }}</p>
       {% else %}
-        <p class="muted resumo-periodo">{% if resumo_inicio or resumo_fim %}Período: {{ resumo_financeiro.inicio|date:"d/m/Y"|default:"início do histórico" }} a {{ resumo_financeiro.fim|date:"d/m/Y"|default:"sem limite final" }}.{% else %}Todo o histórico elegível, sem limite de datas.{% endif %} Entrega para faturamento; cadastro para contratos; data do pagamento para recebimentos. Os filtros da tabela não alteram este resumo.</p>
+        <p class="muted resumo-periodo">{% if resumo_inicio or resumo_fim %}Período: {{ resumo_financeiro.inicio|date:"d/m/Y"|default:"início do histórico" }} a {{ resumo_financeiro.fim|date:"d/m/Y"|default:"sem limite final" }}.{% else %}Todo o histórico elegível, sem limite de datas.{% endif %}</p>
+        <p class="resumo-faturado-recebido">Faturado considera as locações cuja data de entrega já chegou, pagas ou não. Recebido inclui sinais e pagamentos antecipados de reservas futuras.</p>
         {% if resumo_financeiro.restricoes %}<p class="filtros-ativos"><strong>Valores restritos:</strong> {{ resumo_financeiro.restricoes|join:" · " }}.</p>{% endif %}
         <dl class="resumo-faturamento-entrega" aria-label="Faturamento por data de entrega">
           <div><dt>Faturamento de locações no período</dt><dd>{{ resumo_financeiro.entrega.faturamento|moeda_br }}</dd></div>
