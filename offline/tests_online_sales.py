@@ -2,7 +2,8 @@
 import copy
 import json
 from decimal import Decimal
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
+from estoque.consumo_proprio import CLIENTES_CONSUMO_PROPRIO_IDS
 from django.contrib.auth.models import Permission
 from estoque.models import Venda, ItemVenda, ContaReceber, MovimentoFinanceiro, DespesaDiaria, Produto
 from .models import OperacaoSincronizacao
@@ -28,12 +29,38 @@ class OnlineSaleTests(TestCase):
             'actor_id':str(self.user.pk), 'environment_id':self.command['environment_id'],
             'device_id':self.command['device_id'], 'type':'criar_venda', 'hash':command_hash(self.command)})
 
+    @override_settings(OFFLINE_SUSPENDED=True)
+    def test_response_lost_after_sale_is_saved(self):
+        def send_and_drop_response():
+            response = self.client.post('/api/vendas/online/', json.dumps({
+                **self.command, 'payload_hash': command_hash(self.command)
+            }), content_type='application/json', HTTP_X_ONLINE_ONLY='1')
+            self.assertEqual(response.status_code, 200)
+            raise ConnectionResetError()
+
+        with self.assertRaises(ConnectionResetError):
+            send_and_drop_response()
+        sale = Venda.objects.get()
+        for _ in range(3):
+            result = self.lookup().json()
+            self.assertEqual(result['receipt']['record_id'], sale.pk)
+            self.assertEqual(result['operation_id'], self.command['operation_id'])
+            self.assertEqual(result['hash'], command_hash(self.command))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.quantidade, Decimal('8'))
+        for model in (Venda, ItemVenda, ContaReceber, OperacaoSincronizacao):
+            self.assertEqual(model.objects.count(), 1)
+
     def test_normal_lost_response_lookup_and_same_uuid_replay_all_payments(self):
         for payment in ['A prazo', 'A vista', 'consumo_proprio']:
             with self.subTest(payment=payment):
                 from uuid import uuid4
                 self.command['operation_id'] = self.command['aggregate_id'] = str(uuid4())
                 self.command['payload']['tipo_pagamento'] = payment
+                if payment == 'consumo_proprio':
+                    family = type(self.customer).objects.create(
+                        pk=min(CLIENTES_CONSUMO_PROPRIO_IDS), nome='Familiar de teste')
+                    self.command['payload']['cliente_id'] = str(family.pk)
                 if payment == 'A vista': self.command['payload']['origem_recebimento'] = {'caixa':'8', 'banco':'12'}
                 else: self.command['payload'].pop('origem_recebimento', None)
                 response = self.send()

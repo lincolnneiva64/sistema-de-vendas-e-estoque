@@ -25,7 +25,9 @@ async function request(url, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.method === 'POST' || url === '/api/offline/health/' ? 15000 : 5000);
     try {
-        return await fetch(url, {...options, credentials:'same-origin', cache:'no-store', signal:controller.signal});
+        const response = await fetch(url, {...options, credentials:'same-origin', cache:'no-store', signal:controller.signal});
+        // Include a stalled or truncated response body in the same deadline.
+        return {ok:response.ok, status:response.status, data:await response.json()};
     } catch (error) {
         showConnection(false);
         throw error;
@@ -36,7 +38,7 @@ async function probe() {
     probing = (async () => {
         try {
             const response = await request('/api/offline/health/');
-            const data = await response.json();
+            const data = response.data;
             showConnection(response.ok && data.ok === true && data.environment === environment && data.protocol_version === 1);
         } catch (_) { showConnection(false); }
         return connected;
@@ -58,45 +60,124 @@ if (document.getElementById('layout-vendas')) {
     const actor = local?.actor_id || indicator?.dataset.actor;
     // This key belongs only to an actual online submission, not an offline draft/queue.
     const key = 'online-only-submission-v1:' + JSON.stringify([environment, actor, location.pathname, location.search]);
-    let pending = null, busy = false, storageFailed = false;
-    try { pending = JSON.parse(sessionStorage.getItem(key) || 'null'); }
-    catch (_) { storageFailed = true; bridge.error('Não foi possível conferir o envio desta aba. Reabra a página antes de gravar.'); }
+    const prefix = 'online-sale-v2:' + JSON.stringify([environment, actor, local?.owner, location.pathname,
+        bridge.eligible ? '' : location.search]) + ':';
+    const handles = !!local || bridge.eligible;
+    let pending = null, busy = false, storageFailed = false, savedKey = null;
+    const delays = [1500, 3500, 8000, 16000, 30000, 60000];
+    let retryTimer, attempt = 0;
+    let originalBody = null, missing = 0;
+    try {
+        if (handles) {
+            pending = JSON.parse(sessionStorage.getItem(key) || 'null');
+            if (!pending) {
+                savedKey = Object.keys(localStorage).find(k => k.startsWith(prefix));
+                if (savedKey) {
+                    pending = JSON.parse(localStorage.getItem(savedKey));
+                    if (!pending?.command || savedKey !== prefix + pending.command.operation_id) throw Error();
+                }
+            }
+        }
+    }
+    catch (_) {
+        storageFailed = true; pending = null;
+        bridge.error('Não foi possível conferir o envio desta aba. Reabra a página antes de gravar.');
+    }
+    let restoreAssembly = !!pending?.assembly;
     const box = document.createElement('div'); box.id = 'online-only-sale-status'; box.setAttribute('role','status');
-    box.style.cssText = 'padding:6px 12px;font-size:13px';
+    box.style.cssText = 'padding:6px 12px;font-size:14px;font-weight:600;position:sticky;top:0;background:white;z-index:5';
     const message = document.createElement('span');
     const query = document.createElement('button'); query.type = 'button'; query.textContent = 'Consultar resultado deste envio';
     box.append(message, query); document.getElementById('layout-vendas').prepend(box);
     function render() {
         query.hidden = !pending; query.disabled = busy;
         message.textContent = pending ? 'Este envio aguarda confirmação. Consulte o resultado antes de repetir a venda. ' : '';
-        if (pending) document.getElementById('btnGravarVenda').disabled = true;
+        if (pending || storageFailed) document.getElementById('btnGravarVenda').disabled = true;
     }
-    function clearSubmission() { sessionStorage.removeItem(key); pending = null; render(); }
+    function clearSubmission() {
+        clearTimeout(retryTimer);
+        if (savedKey) localStorage.removeItem(savedKey);
+        else sessionStorage.removeItem(key);
+        savedKey = null; pending = null; originalBody = null; restoreAssembly = false;
+        missing = attempt = 0; render();
+    }
     function csrf() { return decodeURIComponent(document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.slice(10) || ''); }
+    function transmit(body) {
+        return request('/api/vendas/online/', {method:'POST', body,
+            headers:{'Content-Type':'application/json', 'X-CSRFToken':csrf(), 'X-Online-Only':'1', ...(local ? {'X-Local-Sales':'1'} : {})}});
+    }
+    function checkedResult(response, command) {
+        const result = response.data;
+        if (!validReceipt(result.receipt, command, response.status) || result.sucesso !== (result.receipt.status === 'confirmada')
+            || (result.sucesso && result.venda_id !== result.receipt.record_id)) throw Error('Resposta inválida.');
+        return result;
+    }
     async function identity() {
         const response = await request('/api/offline/session/');
-        const data = await response.json();
-        if (!response.ok || data.environment_id !== environment || (local ? data.local_sales_owner !== local.owner : !data.authenticated || data.actor_id !== actor))
+        const data = response.data;
+        if (!response.ok || !actor || !environment || data.environment_id !== environment
+            || (local ? !local.owner || data.local_sales_owner !== local.owner : !data.authenticated || data.actor_id !== actor))
             throw Error('Sessão ou identidade mudou. Entre novamente e reabra Vendas.');
     }
-    query.onclick = async () => {
+    function scheduleRecovery() {
+        if (attempt >= delays.length) {
+            message.textContent = 'Venda preservada. Confira o resultado antes de repetir a venda. ';
+            document.getElementById('btnGravarVenda').textContent = 'Aguardando conferência';
+            return;
+        }
+        message.textContent = 'Conexão instável. Recuperando automaticamente... ';
+        retryTimer = setTimeout(recover, delays[attempt++]);
+    }
+    async function recover() {
         if (!pending || busy) return;
+        clearTimeout(retryTimer);
         busy = true; render();
+        message.textContent = 'Verificando gravação da venda... ';
         try {
+            if (!await probe()) throw Error();
             await identity();
             const command = pending.command;
+            const {payload_hash, ...original} = command;
+            if (!actor || !environment || command.actor_id !== actor || command.environment_id !== environment
+                || command.type !== (local ? 'venda_local' : 'criar_venda')
+                || command.operation_id !== command.aggregate_id || await hash(original) !== payload_hash) {
+                message.textContent = 'Identificação divergente. Venda preservada para conferência. ';
+                return;
+            }
+            if (restoreAssembly && await hash(pending.assembly) === pending.assemblyHash) {
+                const current = bridge.capture();
+                restoreAssembly = false;
+                if (!current.itens.length && !current.lancamento && !current.cliente && bridge.eligible) {
+                    bridge.restore(pending.assembly);
+                }
+            }
             const params = new URLSearchParams({hash:command.payload_hash, actor_id:command.actor_id,
                 environment_id:command.environment_id, type:command.type, device_id:command.device_id});
             const response = await request('/api/vendas/online/' + command.operation_id + '/?' + params,
                 {headers:local ? {'X-Local-Sales':'1'} : {}});
-            const data = await response.json();
-            if (data.lookup !== 'encontrada' || !validReceipt(data.receipt, command))
-                throw Error('Resultado ainda não confirmado. Nenhum reenvio foi feito; não repita esta venda.');
-            const receipt = data.receipt;
+            const data = response.data;
+            let receipt;
+            if (response.ok && data.lookup === 'nao_encontrada' && originalBody
+                && (local || (data.operation_id === command.operation_id && data.hash === payload_hash))
+                && JSON.stringify(command) === originalBody && localStorage.getItem(savedKey)) {
+                // process_operation serializes the unique UUID and compares owner, hash and full command.
+                // Only this live submission can replay once. Never reconstruct a POST from browser storage.
+                if (++missing < 2) return scheduleRecovery();
+                const body = originalBody;
+                originalBody = null;
+                receipt = checkedResult(await transmit(body), command).receipt;
+            } else {
+                if (!response.ok || data.lookup !== 'encontrada' || !validReceipt(data.receipt, command)
+                    || (!local && ['operation_id','actor_id','environment_id','device_id','type'].some(k => data[k] !== command[k]))
+                    || (!local && data.hash !== payload_hash)) throw Error();
+                receipt = data.receipt;
+            }
             if (receipt.status === 'confirmada') {
                 // Preserve the confirmation in this tab until explicitly opening a fresh page.
-                pending.receipt = receipt; sessionStorage.setItem(key, JSON.stringify(pending));
-                message.textContent = 'Venda #' + receipt.record_id + ' confirmada. Abra a venda antes de iniciar outra montagem. ';
+                pending.receipt = receipt;
+                query.hidden = true;
+                message.textContent = 'Venda nº ' + receipt.record_id + ' confirmada com sucesso! ';
+                document.getElementById('btnGravarVenda').textContent = 'Venda gravada!';
                 const link = document.createElement('a'); link.href = '/vendas/' + receipt.record_id + '/'; link.textContent = 'Ver venda';
                 box.append(link);
                 const next = document.createElement('button'); next.type = 'button'; next.textContent = 'Nova venda';
@@ -104,11 +185,16 @@ if (document.getElementById('layout-vendas')) {
                 box.append(next);
             } else {
                 clearSubmission(); bridge.error(receipt.erro || 'Venda rejeitada pelo servidor. Confira os dados.');
-                document.getElementById('btnGravarVenda').disabled = false;
+                const button = document.getElementById('btnGravarVenda');
+                button.disabled = false; button.textContent = 'Gravar Venda';
             }
-        } catch (error) { bridge.error(error.message); }
+        } catch (error) {
+            missing = 0;
+            if (pending) scheduleRecovery(); else bridge.error(error.message);
+        }
         finally { busy = false; query.disabled = false; }
-    };
+    }
+    query.onclick = recover;
     window.onlineOnlySales = {
         get pending() { return pending; },
         async submit(data) {
@@ -137,24 +223,28 @@ if (document.getElementById('layout-vendas')) {
                     environment_id:environment, type:local ? 'venda_local' : 'criar_venda', schema_version:1,
                     sequence:1, created_at:new Date().toISOString(), payload};
                 command.payload_hash = await hash(command);
-                pending = {command};
-                try { sessionStorage.setItem(key, JSON.stringify(pending)); }
+                const assembly = bridge.capture?.();
+                if (assembly) for (const item of assembly.itens) item.subtotal_referencia = item.subtotal;
+                pending = {command, assembly, assemblyHash:assembly && await hash(assembly)};
+                savedKey = prefix + id;
+                try { localStorage.setItem(savedKey, JSON.stringify(pending)); }
                 catch (error) { pending = null; throw Error('Não foi possível proteger este envio contra repetição. Nenhum envio foi iniciado.'); }
                 render();
-                const response = await request('/api/vendas/online/', {method:'POST',
-                    headers:{'Content-Type':'application/json', 'X-CSRFToken':csrf(), 'X-Online-Only':'1', ...(local ? {'X-Local-Sales':'1'} : {})}, body:JSON.stringify(command)});
-                const result = await response.json();
-                if (!validReceipt(result.receipt, command, response.status) || result.sucesso !== (result.receipt.status === 'confirmada'))
-                    throw Error('Resultado desconhecido. Consulte este envio; não repita a venda.');
+                originalBody = JSON.stringify(command);
+                const result = checkedResult(await transmit(originalBody), command);
                 if (!result.sucesso) { clearSubmission(); throw Error(result.mensagem || result.receipt.erro); }
                 pending.receipt = result.receipt;
-                try { sessionStorage.setItem(key, JSON.stringify(pending)); }
-                catch (_) { /* The original protected submission still supports a result lookup. */ }
                 return result;
             } catch (error) {
-                if (pending && !pending.receipt) throw Error('Não foi possível confirmar este envio. Consulte o resultado antes de repetir a venda.');
+                if (pending && !pending.receipt) return null;
                 throw error;
-            } finally { busy = false; render(); }
+            } finally {
+                busy = false; render();
+                if (pending && !pending.receipt) {
+                    document.getElementById('btnGravarVenda').textContent = 'Verificando gravação da venda...';
+                    scheduleRecovery();
+                }
+            }
         },
         afterSuccess() { clearSubmission(); },
     };
@@ -162,7 +252,8 @@ if (document.getElementById('layout-vendas')) {
     window.salesOffline.ready = Promise.resolve();
     window.salesOffline.suspect = probe;
     // Unauthenticated editing/import still uses its existing server endpoint, never an offline queue.
-    window.onlineOnlySales.handles = !!local || bridge.eligible;
+    window.onlineOnlySales.handles = handles;
     window.salesDraftResolve?.();
     render();
+    if (pending) retryTimer = setTimeout(recover, 0);
 }

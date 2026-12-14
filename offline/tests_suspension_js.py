@@ -35,8 +35,11 @@ const document={cookie:'csrftoken=test',getElementById:id=>nodes[id]||null,creat
 const store=new Map([['legacy-offline-sentinel','preserve']]);
 let uuid=0;const crypto={randomUUID:()=>('00000000-0000-4000-8000-'+String(++uuid).padStart(12,'0')),subtle:{digest:async()=>new Uint8Array(32).buffer}};
 const sessionStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+const localStorage={getItem(k){return this[k]},setItem(k,v){this[k]=v},removeItem(k){delete this[k]}};
+const timers=[],setTimeout=(fn,ms)=>{if(fn.name==='recover')timers.push({fn,ms})},clearTimeout=()=>{};
 const sale={operador:'Teste',data_venda:'2026-11-25',tipo_pagamento:'A prazo',cliente_id:'41',itens:[{produto_id:'544',quantidade:'0.5',unidade:'CT',preco_unitario:'72.00'}]};
-let network=true,loseResponse=false,posts=0,lastCommand=null;
+let network=true,loseResponse=false,posts=0,lastCommand=null,lookup='encontrada',wrongUser=false;
+const bodies=[];
 const window={localSalesContext:{owner:'test-owner',actor_id:'local:test-owner',revision:''},salesOffline:{active:false},addEventListener(){},salesDraftBridge:{eligible:true,getData:()=>structuredClone(sale),error(){}},salesDraftResolve(){}};
 const navigator={serviceWorker:{register:async()=>({})},get indexedDB(){throw Error('IndexedDB forbidden')}};
 const indexedDB={open(){throw Error('IndexedDB forbidden')}};
@@ -45,14 +48,15 @@ const setInterval=()=>0,ensureSaleCosts=async()=>{};
 const reply=(data,status=200)=>({ok:status===200,status,json:async()=>data});
 async function fetch(url,options={}){
  if(url==='/api/offline/health/')return reply({ok:network,environment:'test-env',protocol_version:1},network?200:503);
- if(url==='/api/offline/session/')return reply({authenticated:false,local_sales_owner:'test-owner',environment_id:'test-env'});
+ if(url==='/api/offline/session/')return reply({authenticated:false,local_sales_owner:'test-owner',environment_id:wrongUser?'different':'test-env'});
  if(options.method==='POST'){
-  posts++;lastCommand=JSON.parse(options.body);
+  posts++;bodies.push(options.body);lastCommand=JSON.parse(options.body);
   if(options.headers['X-Online-Only']!=='1')throw Error('missing mode header');
+  if(loseResponse==='invalid')return reply({sucesso:true});
   if(loseResponse)throw Error('lost response');
   return reply({sucesso:true,venda_id:123,receipt:{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}});
  }
- if(url.startsWith('/api/vendas/online/'))return reply({lookup:'encontrada',receipt:{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}});
+ if(url.startsWith('/api/vendas/online/'))return reply({...lastCommand,hash:lastCommand.payload_hash,lookup,receipt:lookup==='encontrada'?{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}:undefined});
  throw Error('unexpected request '+url);
 }
 '''
@@ -68,8 +72,31 @@ loseResponse=true;try{await window.onlineOnlySales.submit(sale)}catch(_){}
 if(!window.onlineOnlySales.pending||posts!==2)throw Error('unknown response unprotected');
 try{await window.onlineOnlySales.submit(sale)}catch(_){}
 if(posts!==2)throw Error('automatic repeat');
-await nodes['layout-vendas'].children[0].children[1].onclick();
+if(timers[0].ms!==1500)throw Error('missing automatic recovery');
+network=false;await timers.shift().fn();
+if(timers[0].ms!==3500||posts!==2)throw Error('invalid backoff');
+network=true;await timers.shift().fn();
 if(posts!==2||window.onlineOnlySales.pending.receipt.status!=='confirmada')throw Error('lookup failed or resent');
+window.onlineOnlySales.afterSuccess();
+loseResponse='invalid';lookup='indeterminada';
+await window.onlineOnlySales.submit(sale);
+await timers.shift().fn();
+await timers.shift().fn();
+if(posts!==3||!window.onlineOnlySales.pending)throw Error('inconclusive lookup repeated POST');
+lookup='nao_encontrada';loseResponse=false;
+await timers.shift().fn();
+if(posts!==3)throw Error('premature resend');
+await timers.shift().fn();
+if(posts!==4||bodies[2]!==bodies[3]||!window.onlineOnlySales.pending.receipt)throw Error('unsafe retry');
+window.onlineOnlySales.afterSuccess();
+loseResponse=true;lookup='encontrada';
+await window.onlineOnlySales.submit(sale);
+timers.length=0;wrongUser=true;
+await reopen();
+await timers.shift().fn();
+if(window.onlineOnlySales.pending.receipt||posts!==5)throw Error('identity mismatch');
+wrongUser=false;await timers.shift().fn();
+if(posts!==5||window.onlineOnlySales.pending.receipt?.record_id!==123)throw Error('restart recovery');
 if(store.get('legacy-offline-sentinel')!=='preserve')throw Error('legacy storage modified');
 return true;
 '''
@@ -80,7 +107,7 @@ return true;
                     current = current.replace("actor:''", "actor:'1'")
                     current = current.replace("localSalesContext:{owner:'test-owner',actor_id:'local:test-owner',revision:''}", 'localSalesContext:null')
                     current = current.replace("authenticated:false,local_sales_owner:'test-owner'", "authenticated:true,actor_id:'1',local_sales_owner:null")
-                self.assertTrue(self.evaluate(current + core + module + tests))
+                self.assertTrue(self.evaluate(current + core + 'async function reopen(){' + module + '}' + module + tests))
 
     def test_worker_suspenso_nao_usa_nem_apaga_caches(self):
         worker = (ROOT / 'static/offline/service-worker.js').read_text(encoding='utf-8')

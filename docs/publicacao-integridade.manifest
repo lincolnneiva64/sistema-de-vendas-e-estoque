@@ -1,12 +1,10 @@
 {
-  "published_commit": "89cc4d956288cdb7c5aefd72b0250636f385a43b",
+  "published_commit": "e55073ec477c7eb7a2652c7f5a388ad9a81cdb09",
   "reviewed_changes": {
-    "estoque/templates/estoque/includes/atalho_conferir_estoque.html": "2256edd6d89f8400cf38627e1ed2f11ea963bc5cfd610abab0455064712e0adb",
-    "estoque/templates/estoque/includes/avisos_visitas_fornecedores.html": "e2943a96080fe64dc2b8240aad236fb005ca04674f26f41764e9696d4b40a631",
-    "estoque/tests_atalho_conferencia.py": "1fceed735a5bd9dcec62ca867f0ca71b4f3b868543ae6fcb8658f159fc5a8069",
-    "estoque/tests_pendencias_fornecedores_browser.py": "cb9bb9d502c7939f8f0177ce9eb3bc83ad7ebd6765c0e76fc9229d026863d16e",
-    "estoque/views.py": "5e1dd26f83afd42cae1423cc5a67fa1eac547213b7ba8c540f1786e88937a7d7",
-    "inventario/views.py": "fc943e3d76d0fb1e5418feeab356d8b44157ac973588c4dcc466fd42c6a40124"
+    "offline/tests_online_sales.py": "806c41b8a31efcd680794f1cbe25687deca19eff3210f4c197903894df3e1e89",
+    "offline/tests_online_sales_browser.py": "830a207932430f2d6acfc9f354bcc542f7d4ed4bf991a0a6a5d4e5a3ca9db1ec",
+    "offline/tests_suspension_js.py": "9aed950204dacefe0c2b8abfa7be67edaad64cb0e3145b45ccc8a91909988994",
+    "static/offline/online-only.js": "681b6f84db0411e1c9ab0fdff65243d10c77658507664fecaf76caa02272347e"
   },
   "reviewed_deletions": {}
 }

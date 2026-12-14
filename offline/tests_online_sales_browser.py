@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import skipUnless
 from django.contrib.auth.models import Permission
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.test import override_settings
 from estoque.models import Venda, ItemVenda, ContaReceber, MovimentoFinanceiro, DespesaDiaria, Produto
 from .models import OperacaoSincronizacao
 from .browser_support import Chrome
@@ -103,6 +104,64 @@ class OnlineSaleBrowserTests(StaticLiveServerTestCase):
     add_product = draft_tests.SalesDraftBrowserTests.add_product
     repository = draft_tests.SalesDraftBrowserTests.repository
     reload = draft_tests.SalesDraftBrowserTests.reload
+
+    @override_settings(OFFLINE_SUSPENDED=True)
+    def test_online_only_auto_lookup_after_commit(self):
+        with TemporaryDirectory(prefix='sale-auto-recovery-') as profile:
+            chrome = Chrome(CHROME, profile).start()
+            try:
+                tab = chrome.tab()
+                tab.call('Page.addScriptToEvaluateOnNewDocument', {'source': REQUEST_TRACKER})
+                tab.call('Network.enable')
+                tab.call('Network.setCookie', {'name':'sessionid', 'value':self.client.cookies['sessionid'].value,
+                                               'url':self.live_server_url})
+                tab.call('Page.navigate', {'url':self.live_server_url + '/vendas/'})
+                tab.wait('window.onlineOnlySales?.handles')
+                assembly = dict(cliente=dict(id=str(self.customer.pk), nome=self.customer.nome, prazo=14),
+                    operador=self.operator.nome, tipo_venda='A prazo', data_venda='2026-10-07',
+                    data_vencimento='2026-10-21', itens=[dict(produto_id=str(self.product.pk),
+                    produto_nome=self.product.nome, unidade='CX', unidade1='CX', unidade2='UN',
+                    fator='12', fracionado=True, quantidade='1', preco_unitario='26', subtotal_referencia='26')])
+                tab.evaluate('salesDraftBridge.restore(' + json.dumps(assembly) + ');true')
+                tab.evaluate("""
+                    const real=window.fetch;
+                    window.fetch=async (url,opts)=>{
+                        const response=await real(url,opts);
+                        if(url==='/api/vendas/online/' && response.ok){
+                            await response.text();
+                            throw TypeError('response lost after commit');
+                        }
+                        return response;
+                    };
+                    btnGravarVenda.click();true""")
+                tab.wait('window.onlineOnlySales.pending?.receipt?.status==="confirmada"')
+                sale = Venda.objects.get()
+                self.assertEqual(tab.evaluate('onlineOnlySales.pending.receipt.record_id'), sale.pk)
+                self.assertEqual(tab.evaluate('localStorage.getItem("sale-test-posts")'), '1')
+                self.assertEqual(tab.evaluate('localStorage.getItem("sale-test-gets")'), '1')
+                self.assertFalse(tab.evaluate('salesOffline.active'))
+                operation = tab.evaluate('onlineOnlySales.pending.command.operation_id')
+                chrome.stop()
+                chrome = Chrome(CHROME, profile).start()
+                tab = chrome.tab()
+                tab.call('Page.addScriptToEvaluateOnNewDocument', {'source': REQUEST_TRACKER})
+                tab.call('Network.enable')
+                tab.call('Network.setCookie', {'name':'sessionid', 'value':self.client.cookies['sessionid'].value,
+                                               'url':self.live_server_url})
+                tab.call('Page.navigate', {'url':self.live_server_url + '/vendas/'})
+                tab.wait('window.onlineOnlySales?.pending?.receipt?.status==="confirmada"')
+                self.assertEqual(tab.evaluate('onlineOnlySales.pending.command.operation_id'), operation)
+                self.assertEqual(tab.evaluate('salesDraftBridge.capture().itens.length'), 1)
+                self.assertEqual(tab.evaluate('localStorage.getItem("sale-test-posts")'), '1')
+                self.assertEqual(Venda.objects.count(), 1)
+                tab.evaluate('document.querySelector("#online-only-sale-status button:last-child").click();true')
+                tab.wait('location.search.includes("nova_online") && window.onlineOnlySales?.handles && !onlineOnlySales.pending')
+                self.assertEqual(ContaReceber.objects.count(), 1)
+                self.assertEqual(ItemVenda.objects.count(), 1)
+                self.product.refresh_from_db()
+                self.assertEqual(self.product.quantidade, Decimal('1.5'))
+            finally:
+                chrome.stop()
 
     def test_normal_online_button_real_records(self):
         with TemporaryDirectory(prefix='online-normal-') as profile:
