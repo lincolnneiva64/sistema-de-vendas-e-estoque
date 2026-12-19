@@ -65,7 +65,7 @@ def confirmacoes_validas(checks, eventos):
     cobertura = defaultdict(list)
     for c in checks:
         b = c.rota_item
-        if not c.entregue or b.status == 'cancelada' or b.rota.status == 'substituida':
+        if not c.entregue or c.atualizado_em is None or b.status == 'cancelada' or b.rota.status == 'substituida':
             continue
         if not (checklist_fase_salva(b, 'entrega') or b.conferido_cliente or b.entrega_concluida or b.status == 'entregue'):
             continue
@@ -84,6 +84,8 @@ def confirmacoes_validas(checks, eventos):
 
 
 def coberta_em_outro(bloco, checklist, cobertura):
+    if checklist.atualizado_em is None:
+        return False
     return any(pk != bloco.pk and instante >= checklist.atualizado_em
         for pk, instante in cobertura.get((bloco.venda_id, checklist.item_venda_id), ()))
 
@@ -225,6 +227,18 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None, pendencias=None):
         except (ValueError, TypeError, KeyError):
             continue
     checks_map = {pk:list(b.checklist_itens.all()) for pk,b in por_id.items()}
+
+    def regularizada(bloco, checklist=None):
+        # A projeção offline inclui itens sem registro. Não há identidade
+        # administrativa para eles nem para o conjunto que os contém.
+        if not administrativas:
+            return False
+        checks = (checklist,) if checklist is not None else checks_map[bloco.pk]
+        if any(c.pk is None or c.criado_em is None or c.atualizado_em is None for c in checks):
+            return False
+        return administrativa._esta_regularizada(
+            administrativa.identificar_ocorrencia(bloco, checklist), administrativas)
+
     for pk, checks in checks_map.items():
         for c in checks:
             c.rota_item = por_id[pk]  # O preparo offline já possui os blocos; não reler por linha.
@@ -240,7 +254,7 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None, pendencias=None):
                 continue
             faltam = [c for c in checks_map[b.pk] if not c.entregue and not c.parcial_corrigida
                 and not coberta_em_outro(b,c,cobertura_outros)
-                and not administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b,c),administrativas)]
+                and not regularizada(b, c)]
             chaves = [c.item_venda_id for c in faltam]
             if not checks_map[b.pk] or b.status == 'parcial' and all(c.entregue for c in checks_map[b.pk]):
                 chaves.append('bloco')
@@ -266,10 +280,10 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None, pendencias=None):
     def encerrados(b):
         if not administrativas:
             return set()
-        if administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b), administrativas):
+        if regularizada(b):
             return {c.item_venda_id for c in checks_map[b.pk]}
         return {c.item_venda_id for c in checks_map[b.pk] if not c.entregue and
-                administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b,c), administrativas)}
+                regularizada(b, c)}
 
     for rota in rotas:
         pendencias = []; depois = encerradas = corrigidas = 0
@@ -303,10 +317,7 @@ def preparar_cards(rotas, *, todos_blocos=None, eventos=None, pendencias=None):
             saldo_documental = esperados - recebidos - posteriores
             b.corrigida_documentalmente = bool(saldo_documental and saldo_documental <= cobertura_documental)
             corrigidas += b.corrigida_documentalmente
-            encerrada_admin=bool(administrativas and (
-                administrativa._esta_regularizada(administrativa.identificar_ocorrencia(b), administrativas)
-                or faltantes and all(c.pk and administrativa._esta_regularizada(
-                    administrativa.identificar_ocorrencia(b,c),administrativas) for c in faltantes)))
+            encerrada_admin = regularizada(b) or bool(faltantes and all(regularizada(b, c) for c in faltantes))
             # Encerrar a tentativa vigente também encerra o acompanhamento dos
             # ancestrais cobertos, sem converter o encerramento em prova física.
             saldo_ids = esperados - recebidos - posteriores

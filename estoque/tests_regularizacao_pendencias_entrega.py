@@ -43,6 +43,50 @@ class RegularizacaoFixtures(PendenciasEntregaFixtures):
 
 
 class RegularizacaoPendenciasTests(RegularizacaoFixtures, TestCase):
+    def test_rua_regularizacoes_nao_cobrem_temporarios_e_reversao_reabre(self):
+        from offline.rua_entregas import preparar
+
+        def carregar():
+            dados = {'entregas': []}
+            paginas = {}
+            preparar(dados, lambda url, template, **ctx: paginas.update({url: ctx}))
+            return {ctx['rota'].pk: ctx['rota'] for ctx in paginas.values() if 'rota' in ctx}
+
+        individual, ck = self.criar()
+        inteiro, _ = self.criar(sem_checklist=True)
+        controle, _ = self.criar()
+        ck.refresh_from_db()
+        original = admin.identificar_ocorrencia(individual, ck)
+        ids = [o['evento_id'] for o in self.aplicar()['ocorrencias']]
+        self.assertNotIn(individual.rota_id, carregar())
+        for bloco in (individual, inteiro):
+            produto = bloco.venda.itens.get().produto
+            ItemVenda.objects.create(venda=bloco.venda, produto=produto, quantidade=2,
+                unidade='UN', preco_unitario=10, valor_total=20)
+            EventoVenda.objects.create(venda=bloco.venda, tipo_evento='item_adicionado_na_nota')
+        rotas = carregar()
+        self.assertNotIn(controle.rota_id, rotas)
+        for bloco, quantidade in ((individual, 1), (inteiro, 2)):
+            pendente = rotas[bloco.rota_id].pendencias_cards[0]['bloco']
+            self.assertEqual(pendente.pk, bloco.pk)
+            self.assertFalse(pendente.encerrada_administrativamente)
+            self.assertEqual(sum(c.pk is None for c in pendente.checklists_ordenados), quantidade)
+        ck.refresh_from_db()
+        self.assertEqual(original, admin.identificar_ocorrencia(individual, ck))
+        self.desfazer(ids)
+        self.assertEqual(carregar()[controle.rota_id].pendencias_cards[0]['bloco'].pk, controle.pk)
+
+    def test_rua_sem_data_nao_presume_cobertura_em_outro_bloco(self):
+        from estoque.services.gestao_pendencias_entrega import coberta_em_outro, confirmacoes_validas
+        bloco, ck = self.criar()
+        rota = EntregaRota.objects.create(data=bloco.rota.data, tipo='rota')
+        outra = EntregaRotaItem.objects.create(rota=rota, venda=bloco.venda, entrega_concluida=True)
+        positivo = EntregaChecklistItem.objects.create(rota_item=outra, item_venda=ck.item_venda, entregue=True)
+        cobertura = confirmacoes_validas([positivo], [])
+        self.assertTrue(coberta_em_outro(bloco, ck, cobertura))
+        temporario = EntregaChecklistItem(rota_item=bloco, item_venda=ck.item_venda)
+        self.assertFalse(coberta_em_outro(bloco, temporario, cobertura))
+
     def test_consulta_e_simulacao_so_leem(self):
         self.criar()
         antes = self.dados_preservados()

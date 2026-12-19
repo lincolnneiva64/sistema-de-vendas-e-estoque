@@ -94,7 +94,10 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
     for rota in rotas:
         ativos=[i for i in por_rota[rota.pk] if not getattr(i,'reprogramada_ativa',False) and not getattr(i,'encerrada_administrativamente',False) and not getattr(i,'corrigida_documentalmente',False)]
         if not ativos:continue
-        if any((not i.entrega_original_concluida if i.is_pendencia and i.gestao_historico else
+        # Uma nota pode ganhar itens após a conclusão. Respeitar a fila
+        # operacional antes de aplicar o limite do histórico conferido.
+        fila = {p['bloco'].pk for p in rota.pendencias_cards}
+        if any(i.pk in fila or (not i.entrega_original_concluida if i.is_pendencia and i.gestao_historico else
                not i.entrega_concluida and i.status!=m.EntregaRotaItem.STATUS_ENTREGUE and
                (not i.entrega_conferida or i.entrega_pendente_salva)) for i in ativos):
             pendentes.append(rota)

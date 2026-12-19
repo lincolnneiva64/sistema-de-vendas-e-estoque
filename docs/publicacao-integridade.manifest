@@ -1,10 +1,10 @@
 {
-  "published_commit": "e55073ec477c7eb7a2652c7f5a388ad9a81cdb09",
+  "published_commit": "09d8e0ca5e3f5df5ef8075ab7f8f4057148bceae",
   "reviewed_changes": {
-    "offline/tests_online_sales.py": "806c41b8a31efcd680794f1cbe25687deca19eff3210f4c197903894df3e1e89",
-    "offline/tests_online_sales_browser.py": "830a207932430f2d6acfc9f354bcc542f7d4ed4bf991a0a6a5d4e5a3ca9db1ec",
-    "offline/tests_suspension_js.py": "9aed950204dacefe0c2b8abfa7be67edaad64cb0e3145b45ccc8a91909988994",
-    "static/offline/online-only.js": "681b6f84db0411e1c9ab0fdff65243d10c77658507664fecaf76caa02272347e"
+    "estoque/services/gestao_pendencias_entrega.py": "9ce3cac5f521904cf1aa9f77642102a4f83d24a778b4691a5a8a214e1051e782",
+    "estoque/tests_regularizacao_pendencias_entrega.py": "5282cbc60d382c2ae73a186d21c6c77de136359ecdd3eb82487b0425c311a65a",
+    "offline/rua_entregas.py": "1590562c305402027964a9addd2a9117e9abf4efe2bad75badf1b0149659cae0",
+    "offline/tests_modo_rua.py": "2f1ffd91e645765786816561e3c89b78b0bd95fd0658dd1fe1126161f134a7bd"
   },
   "reviewed_deletions": {}
 }

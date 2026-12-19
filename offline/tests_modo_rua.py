@@ -71,6 +71,76 @@ class Fixtures(Base):
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaTests(Fixtures,TransactionTestCase):
+    def test_historica_sem_conferencia_mantem_campos_sem_criar_pendencia(self):
+        from datetime import date
+        from .rua_entregas import preparar
+        rota = m.EntregaRota.objects.create(data=date(2026, 10, 1), tipo='rota')
+        bloco = m.EntregaRotaItem.objects.create(rota=rota, venda=self.notas[1])
+        dados = {'entregas': []}
+        paginas = {}
+        preparar(dados, lambda url, template, **ctx: paginas.update({url: ctx}))
+        atual = paginas[f'/entregas/{rota.pk}/checklist/']['rota']
+        self.assertEqual(atual.pendencias_cards, [])
+        self.assertEqual(atual.historicas_sem_conferencia, 1)
+        item = dados['checklists_operacionais'][str(rota.pk)]['blocos'][0]['itens'][0]
+        self.assertIsNone(item['id'])
+        self.assertFalse(item['entregue'])
+        self.assertFalse(bloco.checklist_itens.exists())
+
+    def test_carga_nota_alterada_depois_da_conferencia_fora_das_cinco(self):
+        from .rua_compartilhados import LeitorPaginas
+        from .rua_entregas import preparar
+
+        def concluir(venda, dias):
+            rota = m.EntregaRota.objects.create(data=self.hoje-timedelta(days=dias), tipo='rota', status='concluida')
+            bloco = m.EntregaRotaItem.objects.create(rota=rota, venda=venda, conferido_cliente=True,
+                entrega_concluida=True, observacao='[checklist_entrega_salva]')
+            for linha in venda.itens.all():
+                m.EntregaChecklistItem.objects.create(rota_item=bloco, item_venda=linha, carregado=True, entregue=True)
+            bloco.checklist_itens.update(atualizado_em=timezone.now()-timedelta(days=dias))
+            return bloco
+
+        venda = self.notas[-1]
+        def acrescentar():
+            return m.ItemVenda.objects.create(venda=venda, produto=self.p2, quantidade=1,
+                unidade='UN', preco_unitario=8, valor_total=8)
+
+        acrescentar()
+        acrescentar()
+        antigo = concluir(venda, 90)
+        novo = acrescentar()
+        m.EventoVenda.objects.create(venda=venda, tipo_evento='item_adicionado_na_nota')
+        recentes = [concluir(self.notas[n], n).rota_id for n in range(1, 8)]
+        paginas = {}
+        with self.assertNumQueries(6):
+            preparar({'entregas': []}, lambda url, template, **ctx: paginas.update({url: ctx}))
+        rota = paginas[f'/entregas/{antigo.rota_id}/checklist/']['rota']
+        self.assertEqual([p['bloco'].pk for p in rota.pendencias_cards], [antigo.pk])
+        antes = list(m.EntregaChecklistItem.objects.order_by('pk').values())
+        with TemporaryDirectory() as pasta, override_settings(MODO_RUA_PREPARACOES_DIR=pasta):
+            url = f'/api/modo-rua/carga/?paginas=blocos1&device_id={uuid4()}'
+            for _ in range(2):
+                with CaptureQueriesContext(connection) as consultas:
+                    resposta = self.client.post(url, HTTP_X_MODO_RUA_TENTATIVA=str(uuid4()))
+                self.assertEqual(resposta.status_code, 200)
+                self.assertEqual(resposta['X-Carga-SHA256'], hashlib.sha256(resposta.content).hexdigest())
+                self.assertFalse(any(q['sql'].lstrip().upper().startswith(('INSERT', 'UPDATE', 'DELETE'))
+                                     for q in consultas))
+                dados = resposta.json()
+                self.assertEqual(dados['retencao_checklists']['ids_concluidos'], recentes[:5])
+                itens = dados['checklists_operacionais'][str(antigo.rota_id)]['blocos'][0]['itens']
+                self.assertEqual(sum(i['entregue'] for i in itens), 3)
+                faltas = [i for i in itens if not i['entregue']]
+                self.assertEqual([i['item_venda_id'] for i in faltas], [novo.pk])
+                self.assertEqual(faltas[0]['campo'], f'local_{novo.pk}')
+                self.assertIsNone(faltas[0]['id'])
+                self.assertIsNone(faltas[0]['atualizado_em'])
+                leitor = LeitorPaginas(dados)
+                pagina = f'/entregas/{antigo.rota_id}/checklist/item/{antigo.pk}/'
+                self.assertIn(self.p2.nome, leitor.ler(dados['paginas'][pagina]).decode())
+                self.assertNotIn(f'/entregas/{recentes[5]}/checklist/', dados['paginas'])
+                self.assertEqual(antes, list(m.EntregaChecklistItem.objects.order_by('pk').values()))
+
     def test_empacotamento_preserva_integralmente_paginas_e_dados_da_versao_publicada(self):
         import subprocess
         from types import ModuleType
