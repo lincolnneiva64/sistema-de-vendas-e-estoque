@@ -1,11 +1,27 @@
 {
-  "published_commit": "c242f26912a5f25d732eadfd6bbdffc97196c320",
+  "published_commit": "90bd22452208aa596d344daf1f4d0ebe9b75ba70",
   "reviewed_changes": {
-    "locacoes/templates/locacoes/detalhe.html": "93a21fce41ffa481b481bc68c9e5ac7888a93d5d241241b66dc26647e70b392b",
-    "offline/rua_paginas.py": "033766d07b1a88c9f491020dba7c085f66bdf3dbfa376a5ae15ed07472a3b122",
-    "offline/rua_recursos.py": "b6eba2a15eda88029dea42862b492c76a9e521d779033a43eb0330699058f55e",
-    "offline/tests_modo_rua.py": "905bdc35e8d86e4349e68fd4e36cd0451652c67caf7cd16dcf27219e9fbffe94",
-    "offline/tests_preparacao_rua.py": "76a8960216294945d6146515449bf1da7e060bc32a6596010486bd8980443a6e"
+    "offline/rua.py": "3ad57ea4d30a3783668a1b9ce9f72af338be2ecb5caf886c5cb090f6adb24d06",
+    "offline/rua_incremental.py": "c4cd090dde7062b43fc7220f3f093acb04574c0f8f933a19857cd0ec02ccd361",
+    "offline/rua_paginas.py": "3902e2bcebb0cc0606f98ca8f3d104a42742a594db6810d9424aa13127f47f1f",
+    "offline/rua_preparacoes.py": "889e7487369f18a5e354507aa5dde8b6f5d695684d0028ad4de23fcb8b2ba327",
+    "offline/rua_recursos.py": "dd63e83931b66a825af8a7336ae39625738e658e5cbf692808fedfe5c086a1b6",
+    "offline/templates/offline/rua.html": "69d59f965a544464889d9af45255e6b130c7251aea4c6243fa82409de97a1630",
+    "offline/tests_estabilidade_rua.py": "9b8cfc8c15e76aedb721b429facad379b4fd63308bd8e49b8b9fddc3da10c1b0",
+    "offline/tests_idempotencia_preparacao_rua.py": "16702e3ec5467168f4a930efb8247f6006b52009e86d7dc5631c7300bc33a5f3",
+    "offline/tests_modo_rua.py": "dfc8193ea984a3f07d55e26d3e0b17bbeb5013ba6ed7ed1833a4f6470980e590",
+    "offline/tests_recebimentos_rua.py": "3a438eff1f2efe8affa3a4df4c8b789faecc33209a32796587a9f28eb2231815",
+    "offline/views.py": "9c1ae153443aa758c38a869b46b20fd9eb736e5efcb1091efe32d7929d0fef51",
+    "static/offline/rua-checklists.js": "5e0c859c413ada3d17b9e42139798d12a6ba05101a7b23115952332bb545da3e",
+    "static/offline/rua-conteudo.js": "1b9cd2c7b8814755e9b8ecc8617ee1c7f75c46d430349b60c915f3539b14d397",
+    "static/offline/rua-filtros.js": "321c314644e8a40b3eccebd2938927a80b0b364b8c05618ae8ec16955cf6c3cd",
+    "static/offline/rua-pedidos-ui.js": "f1b71125f0aafdf65c990d8ef7bee67afbcdb9fc7f5023a825d95064d46bfde8",
+    "static/offline/rua-pedidos.js": "b7563d6f5322566eddd660c4f4115a9ba5e9e5a9154fe80b214bd35381f30977",
+    "static/offline/rua-recebimentos-dom.js": "295f69c838dd30492edf9b3a2d09e23668d4bb2d880afeb430ba6c1c1ad24846",
+    "static/offline/rua-recebimentos.js": "8b55e9afb93d1116ecd70197f905c4d943d5e66083f46054d1b1e52051005ab9",
+    "static/offline/rua-store.js": "c2ccaa88f963d0d413463c2881ab1260f336ebb62c2badcd224ae9458eeeef02",
+    "static/offline/rua.js": "ef1ee8e4e8aac28acd6c790a27923cb5f850394a06185cf86dd727a3c2d275f3",
+    "static/offline/service-worker.js": "54c739984f26393d3f98a9c3b821598c141e36093c8f75df16f11d87d863fe36"
   },
   "reviewed_deletions": {}
 }

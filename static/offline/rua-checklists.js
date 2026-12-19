@@ -1,5 +1,5 @@
 import './rua-checklists-core.js';
-import {repository,current,ACTIVE} from './rua-store.js';
+import {repository,current,ACTIVE,operationTime} from './rua-store.js';
 import {hash,reserveSequence} from './core.js';
 export const prefix=a=>'modo-rua:checklist:'+JSON.stringify([a.environment_id,a.actor_id,a.device_id])+':';
 export async function save(form,config,blocoId,fase){
@@ -23,7 +23,7 @@ export async function save(form,config,blocoId,fase){
  const payload={rota_id:rota.id,bloco_id:base.id,venda_id:base.venda_id,fase,itens:checked,
   ...(fase==='entrega'?{conferido_cliente:form.has('conferido_'+blocoId),entrega_concluida:form.has('concluida_'+blocoId)}:{}),
   observacao:String(form.get('observacao_'+blocoId+'_'+fase)||'')};
- const fingerprint=await hash(payload),baseHash=await hash(base),now=new Date().toISOString();let failure;
+ const fingerprint=await hash(payload),baseHash=await hash(base),now=operationTime(a);let failure;
  const result=await repo.transaction(['metadata','snapshots','operations','history'],true,(tx,done)=>{
   const meta=tx.objectStore('metadata'),store=tx.objectStore('snapshots'),history=tx.objectStore('history');
   const fail=text=>{failure=Error(text);tx.abort();};

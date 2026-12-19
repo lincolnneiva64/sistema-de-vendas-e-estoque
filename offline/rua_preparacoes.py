@@ -29,6 +29,10 @@ class Tentativa:
         identity = [str(request.user.pk), environment_id(request),
                     request.build_absolute_uri('/'), str(device), request.GET.get('paginas', ''),
                     '*' if request.user.is_superuser else sorted(request.user.get_all_permissions())]
+        if request.GET.get('incremental') == '1':
+            from .rua_incremental import scope, commercial_day
+            identity.extend(['incremental-2', scope(request), commercial_day(),
+                             hashlib.sha256(request.body).hexdigest()])
         self.owner = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         self.meta = self.root / (self.id + '.json')
         self.body = self.root / (self.id + '.bin')

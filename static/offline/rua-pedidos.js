@@ -1,5 +1,5 @@
 // Pedidos locais: nenhum envio ou sincronização. Transação única para pedido e fila.
-import {repository,current,ACTIVE} from './rua-store.js';
+import {repository,current,ACTIVE,operationTime} from './rua-store.js';
 import {hash,reserveSequence} from './core.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const key=(a,id)=>'modo-rua:pedido:'+JSON.stringify([a.environment_id,a.actor_id,a.device_id,id]);
@@ -41,7 +41,7 @@ export async function save(form,config){
   return {...i,produto_id:p.id,produto_nome:p.nome,unidade,quantidade,preco_unitario,valor_total,referencia_apresentacao,observacao:String(i.observacao||'')};
  });
  payload.total=(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
- const fingerprint=await hash(payload),now=new Date().toISOString();
+ const fingerprint=await hash(payload),now=operationTime(a);
  let failure;
  const result=await repo.transaction(['metadata','snapshots','operations','history'],true,(tx,done)=>{
   const meta=tx.objectStore('metadata'),snap=tx.objectStore('snapshots'),history=tx.objectStore('history');

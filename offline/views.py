@@ -91,6 +91,12 @@ def session(request):
     }
     if authenticated and request.GET.get('csrf') == '1':
         data['csrf_token'] = get_token(request)
+    if authenticated and request.GET.get('rua') == '1':
+        from django.utils import timezone
+        from .rua_incremental import scope, commercial_day
+        data['escopo_rua'] = scope(request)
+        now = timezone.now()
+        data.update(dia_rua=commercial_day(now), relogio_rua=now.isoformat())
     return JsonResponse(data)
 
 

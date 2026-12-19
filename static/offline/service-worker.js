@@ -130,7 +130,13 @@ async function ruaRecord(active){
         req.onsuccess=()=>{
             const db=req.result,tx=db.transaction('snapshots','readonly');
             const get=tx.objectStore('snapshots').get('modo-rua:carga:'+active.carga_id);
-            get.onsuccess=()=>{const r=get.result;ruaRecordCache=r?.sha256===active.sha256&&r.data.actor.id===active.actor_id?r:null;resolve(ruaRecordCache);};
+            get.onsuccess=()=>{
+                const r=get.result,d=r?.data;
+                ruaRecordCache=r?.sha256===active.sha256&&d?.actor.id===active.actor_id&&
+                    d.device_id===active.device_id&&d.environment_id===active.environment_id&&
+                    d.origin===self.location.origin&&d.carga_id===active.carga_id?r:null;
+                resolve(ruaRecordCache);
+            };
             get.onerror=()=>resolve(null);tx.oncomplete=()=>db.close();
         };
     });
@@ -158,7 +164,14 @@ async function ruaPage(cache,key,data,ignoreSearch=true){
         const raw=await globalThis.RuaConteudo.pagina(data,page);
         const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(n=>n.toString(16).padStart(2,'0')).join('');
         if(raw.byteLength!==page.bytes||sha!==page.sha256)return null;
-        return new Response(raw,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
+        let body=raw;
+        if(data.incremental){
+            // Horário da geração ativa, aplicado somente ao contexto validado.
+            const marker='<script type="application/json" id="rua-context">{"gerado_em": ';
+            const html=new TextDecoder().decode(raw);
+            body=html.replace(marker+'null,',()=>marker+JSON.stringify(data.gerado_em)+',');
+        }
+        return new Response(body,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
     }catch{return null;}
 }
 async function ruaRequest(request,url,active){
@@ -179,7 +192,7 @@ async function ruaRequest(request,url,active){
         const html=(await shell.text())
             // Cargas anteriores mantêm a tela original e seus dados, mas não
             // prendem o gerenciamento ao módulo antigo já guardado no navegador.
-            .replace(/(\/static\/offline\/rua\.(?:js|css))(?:\?[^"'<>\s]*)?/g,'$1?v=preparo-5')
+            .replace(/(\/static\/offline\/rua\.(?:js|css))(?:\?[^"'<>\s]*)?/g,'$1?v=incremental-2')
             .replace('data-rua-actor=""','data-rua-actor="'+actor+'"')
             .replace(/<button type="button" disabled title="A descarga[^"]*">Descarregar Modo Rua<\/button>/,'<button type="button" id="rua-unload" disabled>Descarregar Modo Rua</button>')
             .replace('Checklists de locações, vendas definitivas e descarga continuam bloqueados.','Vendas definitivas e checklists de locações continuam bloqueados. A descarga é somente manual.');
@@ -258,7 +271,7 @@ async function ruaRequest(request,url,active){
             const ledger=base&&financas.ledgers.find(l=>String(l.cliente_id)===match[1]);
             let rota=url.searchParams.get('rota')||'',retorno='';
             try{const next=new URL(url.searchParams.get('next')||'/',url.origin);if(next.origin===url.origin){retorno=next.pathname+next.search;rota=rota||next.searchParams.get('rota')||'';}}catch{}
-            const config=base?{...RuaRecebimentos.view(base,ledger),cliente_id:base.cliente_id,carga_id:active.carga_id,command:crypto.randomUUID(),version:ledger?.version||0,rota,retorno,
+            const config=base?{...RuaRecebimentos.view(base,ledger),dia_base:data.entregas_dia_padrao,relogio:active.relogio,cliente_id:base.cliente_id,carga_id:active.carga_id,command:crypto.randomUUID(),version:ledger?.version||0,rota,retorno,
                 recebimentos:ledger?.recebimentos||[],pode_salvar:['estoque.add_recebimentocontareceber','estoque.change_contareceber'].every(p=>data.permissions.includes(p))}:null;
             const safe=v=>JSON.stringify(v).replace(/</g,'\\u003c');
             html=html.replace(/(<script[^>]*id="rua-recebimento"[^>]*>)[\s\S]*?(<\/script>)/,(_,start,end)=>start+safe(config)+end);
@@ -294,7 +307,7 @@ async function ruaFinancas(active,base){
     const clientes_interface=base.clientes_interface.map(c=>{
         const l=byClient.get(String(c.id)),financial=base.recebimentos_clientes[c.id];if(!l||!financial)return c;
         const view=RuaRecebimentos.view(financial,l);
-        const vencidas=view.dividas.filter(d=>d.centavos>0&&d.vencimento&&d.vencimento<(base.entregas_dia_padrao||new Date(base.gerado_em).toLocaleDateString('en-CA')));
+        const vencidas=view.dividas.filter(d=>d.centavos>0&&d.vencimento&&d.vencimento<(base.entregas_dia_padrao||new Date(base.gerado_em).toLocaleDateString('en-CA',{timeZone:'America/Belem'})));
         return {...c,financeiro:{...c.financeiro,credito_disponivel:RuaRecebimentos.decimal(view.credito),contas_abertas_total:RuaRecebimentos.decimal(view.total),contas_abertas_qtd:view.dividas.filter(d=>d.centavos>0).length,
             contas_vencidas_qtd:vencidas.length,contas_vencidas_total:RuaRecebimentos.decimal(vencidas.reduce((n,d)=>n+d.centavos,0))}};
     });

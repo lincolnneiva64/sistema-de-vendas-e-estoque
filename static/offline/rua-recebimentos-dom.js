@@ -5,12 +5,18 @@
  window.prepararRecebimentoRua=function(){
   const config=JSON.parse(document.getElementById('rua-recebimento')?.textContent||'null');
   if(!config||!window.ModoRua?.ativo)return null;
+  const anchor=config.relogio;
+  const instant=anchor?anchor.server+Math.max(0,performance.timeOrigin+performance.now()-anchor.local):Date.now();
+  const diaAtual=new Date(instant).toLocaleDateString('en-CA',{timeZone:'America/Belem'});
+  const diaBase=config.dia_base||diaAtual;
+  const date=document.getElementById('dataRecebimentoCliente');
+  if(date&&date.value===diaBase&&date.defaultValue===diaBase)date.value=diaAtual;
   const abertas=config.dividas.filter(d=>d.centavos>0);
   json('contasPreviewCliente',abertas.map(d=>({...d,valor_em_aberto:(d.centavos/100).toFixed(2)})));
   const previousHoje=JSON.parse(document.getElementById('pagamentosHojeCliente')?.textContent||'[]');
   const previousRecentes=JSON.parse(document.getElementById('pagamentosRecentesCliente')?.textContent||'[]');
-  const locais=config.recebimentos.map(r=>({...r,id:r.operation_id,tipo:'local',valor_numero:Number(r.valor),criado_em:r.created_at,criado_em_data:new Date(r.created_at).toLocaleDateString('en-CA')}));
-  json('pagamentosHojeCliente',[...(Array.isArray(previousHoje)?previousHoje:[]),...locais.filter(r=>r.criado_em_data===new Date().toLocaleDateString('en-CA')).map(r=>r.valor)]);
+  const locais=config.recebimentos.map(r=>({...r,id:r.operation_id,tipo:'local',valor_numero:Number(r.valor),criado_em:r.created_at,criado_em_data:new Date(r.created_at).toLocaleDateString('en-CA',{timeZone:'America/Belem'})}));
+  json('pagamentosHojeCliente',[...(diaAtual===diaBase&&Array.isArray(previousHoje)?previousHoje:[]),...locais.filter(r=>r.criado_em_data===diaAtual).map(r=>r.valor)]);
   json('pagamentosRecentesCliente',[...locais.reverse(),...(Array.isArray(previousRecentes)?previousRecentes:[])]);
   for(const d of config.dividas){
    for(const node of document.querySelectorAll('[data-rua-saldo]'))if(node.dataset.ruaSaldo===d.token)node.textContent=money(d.centavos);
@@ -29,7 +35,7 @@
   for(const e of document.querySelectorAll('[data-rua-total-aberto]'))e.textContent=money(config.total);
   const count=document.querySelector('[data-rua-contas-abertas]');if(count)count.textContent=abertas.length;
   const credit=document.querySelector('[data-rua-credito]');if(credit)credit.textContent=money(config.credito);
-  const abertasContas=abertas.filter(d=>d.tipo==='conta'),today=new Date().toLocaleDateString('en-CA'),totals=document.querySelectorAll('.rc-consulta-totais dd');
+  const abertasContas=abertas.filter(d=>d.tipo==='conta'),today=diaAtual,totals=document.querySelectorAll('.rc-consulta-totais dd');
   const original=abertasContas.reduce((n,d)=>n+Math.round(Number(d.original)*100),0),saldo=abertasContas.reduce((n,d)=>n+d.centavos,0);
   [money(original),money(original-saldo),money(saldo),abertasContas.filter(d=>d.vencimento&&d.vencimento<today).length].forEach((v,i)=>{if(totals[i])totals[i].textContent=v;});
   const valor=document.getElementById('valorRecebidoCliente');if(valor)valor.value=(config.total/100).toFixed(2).replace('.',',');

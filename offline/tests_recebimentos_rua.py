@@ -204,6 +204,10 @@ class RecebimentosRuaBrowserTests(anteriores.Fixtures,StaticLiveServerTestCase):
      const ids=await t.mark(repo,criteria,a.actor_id),again=await t.mark(repo,criteria,a.actor_id),after=await p.orders(repo,a);
      const continuouInativo=!(await repo.get('metadata',s.ACTIVE));
      await repo.put('metadata',a);
+     const {unload}=await import('/static/offline/rua-descarga.js');
+     const fim=await unload(()=>{},a.actor_id);
+     if(!fim.encerrado||fim.confirmadas!==0||fim.pendentes!==0||await repo.get('metadata',s.ACTIVE))
+        throw Error('A descarga deveria encerrar sem transmitir pedidos de teste.');
      const refreshed=await s.load(repo,a.actor_id,()=>{});
      const next=await repo.get('metadata',s.ACTIVE);
      await p.save(f,{carga_id:next.carga_id,id:crypto.randomUUID(),command:crypto.randomUUID(),version:0});

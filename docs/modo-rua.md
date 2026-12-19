@@ -1,5 +1,70 @@
 # Modo Rua — carga e descarga
 
+## Carga incremental local de 19/12/2026
+
+Os comandos continuam sendo Carregar Modo Rua e Descarregar Modo Rua.
+O primeiro ciclo é completo. A descarga bem-sucedida desativa a base e
+arquiva as movimentações conforme as regras de confirmação existentes.
+A carga seguinte pode usar a última base íntegra do mesmo escopo. Clientes
+sem suporte ao protocolo continuam recebendo o pacote integral.
+
+O POST com paginas=blocos1 e incremental=1 aceita um índice assinado pelo
+Django no corpo. O índice é privado e não deve ser registrado em logs.
+O índice não expira por idade. A identidade inclui instalação,
+empresa quando disponível, origem, ambiente, usuário, permissões e dispositivo.
+A instalação atual atende uma empresa por banco. Para bancos compartilhados,
+o isolamento de consultas por empresa é pré-requisito independente do índice.
+
+As consultas de vendas, pedidos e contas, os detalhes de vendas e pedidos,
+a edição de pedidos e o recebimento individual podem ser reaproveitados.
+O servidor decide antes de renderizar, com as relações carregadas em lote.
+Mantém as coleções completas autorizadas e recalcula a lista de URLs atual.
+O índice inclui os destinos e recursos da versão validada. O manifesto
+reconfere os destinos e arquivos estáticos da geração atual. Ao alterar
+templates, relações, filtros ou campos derivados, revisar também as chaves em
+offline/rua_incremental.py e comparar com uma carga integral independente.
+Uma família sem contrato de dependências deve continuar na geração integral.
+
+O navegador valida a base anterior antes de enviar seu índice. A nova geração
+importa apenas fragmentos referenciados, remapeia os índices e recompacta
+blocos parciais. Cada página é conferida pelo hash integral. O worker inclui
+o horário oficial atual no contexto das páginas reutilizáveis depois de
+verificar os bytes estáveis. O SHA do transporte identifica a resposta HTTP.
+O resumo local verifica a fotografia reconstruída no próximo carregamento.
+
+O cache candidato tem nome próprio. A ativação e o ponteiro de reutilização
+são gravados na mesma transação do IndexedDB após conferir a fila e a sessão.
+A coleta de bases e caches substituídos ocorre após a confirmação do worker.
+Não apaga operações, comprovantes, eventos ou arquivos de descarga. Não há
+expurgo por temporizador com o navegador fechado. Uma revogação remota só pode ser
+conhecida pelo aparelho quando houver comunicação com o servidor.
+
+### Calendário e concorrência
+
+Somente detalhes de vendas e pedidos e a edição de pedidos podem atravessar
+a mudança do dia comercial sem renderização. Ainda precisam ter a mesma
+versão dos dados e das dependências. Demais páginas passam pela classificação
+diária ou são sempre regeneradas. A assinatura do índice usa a versão 2.
+O índice anterior incompatível resulta em geração integral.
+
+O dia da preparação e da tentativa de recuperação segue America/Belem.
+O prazo de 15 minutos para acompanhar uma tentativa continua independente
+da idade das páginas. Ao mudar o dia durante a preparação ou antes de ativar,
+descartar o candidato e reiniciar uma vez com outra tentativa. As operações
+locais usam a referência de hora da sessão de ativação e o tempo decorrido
+no navegador. O instante de geração da base continua separado. O horário é
+estimado sem rede. Não é possível garantir a hora civil se o relógio mudar
+entre reinícios ou se o dispositivo suspender o contador durante o repouso.
+
+Somente o HTTP 429 identificado por X-Modo-Rua-Ocupado permite repetição
+automática. Reenviar o mesmo corpo e UUID, sem paralelismo, com espera
+progressiva a partir de dez segundos, piso Retry-After e pequena variação
+aleatória. O limite é de dez repetições ou quatro minutos de espera, o que
+ocorrer primeiro. A requisição admitida tem até quatro minutos para concluir.
+Durante a espera o botão de carga permite cancelar. O HTTP 202 acompanha
+a mesma preparação. Não repetir automaticamente erros de credenciais ou
+de integridade.
+
 ## Identificação permanente da origem — implementação local de 10/12/2026
 
 As consultas internas de pedidos, recebimentos, vendas originadas de pedidos e

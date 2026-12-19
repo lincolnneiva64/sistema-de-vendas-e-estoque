@@ -1,5 +1,5 @@
 import './rua-recebimentos-core.js';
-import {repository,current,ACTIVE} from './rua-store.js';
+import {repository,current,ACTIVE,operationTime} from './rua-store.js';
 import {hash,reserveSequence} from './core.js';
 const core=globalThis.RuaRecebimentos;
 export const prefix=a=>'modo-rua:recebimentos:'+JSON.stringify([a.environment_id,a.actor_id,a.device_id])+':';
@@ -19,7 +19,7 @@ export async function save(form,config){
   forma_pagamento:forma,observacao:String(form.get('observacao')||''),destino_diferenca:String(form.get('destino_diferenca')||'troco'),
   confirmar_credito:form.get('confirmar_credito')==='1',selecionadas:form.get('selecao_dividas_ativa')==='1'?form.getAll('dividas').map(String):[]};
  if(!['troco','credito'].includes(payload.destino_diferenca))throw Error('Confira o tratamento da diferença.');
- const fingerprint=await hash(payload),key=prefix(a)+base.cliente_id,now=new Date().toISOString();let failure;
+ const fingerprint=await hash(payload),key=prefix(a)+base.cliente_id,now=operationTime(a);let failure;
  const result=await repo.transaction(['metadata','snapshots','operations','history'],true,(tx,done)=>{
   const meta=tx.objectStore('metadata'),store=tx.objectStore('snapshots'),history=tx.objectStore('history');
   const fail=text=>{failure=Error(text);tx.abort();};

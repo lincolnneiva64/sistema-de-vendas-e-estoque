@@ -136,6 +136,62 @@ class RecuperacaoBrowserTests(CacheFixture, StaticLiveServerTestCase):
     open = prev.ModoRuaBrowserTests.open
     loaded = prev.ModoRuaBrowserTests.loaded
 
+    def test_espera_429_dois_usuarios_acima_de_um_minuto_sem_duplicar(self):
+        from django.db import connections
+        from django.test import Client
+        other = Client()
+        other.force_login(get_user_model().objects.create_superuser('outro_rua',password='teste'))
+        started = Event()
+        original = rua._snapshot
+        prepared = []
+
+        def hold(request, device):
+            prepared.append((request.user.pk,request.rua_tentativa))
+            if len(prepared)==1:
+                started.set()
+                time.sleep(62)
+            return original(request,device)
+
+        def first():
+            try:
+                return other.post('/api/modo-rua/carga/?paginas=blocos1&incremental=1&device_id='+self.device,
+                                  HTTP_X_MODO_RUA_TENTATIVA=self.attempt).status_code
+            finally:
+                connections.close_all()
+
+        with TemporaryDirectory(prefix='rua-fila-') as profile, patch.object(rua,'_snapshot',side_effect=hold):
+            chrome=Chrome(prev.CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                tab.socket.settimeout(150)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    job=pool.submit(first)
+                    self.assertTrue(started.wait(15))
+                    result=tab.evaluate("""(async()=>{
+                        const m=await import('/static/offline/rua-store.js'),repo=await m.repository();
+                        const original=window.fetch,calls=[];
+                        window.fetch=async(u,o)=>{
+                            const r=await original(u,o);
+                            if(String(u).startsWith('/api/modo-rua/carga/'))
+                                calls.push([r.status,o.headers['X-Modo-Rua-Tentativa'],performance.now()]);
+                            return r;
+                        };
+                        const record=await m.load(repo,document.body.dataset.ruaActor,()=>{});
+                        return [calls,record.data.carga_id===(await m.current(repo)).data.carga_id];
+                    })()""")
+                    self.assertEqual(job.result(),200)
+                calls,active=result
+                self.assertTrue(active)
+                self.assertEqual(calls[-1][0],200)
+                self.assertTrue(all(c[0]==429 for c in calls[:-1]))
+                self.assertGreater(calls[-1][2]-calls[0][2],60000)
+                self.assertEqual(len({c[1] for c in calls}),1)
+                self.assertEqual(len(prepared),2)
+                self.assertNotEqual(prepared[0][0],prepared[1][0])
+                self.assertEqual(prepared[1][1],calls[0][1])
+            finally:
+                chrome.stop()
+
     def test_post_repetido_acompanha_original_ate_ativacao(self):
         original = rua._snapshot
 

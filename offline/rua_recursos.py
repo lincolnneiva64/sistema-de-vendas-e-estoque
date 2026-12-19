@@ -146,15 +146,20 @@ def arquivo(url):
     return target.read_bytes()
 
 
-def recursos(data,shell_content):
+def recursos(data,shell_content,indice=None):
     encontrados=set(BASE);paginas=data.get('paginas',{})
     leitor=LeitorPaginas(data)
     verificados=set();links={};analise=AnalisePaginas()
     # Inclui URLs estáticas de carregamentos tardios presentes nos scripts das telas.
     for origem,pagina in paginas.items():
         # Não manter todos os HTMLs descompactados ao mesmo tempo no worker.
-        html=leitor.ler(pagina).decode()
-        enderecos,estaticos=analise.analisar(html)
+        if pagina.get('reuso'):
+            enderecos,estaticos=indice.entries[origem][3:]
+        else:
+            html=leitor.ler(pagina).decode()
+            enderecos,estaticos=analise.analisar(html)
+            if indice and origem in indice.entries:
+                indice.entries[origem].extend([pagina['sha256'],pagina['bytes'],enderecos,sorted(estaticos)])
         verificados.update(_validar_destinos(data,((origem,enderecos),),links))
         encontrados.update(estaticos)
     data['navegacao_integridade']={'destinos_consulta_verificados':len(verificados)}

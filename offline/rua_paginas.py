@@ -160,6 +160,7 @@ def preparar_paginas(data,user,produtos,comum,environment):
         produtos=list(produtos.values()),operadores_pedido=operadores,funcionarios_habilitados=operadores,
         categorias_ativas=comum.categorias,segmentos_catalogo=[SimpleNamespace(id=sid,nome=c.get('nome',''),ativo=True) for sid,c in comum.segmentos.items()],classificacao_disponivel=True,
         total_clientes=len(data['clientes']),hoje_iso=hoje.isoformat(),data_entrega=hoje)
+    indice=getattr(comum,'indice_rua',None)
     def render(url,template,**context):
         leitura=('locacoes.view_locacao' if template.startswith('locacoes/') else
                  'estoque.view_venda' if '/venda_' in template or template.endswith('vendas_consulta.html') else
@@ -168,8 +169,14 @@ def preparar_paginas(data,user,produtos,comum,environment):
                  'estoque.view_contareceber' if '/receber_cliente' in template or '/contas_receber' in template else
                  'estoque.view_entregarota' if '/entrega' in template else 'estoque.view_produto')
         if not user.has_perm(leitura):return
-        request=RequestFactory().get(url);request.user=user;request.session={}
         def no_sql(*args,**kwargs):raise RuntimeError('Consulta SQL implícita ao preparar '+template)
+        if indice:
+            with connection.execute_wrapper(no_sql):
+                anterior=indice.lookup(url,template,context,common)
+            if anterior:
+                paginas[url]=anterior
+                return
+        request=RequestFactory().get(url);request.user=user;request.session={}
         inicio_render=perf_counter()
         with connection.execute_wrapper(no_sql):
             if template not in templates:templates[template]=get_template(template)
@@ -183,6 +190,8 @@ def preparar_paginas(data,user,produtos,comum,environment):
         html=html.replace('https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css','/static/vendor/bootstrap-5.3.0.min.css')
         html=html.replace('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js','/static/vendor/qrcodejs-1.0.0.min.js')
         meta=dict(gerado_em=data['gerado_em'],pagina=url)
+        if indice and url in indice.entries:
+            meta['gerado_em']=None  # O worker injeta o horário após validar o HTML.
         if template.endswith('vendas_consulta.html'):
             meta['colecao']='notas';meta['linhas']=[dict(id=v.pk,cliente_id=v.cliente_id,nome=v.cliente.nome if v.cliente else '',
                 data=v.data_venda,total=v.total,grupo='prazo' if _tipo_pagamento_a_prazo_texto(v.tipo_pagamento) else 'vista') for v in context['vendas']]

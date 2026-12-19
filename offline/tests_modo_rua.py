@@ -103,6 +103,116 @@ class Fixtures(Base):
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaTests(Fixtures,TransactionTestCase):
+    def test_calendario_belem_reuso_historico_e_referencia_independente(self):
+        from datetime import datetime
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from .rua_incremental import BELEM
+        from .rua_compartilhados import LeitorPaginas
+        from django.core import signing
+        url='/api/modo-rua/carga/?paginas=blocos1&incremental=1&device_id='+str(uuid4())
+        inicio=datetime(2025,12,29,7,tzinfo=BELEM)
+        m.ContaReceber.objects.filter(cliente=self.cliente).update(data_vencimento=inicio.date())
+        def load(instant,token=''):
+            with patch('django.utils.timezone.now',return_value=instant),patch.object(
+                    signing,'time',SimpleNamespace(time=instant.timestamp)):
+                return self.client.post(url,data=token,content_type='text/plain').json()
+        base=load(inicio)
+        token=base['incremental']['indice']
+        nota=reverse('estoque:venda_detalhe',args=[self.notas[-1].pk])
+        for days in (1,2,3,7,15):
+            with self.subTest(days=days):
+                instant=inicio+timedelta(days=days)
+                new=load(instant,token)
+                self.assertTrue(new['paginas'][nota]['reuso'])
+                self.assertEqual(new['incremental']['dia'],instant.date().isoformat())
+                self.assertNotIn('reuso',new['paginas']['/contas-a-receber/'])
+                self.assertNotIn('reuso',new['paginas']['/pedidos/criar/'])
+                self.assertTrue(all('/vendas/' in k or '/pedidos/' in k
+                                    for k,p in new['paginas'].items() if p.get('reuso')))
+        ref=load(instant)
+        self.assertEqual(new['clientes_interface'],ref['clientes_interface'])
+        self.assertEqual(set(new['paginas']),set(ref['paginas']))
+        for path,page in new['paginas'].items():
+            if page.get('reuso'):
+                self.assertEqual(LeitorPaginas(base).ler(base['paginas'][path]),
+                                 LeitorPaginas(ref).ler(ref['paginas'][path]))
+        m.ItemVenda.objects.filter(venda=self.notas[-1]).update(quantidade=3)
+        self.assertNotIn('reuso',load(instant,token)['paginas'][nota])
+        self.assertEqual(load(instant,token+'!')['incremental']['reutilizadas'],0)
+
+    def test_sexta_a_segunda_e_virada_durante_preparacao(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from .rua_incremental import BELEM
+        url='/api/modo-rua/carga/?paginas=blocos1&incremental=1&device_id='+str(uuid4())
+        sexta=datetime(2026,1,30,7,tzinfo=BELEM)
+        with patch('django.utils.timezone.now',return_value=sexta):
+            token=self.client.post(url).json()['incremental']['indice']
+        with patch('django.utils.timezone.now',return_value=sexta+timedelta(days=3)):
+            d=self.client.post(url,data=token,content_type='text/plain').json()
+            self.assertEqual(d['incremental']['dia'],'2026-02-02')
+            self.assertGreater(d['incremental']['reutilizadas'],0)
+        now=datetime(2025,12,31,23,59,tzinfo=BELEM)
+        original=rua.preparar
+        with patch('django.utils.timezone.now',return_value=now) as clock:
+            def crossing(*args,**kwargs):
+                result=original(*args,**kwargs)
+                clock.return_value=now+timedelta(minutes=2)
+                return result
+            with patch.object(rua,'preparar',side_effect=crossing):
+                r=self.client.post(url)
+            self.assertEqual((r.status_code,r.json()['code']),(409,'virada_dia'))
+            self.assertEqual(self.client.post(url).json()['incremental']['dia'],'2026-01-01')
+
+    def test_incremental_versoes_indiretas_remocao_e_escopo(self):
+        from .rua_compartilhados import LeitorPaginas
+        device=uuid4()
+        def carregar(token='', aparelho=device):
+            response=self.client.post('/api/modo-rua/carga/?paginas=blocos1&incremental=1&device_id='+str(aparelho),
+                                      data=token,content_type='text/plain')
+            self.assertEqual(response.status_code,200)
+            return response.json()
+        base=carregar()
+        token=base['incremental']['indice']
+        self.assertTrue(token)
+        self.assertEqual(base['incremental']['reutilizadas'],0)
+        nota=reverse('estoque:venda_detalhe',args=[self.notas[-1].pk])
+        pedido=reverse('estoque:pedido_detalhe',args=[self.pedido.pk])
+        igual=carregar(token)
+        self.assertTrue(igual['paginas'][nota]['reuso'])
+        self.assertTrue(igual['paginas'][pedido]['reuso'])
+        self.assertNotIn('partes',igual['paginas'][nota])
+        self.assertEqual(igual['medicoes']['consultas'],base['medicoes']['consultas'])
+        m.Cliente.objects.filter(pk=self.cliente.pk).update(nome='Mudou sem tocar na venda')
+        m.ItemPedido.objects.filter(pedido=self.pedido).delete()
+        atual=carregar(token)
+        for url in (nota,pedido):
+            self.assertNotIn('reuso',atual['paginas'][url])
+        self.assertIn(b'Mudou sem tocar na venda',LeitorPaginas(atual).ler(atual['paginas'][nota]))
+        m.Pedido.objects.filter(pk=self.pedido.pk).update(status='cancelado')
+        self.assertNotIn(pedido,carregar(token)['paginas'])
+        self.assertEqual(carregar(token+'x')['incremental']['reutilizadas'],0)
+        self.assertEqual(carregar(token,uuid4())['incremental']['reutilizadas'],0)
+        with override_settings(MODO_RUA_EMPRESA_ID='outra'):
+            self.assertEqual(carregar(token)['incremental']['reutilizadas'],0)
+
+    def test_incremental_revogacao_remove_dados_e_paginas_de_venda(self):
+        url='/api/modo-rua/carga/?paginas=blocos1&incremental=1&device_id='+str(uuid4())
+        token=self.client.post(url).json()['incremental']['indice']
+        self.user.is_superuser=False
+        self.user.save(update_fields=['is_superuser'])
+        self.user.groups.clear()
+        self.user.user_permissions.clear()
+        for name in rua.REQUIRED:
+            app,code=name.split('.')
+            self.user.user_permissions.add(Permission.objects.get(content_type__app_label=app,codename=code))
+        data=self.client.post(url,data=token,content_type='text/plain').json()
+        self.assertEqual(data['incremental']['reutilizadas'],0)
+        self.assertEqual(data['notas'],[])
+        self.assertEqual(data['itens_notas'],[])
+        self.assertFalse(any(url.startswith('/vendas/') for url in data['paginas']))
+
     def test_historica_sem_conferencia_mantem_campos_sem_criar_pendencia(self):
         from datetime import date
         from .rua_entregas import preparar
@@ -462,6 +572,93 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
 @skipUnless(Path(CHROME).is_file(),'Chrome indisponível')
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
+    def test_espera_progressiva_cancelamento_e_relogio_do_servidor(self):
+        with TemporaryDirectory(prefix='rua-espera-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                tab.call('Emulation.setTimezoneOverride',{'timezoneId':'Asia/Tokyo'})
+                tab.evaluate("""window.origFetch=fetch;window.ids=[];
+                    window.fetch=(u,o)=>{
+                      if(!String(u).startsWith('/api/modo-rua/carga/'))return origFetch(u,o);
+                      ids.push(o.headers['X-Modo-Rua-Tentativa']);
+                      return Promise.resolve(new Response('{}',{status:429,headers:{'Retry-After':'10','X-Modo-Rua-Ocupado':'1'}}));
+                    };document.querySelector('#rua-load').click();true""")
+                tab.wait("document.querySelector('#rua-load').textContent==='Cancelar espera'")
+                tab.evaluate("document.querySelector('#rua-load').click();true")
+                tab.wait("document.querySelector('#rua-status').textContent.includes('cancelada')")
+                result=tab.evaluate("""(async()=>{
+                    const m=await import('/static/offline/rua-store.js'),repo=await m.repository();
+                    const headers=new Headers({'Retry-After':'45'});
+                    let limited=false;
+                    try{m.busyDelay(headers,8,220000)}catch{limited=true}
+                    const a={relogio:{server:Date.parse('2026-01-01T02:59:00Z'),local:performance.timeOrigin+performance.now()}};
+                    Date.now=()=>0;
+                    return [ids.length,!!await repo.get('metadata',m.ACTIVE),limited,
+                            m.busyDelay(headers,0,0)>=45000,m.operationTime(a).slice(0,16)];
+                })()""")
+                self.assertEqual(result,[1,False,True,True,'2026-01-01T02:59'])
+            finally:chrome.stop()
+
+    def test_nova_tentativa_ao_virar_dia(self):
+        with TemporaryDirectory(prefix='rua-virada-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                tab.evaluate("""window.saved=fetch;window.attempts=[];
+                    window.fetch=(u,o)=>{
+                        if(String(u).startsWith('/api/modo-rua/carga/')){
+                            attempts.push(o.headers['X-Modo-Rua-Tentativa']);
+                            sessionStorage.setItem('tentativas',JSON.stringify(attempts));
+                            if(attempts.length===1)return Promise.resolve(new Response('{"code":"virada_dia"}',{status:409}));
+                        }
+                        return saved(u,o);
+                    };true""")
+                self.loaded(tab)
+                ids=tab.evaluate("JSON.parse(sessionStorage.getItem('tentativas'))")
+                self.assertEqual(len(set(ids)),2)
+            finally:chrome.stop()
+
+    def test_incremental_reabertura_horario_coleta_e_base_corrompida(self):
+        with TemporaryDirectory(prefix='rua-incremental-') as profile:
+            chrome=Chrome(CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                self.loaded(tab)
+                def recarregar(corromper=False):
+                    tab.evaluate('document.querySelector("#rua-unload").click();true')
+                    tab.wait('!document.querySelector("#rua-load").disabled')
+                    if corromper:
+                        tab.evaluate("""(async()=>{
+                            const m=await import('/static/offline/rua-store.js'),r=await m.repository();
+                            const last=await r.get('metadata','modo-rua:ultima-base');
+                            const old=await r.get('snapshots',m.SNAPSHOT_PREFIX+last.id);
+                            old.data.contas[0].valor_em_aberto='9999';
+                            await r.put('snapshots',old);return true;
+                        })()""")
+                    self.loaded(tab)
+                    return tab.evaluate("""(async()=>{
+                        const m=await import('/static/offline/rua-store.js'),r=await m.repository();
+                        const d=(await m.current(r)).data;
+                        return [d.incremental.reutilizadas,d.gerado_em,
+                            (await r.all('snapshots')).filter(x=>x.key.startsWith(m.SNAPSHOT_PREFIX)).length,
+                            (await caches.keys()).filter(x=>x.startsWith('modo-rua-')).length];
+                    })()""")
+                self.assertEqual(recarregar(True)[0],0)
+                hits,clock,bases,caches=recarregar()
+                self.assertGreater(hits,0)
+                self.assertEqual((bases,caches),(1,1))
+                chrome.stop()
+                chrome=Chrome(CHROME,profile).start()
+                tab=chrome.tab()
+                tab.call('Network.enable')
+                tab.call('Network.emulateNetworkConditions',dict(offline=True,latency=0,downloadThroughput=0,uploadThroughput=0))
+                tab.call('Page.navigate',{'url':self.live_server_url+reverse('estoque:venda_detalhe',args=[self.notas[-1].pk])})
+                tab.wait('!!document.getElementById("rua-context")')
+                self.assertEqual(tab.evaluate('JSON.parse(document.getElementById("rua-context").textContent).gerado_em'),clock)
+            finally:
+                chrome.stop()
+
     def open(self,chrome):
         tab=chrome.tab();tab.call('Network.enable')
         tab.call('Network.setCookie',{'name':'sessionid','value':self.client.cookies['sessionid'].value,'url':self.live_server_url})

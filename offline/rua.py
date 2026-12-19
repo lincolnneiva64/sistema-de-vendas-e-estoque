@@ -35,7 +35,7 @@ def autorizado(user):
     return user.is_authenticated and user.is_active and user.has_perms(REQUIRED)
 
 
-def preparar(user, environment, device_id, *,agrupar=False):
+def preparar(user, environment, device_id, *,agrupar=False, indice=None):
     """A chamada inteira usa uma fotografia consistente, sem gravações no Neon."""
     inicio=perf_counter(); estatisticas={'consultas':0,'sql_ms':0}
     def medir(execute,sql,params,many,context):
@@ -55,6 +55,7 @@ def preparar(user, environment, device_id, *,agrupar=False):
         ids=[c['id'] for c in clientes]
         produtos={p.pk:p for p in m.Produto.objects.filter(ativo=True,excluido=False).order_by('nome','pk')}
         comum=PreparacaoComercial(ids,produtos,timezone.localdate())
+        comum.indice_rua=indice
         comum.agrupar_paginas=agrupar
         catalogo=[]
         from estoque.views import _estoque_disponivel_na_unidade
@@ -122,6 +123,10 @@ def preparar(user, environment, device_id, *,agrupar=False):
             segmentos={str(cid):list(comum.por_cliente[cid].values()) for cid in ids})
         from .rua_paginas import preparar_paginas
         data['paginas']=preparar_paginas(data,user,produtos,comum,environment)
+        if not user.has_perm('estoque.view_venda'):
+            # Cobranças e entregas possuem projeções próprias, sem a nota integral.
+            data['notas']=[]
+            data['itens_notas']=[]
         data['interface_version']=2
     data['medicoes']={**estatisticas,'preparacao_ms':round((perf_counter()-inicio)*1000,2)}
     return data
@@ -144,6 +149,11 @@ def snapshot(request):
         request.rua_tentativa=str(uuid4())
         idempotente=False
     from .rua_preparacoes import Tentativa
+    if request.GET.get('incremental')=='1':
+        from .rua_incremental import commercial_day
+        day= commercial_day()
+        if request.headers.get('X-Modo-Rua-Dia',day)!=day:
+            return JsonResponse({'code':'virada_dia'},status=409)
     tentativa=Tentativa(request,device) if idempotente else None
     logger.info('modo_rua_requisicao tentativa=%s evento=recebida metodo=%s protocolo=%s',request.rua_tentativa,request.method,request.GET.get('paginas')=='blocos1')
     if tentativa and (anterior:=tentativa.answer()) is not None:
@@ -155,6 +165,7 @@ def snapshot(request):
         logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=processo',request.rua_tentativa)
         response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
         response['Retry-After']='10'
+        response['X-Modo-Rua-Ocupado']='1'
         return response
     try:
         # Xact lock também funciona com o pool transacional do Neon. Não usar
@@ -171,6 +182,7 @@ def snapshot(request):
                     logger.info('modo_rua_requisicao tentativa=%s evento=recusada bloqueio=banco',request.rua_tentativa)
                     response=JsonResponse({'erro':'Outra carga do Modo Rua está sendo preparada. Aguarde a conclusão e tente novamente. A carga anterior foi preservada.'},status=429)
                     response['Retry-After']='10'
+                    response['X-Modo-Rua-Ocupado']='1'
                     return response
             if tentativa:
                 # Reconfere após os dois bloqueios: uma tentativa já pronta
@@ -198,14 +210,23 @@ def _snapshot(request,device):
     inicio=perf_counter();etapa='dados_e_paginas';tempos={}
     logger.info('modo_rua_preparacao inicio tentativa=%s',getattr(request,'rua_tentativa',''))
     try:
-        data=preparar(request.user,environment_id(request),device,agrupar=request.GET.get('paginas')=='blocos1')
+        agrupado=request.GET.get('paginas')=='blocos1'
+        indice=None
+        if agrupado and request.method=='POST' and request.GET.get('incremental')=='1':
+            from .rua_incremental import Index, commercial_day
+            indice=Index(request,device)
+        data=preparar(request.user,environment_id(request),device,agrupar=agrupado,indice=indice)
         tempos[etapa]=round((perf_counter()-inicio)*1000,2)
         logger.info('modo_rua_preparacao etapa=%s ms=%.2f consultas=%s sql_ms=%.2f',etapa,tempos[etapa],data['medicoes']['consultas'],data['medicoes']['sql_ms'])
         if detalhes:=data.get('preparacao_paginas'):
             logger.info('modo_rua_preparacao paginas render_ms=%.2f adaptacao_ms=%.2f empacotamento_ms=%.2f grupos=%s',detalhes['render_ms'],detalhes['adaptacao_ms'],detalhes['empacotamento_ms'],len(data.get('blocos_paginas',[])))
         data['origin']=request.build_absolute_uri('/').rstrip('/')
         etapa='manifesto';start=perf_counter()
-        data['recursos']=recursos(data,shell_content)
+        data['recursos']=recursos(data,shell_content,indice)
+        if indice:
+            if not (indice.day == commercial_day(data['gerado_em']) == data['entregas_dia_padrao'] == commercial_day()):
+                return JsonResponse({'code':'virada_dia'},status=409)
+            indice.finish(data)
         tempos[etapa]=round((perf_counter()-start)*1000,2)
         logger.info('modo_rua_preparacao etapa=%s ms=%.2f paginas=%s blocos=%s',etapa,tempos[etapa],len(data['paginas']),len(data.get('fragmentos_paginas',{})))
         etapa='serializacao';start=perf_counter()

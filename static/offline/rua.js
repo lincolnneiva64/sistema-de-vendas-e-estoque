@@ -1,4 +1,4 @@
-import {repository,current,load,ACTIVE,announce,logout,workerReady,isPending} from './rua-store.js?v=preparo-5';
+import {repository,current,load,ACTIVE,announce,logout,workerReady,isPending} from './rua-store.js?v=incremental-2';
 const $=id=>document.getElementById(id),actor=document.body.dataset.ruaActor||'';
 const repo=await repository();let record=null,busy=false,controller=null;
 function status(text,kind='success'){$('rua-status').textContent=text;$('rua-status').className='rua-status rua-'+kind;}
@@ -26,7 +26,7 @@ function show(r){
     $('rua-mode').textContent='Modo Rua carregado';$('rua-mode').classList.add('rua-mode-active');
     $('rua-load').textContent='Modo Rua carregado';$('rua-load').classList.remove('rua-primary');
     $('rua-count-clients').textContent=r.data.clientes.length;$('rua-count-products').textContent=r.data.produtos.length;
-    $('rua-info').textContent=r.data.actor.name+' · Carga de '+new Date(r.data.gerado_em).toLocaleString('pt-BR');
+    $('rua-info').textContent=r.data.actor.name+' · Carga de '+new Date(r.data.gerado_em).toLocaleString('pt-BR',{timeZone:'America/Belem'});
     $('rua-return').hidden=false;
     if(r.data.interface_version!==2)status('A carga foi preservada. Carregue novamente para preparar as telas habituais.','processing');
     void pending();
@@ -49,14 +49,19 @@ document.addEventListener('submit',async e=>{
     catch{status('Não foi possível bloquear a carga local. Tente sair novamente.','error');}
 },true);
 $('rua-load').addEventListener('click',async()=>{
+    if(busy&&controller&&!$('rua-load').disabled){controller.abort();return;}
     if(busy)return;busy=true;$('rua-load').disabled=true;$('rua-load').setAttribute('aria-busy','true');
     controller=new AbortController();const leave=()=>controller.abort();window.addEventListener('pagehide',leave,{once:true});
     try{
         if(!actor)throw new Error('Conecte-se e entre novamente para carregar. A carga existente permanece preservada.');
-        show(await load(repo,actor,text=>{$('rua-load').textContent=text;status(text,'processing');},controller.signal));
+        show(await load(repo,actor,(text,waiting=false)=>{
+            $('rua-load').disabled=!waiting;
+            $('rua-load').textContent=waiting?'Cancelar espera':text;
+            status(text,'processing');
+        },controller.signal));
         status('Modo Rua carregado com sucesso');
         setTimeout(()=>location.assign('/'),1000);
-    }catch(e){status(e.message,'error');}
+    }catch(e){status(controller.signal.aborted?'Carga cancelada. A base e as movimentações foram preservadas.':e.message,'error');}
     finally{window.removeEventListener('pagehide',leave);busy=false;controller=null;try{show(await current(repo,actor));}catch{}$('rua-load').setAttribute('aria-busy','false');await pending();}
 });
 async function connectivity(){

@@ -11,7 +11,7 @@
    else if(meta.colecao==='notas'&&location.search)field.value='';
   }
   const ref=document.getElementById('rua-referencia');
-  if(ref&&meta.gerado_em)ref.textContent='Modo Rua · Base local de '+new Date(meta.gerado_em).toLocaleString('pt-BR');
+  if(ref&&meta.gerado_em)ref.textContent='Modo Rua · Base local de '+new Date(meta.gerado_em).toLocaleString('pt-BR',{timeZone:'America/Belem'});
   if(meta.colecao==='notas'&&ref)ref.append(' Consulta limitada às notas em aberto e vinculadas às entregas carregadas.');
   const value=name=>document.querySelector('[name="'+name+'"]')?.value||'';
   function filter(){
@@ -36,7 +36,7 @@
     if(cards.length===4)[moeda(vista),moeda(prazo),moeda(vista+prazo),visible.length+' venda(s)'].forEach((v,i)=>cards[i].textContent=v);
    }
    if(meta.colecao==='contas'){
-    const today=new Date(meta.gerado_em).toLocaleDateString('en-CA');const venc=visible.filter(r=>r.vencimento&&r.vencimento<today);
+    const today=new Date(meta.gerado_em).toLocaleDateString('en-CA',{timeZone:'America/Belem'});const venc=visible.filter(r=>r.vencimento&&r.vencimento<today);
     const cards=document.querySelectorAll('.contas-resumo-valor');
     if(cards.length>=4)[new Set(visible.map(r=>r.cliente_id)).size,moeda(visible.reduce((n,r)=>n+Math.round(Number(r.total)*100),0)),venc.length,moeda(venc.reduce((n,r)=>n+Math.round(Number(r.total)*100),0))].forEach((v,i)=>cards[i].textContent=v);
     const count=document.querySelector('.contas-count');if(count)count.textContent=visible.length+' conta(s)';

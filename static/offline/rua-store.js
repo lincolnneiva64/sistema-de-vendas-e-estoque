@@ -96,11 +96,62 @@ export async function workerReady() {
     await navigator.serviceWorker.ready;
 }
 
+const LAST_BASE='modo-rua:ultima-base';
+const localDigest=data=>digest(new TextEncoder().encode(JSON.stringify(data)));
+
+async function reusable(repo,identity,device){
+    const last=await repo.get('metadata',LAST_BASE);
+    if(!last||!identity.escopo_rua||last.scope!==identity.escopo_rua||last.device!==device||
+        typeof CompressionStream==='undefined'||!globalThis.RuaConteudo.incorporar)return null;
+    const record=await repo.get('snapshots',SNAPSHOT_PREFIX+last.id);
+    const d=record?.data;
+    if(!d?.incremental?.indice||d.carga_id!==last.id||d.incremental.escopo!==last.scope||
+       d.actor?.id!==identity.actor_id||d.device_id!==device||d.origin!==location.origin||
+       d.environment_id!==identity.environment_id||await localDigest(d)!==last.digest)return null;
+    return d;
+}
+
+const belem=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Belem',year:'numeric',month:'2-digit',day:'2-digit'});
+const monotonic=()=>performance.timeOrigin+performance.now();
+export function operationTime(active){
+    const anchor=active.relogio;
+    return new Date(anchor?anchor.server+Math.max(0,monotonic()-anchor.local):Date.now()).toISOString();
+}
+
+class NewDay extends Error {}
+
+// Somente o 429 identificado pelo servidor é uma recusa anterior à admissão.
+export function busyDelay(headers,attempt,elapsed){
+    const value=headers.get('Retry-After')||'';
+    const minimum=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.parse(headers.get('Date'));
+    const delay=Math.max(minimum,Math.min(30000,10000*1.5**attempt))+Math.floor(Math.random()*1000);
+    if(!Number.isFinite(delay)||elapsed+delay>240000||attempt>=10)
+        throw Error('O servidor continua ocupado. Tente novamente mais tarde. A carga anterior foi preservada.');
+    return delay;
+}
+
+function pause(ms,signal){
+    return new Promise((resolve,reject)=>{
+        if(signal.aborted){reject(new DOMException('Interrompido','AbortError'));return;}
+        const abort=()=>{clearTimeout(timer);reject(new DOMException('Interrompido','AbortError'));};
+        const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+        signal.addEventListener('abort',abort,{once:true});
+    });
+}
+
 export async function load(repo, actor, progress, signal) {
     if (!navigator.locks || !navigator.serviceWorker || !window.isSecureContext || typeof DecompressionStream==='undefined')
         throw new Error('Use uma origem HTTPS e um navegador compatível. No notebook, localhost é permitido.');
     return navigator.locks.request(CHANNEL, {ifAvailable:true}, async lock => {
         if (!lock) throw new Error('Já existe um carregamento em outra aba.');
+        try{return await prepare();}
+        catch(e){
+            if(!(e instanceof NewDay)||signal?.aborted)throw e;
+            progress('Mudou o dia. Atualizando a carga…');
+            return prepare();
+        }
+    });
+    async function prepare(){
         const pending = (await repo.all('operations')).some(isPending);
         if (pending) throw new Error('Há movimentações do Modo Rua para descarregar. A carga anterior foi preservada.');
         if (await repo.get('metadata',ACTIVE)) throw new Error('Modo Rua carregado. Conclua a descarga antes de carregar novamente.');
@@ -108,58 +159,78 @@ export async function load(repo, actor, progress, signal) {
         await workerReady();
         // Só uma carga solicitada explicitamente exige autenticação remota.
         // Navegação local não consulta nem renova a sessão do servidor.
-        const sessionBefore=await fetch('/api/offline/session/?csrf=1',{cache:'no-store',signal});
+        const sessionBefore=await fetch('/api/offline/session/?csrf=1&rua=1',{cache:'no-store',signal});
         const beforeIdentity=await sessionBefore.json();
         if(!sessionBefore.ok||!beforeIdentity.authenticated||beforeIdentity.actor_id!==actor||!beforeIdentity.csrf_token)
             throw new Error('Entre novamente com o usuário autorizado. A carga anterior foi preservada.');
         const device = await deviceId(repo), started=performance.now();
         progress('Preparando os dados…');
         const protocolo=globalThis.RuaConteudo.blocos?'blocos1':'';
-        const preparationKey=PREPARATION_PREFIX+JSON.stringify([beforeIdentity.environment_id,actor,device,location.origin,protocolo]);
+        const incremental=Boolean(protocolo&&beforeIdentity.escopo_rua&&globalThis.RuaConteudo.incorporar);
+        const base=incremental?await reusable(repo,beforeIdentity,device):null;
+        const token=base?.incremental.indice||'';
+        const preparationKey=PREPARATION_PREFIX+JSON.stringify([beforeIdentity.environment_id,actor,device,location.origin,protocolo,beforeIdentity.escopo_rua,beforeIdentity.dia_rua,base?.carga_id]);
         let attempt=await repo.get('metadata',preparationKey);
-        if(!attempt||Date.now()-attempt.created_at<0||Date.now()-attempt.created_at>=15*60*1000){
-            attempt={key:preparationKey,tentativa:crypto.randomUUID(),created_at:Date.now()};
+        const serverNow=Date.parse(beforeIdentity.relogio_rua)||Date.now();
+        if(!attempt||serverNow-attempt.created_at<0||serverNow-attempt.created_at>=15*60*1000){
+            attempt={key:preparationKey,tentativa:crypto.randomUUID(),created_at:serverNow};
             await repo.put('metadata',attempt);
         }
         const preparo=new AbortController(),cancelar=()=>preparo.abort();
         if(signal?.aborted)cancelar();
         signal?.addEventListener('abort',cancelar,{once:true});
-        const prazo=setTimeout(cancelar,180000);
-        let response,bytes;const tentativa=attempt.tentativa;
+        let prazo=setTimeout(cancelar,240000),retries=0;
+        const startWait=performance.now();
+        let response,bytes,headersAt;const tentativa=attempt.tentativa;
         try{
             do{
-                response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(protocolo?'&paginas=blocos1':''), {method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-CSRFToken':beforeIdentity.csrf_token,'X-Modo-Rua-Tentativa':tentativa},cache:'no-store',signal:preparo.signal});
+                const headers={'X-CSRFToken':beforeIdentity.csrf_token,'X-Modo-Rua-Tentativa':tentativa};
+                if(incremental&&beforeIdentity.dia_rua)headers['X-Modo-Rua-Dia']=beforeIdentity.dia_rua;
+                response=await fetch('/api/modo-rua/carga/?device_id='+encodeURIComponent(device)+(protocolo?'&paginas=blocos1':'')+(incremental?'&incremental=1':''), {method:'POST',body:token||null,credentials:'same-origin',redirect:'error',headers,cache:'no-store',signal:preparo.signal});
+                if(response.status===429&&response.headers.get('X-Modo-Rua-Ocupado')==='1'){
+                    const delay=busyDelay(response.headers,retries++,performance.now()-startWait);
+                    progress('Outra carga está em andamento. Tentaremos novamente em '+Math.ceil(delay/1000)+' segundos.',true);
+                    await pause(delay,preparo.signal);
+                    progress('Preparando os dados…',false);
+                    clearTimeout(prazo);
+                    prazo=setTimeout(cancelar,240000);
+                    continue;
+                }
                 if(response.status!==202)break;
                 const state=await response.json();
                 if(state.status!=='preparando'||state.tentativa!==tentativa)throw new Error('Acompanhamento da preparação não confirmado. A carga local foi preservada.');
                 progress('Preparando os dados… Aguardando a mesma tentativa.');
-                await new Promise((resolve,reject)=>{
-                    if(preparo.signal.aborted){reject(new DOMException('Interrompido','AbortError'));return;}
-                    const abort=()=>{clearTimeout(timer);reject(new DOMException('Interrompido','AbortError'));};
-                    const timer=setTimeout(()=>{preparo.signal.removeEventListener('abort',abort);resolve();},10000);
-                    preparo.signal.addEventListener('abort',abort,{once:true});
-                });
+                await pause(10000,preparo.signal);
             }while(true);
             if (!response.ok){
                 let erro;try{erro=await response.json();}catch{}
+                if(erro?.code==='virada_dia'){
+                    await repo.transaction(['metadata'],true,tx=>tx.objectStore('metadata').delete(preparationKey));
+                    throw new NewDay('O dia mudou. Carregue novamente.');
+                }
                 if(erro?.code==='preparacao_indisponivel')await repo.transaction(['metadata'],true,tx=>tx.objectStore('metadata').delete(preparationKey));
                 throw new Error([401,403].includes(response.status)?'Entre novamente com o usuário autorizado. A carga anterior foi preservada.':erro?.erro||'Não foi possível preparar a carga (HTTP '+response.status+'). Tente novamente.');
             }
+            headersAt=performance.now();
             bytes=await response.arrayBuffer();
         }catch(e){
             console.warn('modo_rua_carga_interrompida',{tentativa,ms:Math.round(performance.now()-started),http:response?.status||null,erro:e.name,abortada:preparo.signal.aborted});
-            if(preparo.signal.aborted&&!signal?.aborted)throw new Error('A preparação excedeu três minutos. A carga anterior foi preservada. Tente novamente.');
+            if(preparo.signal.aborted&&!signal?.aborted)throw new Error('O tempo de preparação terminou. A carga anterior foi preservada. Tente novamente.');
             if(e instanceof TypeError)throw new Error('A conexão foi interrompida. A tentativa foi preservada para recuperação. Tente Carregar novamente; a carga e as movimentações locais foram preservadas.');
             throw e;
         }finally{clearTimeout(prazo);signal?.removeEventListener('abort',cancelar);}
+        const received=performance.now();
         const sha=await digest(bytes);
         if (sha !== response.headers.get('X-Carga-SHA256')) throw new Error('A carga não passou na verificação de integridade.');
         const data=JSON.parse(new TextDecoder().decode(bytes));
         validate(data,device,actor,location.origin);
+        if(data.incremental){
+            if(data.incremental.escopo!==beforeIdentity.escopo_rua)throw Error('Permissões alteradas. Carregue novamente.');
+            if(data.incremental.reutilizadas)await globalThis.RuaConteudo.incorporar(data,base);
+        }
         progress('Preparando as telas para uso sem internet…');
         const cacheName='modo-rua-'+data.carga_id, cache=await caches.open(cacheName);
-        // Apenas arquivos estáticos públicos são reaproveitados. Preços, saldos,
-        // HTML e demais dados privados sempre pertencem à nova fotografia.
+        // Nunca reutilizar respostas HTML diretamente do Cache Storage.
         const previous=(await caches.keys()).filter(n=>n.startsWith('modo-rua-')&&n!==cacheName).reverse().slice(0,2);
         const essenciais=new Set(['/','/pedidos/criar/']);
         let resourceBytes=0, promoted=false;
@@ -198,27 +269,48 @@ export async function load(repo, actor, progress, signal) {
                 resourceBytes+=content.byteLength;
                 if(res)await cache.put(r.url,res);
             }
+            if(Object.keys(data.paginas||{}).some(u=>!urls.has(u)))throw Error('Página ausente do manifesto.');
             if (!urls.has('/modo-rua/shell/') || !urls.has('/static/offline/core.js') ||
                 (data.interface_version===2 && !urls.has('/'))) throw new Error('Recursos incompletos.');
             if (signal?.aborted) throw new Error('Carregamento interrompido.');
             if (navigator.storage?.persist) await navigator.storage.persist().catch(() => false);
             // Reconfere a sessão somente nesta ação explícita, imediatamente antes da ativação.
-            const session=await fetch('/api/offline/session/',{cache:'no-store',signal});
+            const fingerprint=await localDigest(data);
+            const validated=performance.now();
+            const requestedAt=monotonic();
+            const session=await fetch('/api/offline/session/?rua=1',{cache:'no-store',signal});
             const identity=await session.json();
-            if (!session.ok || !identity.authenticated || identity.actor_id!==actor || identity.environment_id!==data.environment_id)
+            const relogio={server:Date.parse(identity.relogio_rua),local:(requestedAt+monotonic())/2};
+            if (!session.ok || !identity.authenticated || identity.actor_id!==actor || identity.environment_id!==data.environment_id||
+                (data.incremental&&identity.escopo_rua!==data.incremental.escopo))
                 throw new Error('Usuário ou sessão mudou durante a carga. A carga anterior foi preservada.');
+            const mudouDia=()=>data.incremental&&(!Number.isFinite(relogio.server)||
+                identity.dia_rua!==data.incremental.dia||identity.dia_rua!==data.entregas_dia_padrao||
+                identity.dia_rua!==belem.format(new Date(data.gerado_em))||
+                identity.dia_rua!==belem.format(new Date(operationTime({relogio}))));
+            if(mudouDia())
+                throw new NewDay('O dia mudou. Carregue novamente.');
             const record={key:SNAPSHOT_PREFIX+data.carga_id,data,sha256:sha,
                 bytes:bytes.byteLength,resource_bytes:resourceBytes,carregamento_ms:performance.now()-started};
+            const saving=performance.now();
+            let crossed=false;
             await repo.transaction(['metadata','snapshots','operations'],true,(tx) => {
                 tx.objectStore('operations').getAll().onsuccess=e => {
                     if (signal?.aborted || e.target.result.some(isPending)) {tx.abort();return;}
+                    if(mudouDia()){crossed=true;tx.abort();return;}
                     tx.objectStore('snapshots').put(record);
+                    tx.objectStore('metadata').put({key:LAST_BASE,id:data.carga_id,device,
+                        scope:data.incremental?.escopo,digest:fingerprint});
                     tx.objectStore('metadata').delete(preparationKey);
                     tx.objectStore('metadata').delete(unloadedKey({environment_id:data.environment_id,actor_id:actor,device_id:device}));
                     tx.objectStore('metadata').put({key:ACTIVE,carga_id:data.carga_id,actor_id:actor,
+                        relogio:Number.isFinite(relogio.server)?relogio:null,
                         environment_id:data.environment_id,origin:location.origin,device_id:device,sha256:sha,cache_name:cacheName,
                         interface_version:data.interface_version||1});
                 };
+            }).catch(e=>{
+                if(crossed)throw new NewDay('O dia mudou. Carregue novamente.');
+                throw e;
             });
             promoted=true;
             announce();
@@ -230,10 +322,29 @@ export async function load(repo, actor, progress, signal) {
                 channel.port1.onmessage=e=>{clearTimeout(timeout);channel.port1.close();e.data.active?resolve():reject(new Error('Ativação local não confirmada.'));};
                 registration.active?.postMessage({type:'modo-rua-contexto'},[channel.port2]);
             });
+            const stored=performance.now();
+            // Fora da promoção. Se a coleta falhar, tentar de novo no próximo ciclo.
+            try{
+                await repo.transaction(['metadata','snapshots','operations'],true,tx=>{
+                    tx.objectStore('operations').getAll().onsuccess=e=>{
+                        if(e.target.result.some(isPending))return;
+                        tx.objectStore('metadata').get(ACTIVE).onsuccess=e=>{
+                            if(e.target.result?.carga_id!==data.carga_id)return;
+                            const store=tx.objectStore('snapshots');
+                            store.getAllKeys().onsuccess=e=>{
+                                for(const k of e.target.result)if(String(k).startsWith(SNAPSHOT_PREFIX)&&k!==record.key)store.delete(k);
+                            };
+                        };
+                    };
+                });
+                for(const name of await caches.keys())if(/^modo-rua-[0-9a-f-]{36}$/.test(name)&&name!==cacheName)await caches.delete(name);
+            }catch(e){console.warn('Limpeza da carga anterior adiada.',e.name);}
+            record.tempos={ate_cabecalhos:headersAt-started,transferencia:received-headersAt,
+                validacao_e_cache:validated-received,gravacao_e_ativacao:stored-saving,total:performance.now()-started};
             return record;
         } catch (e) {
             // Somente cache incompleto desta tentativa; nenhum snapshot/operação é apagado.
             if(!promoted)await caches.delete(cacheName);throw e;
         }
-    });
+    }
 }

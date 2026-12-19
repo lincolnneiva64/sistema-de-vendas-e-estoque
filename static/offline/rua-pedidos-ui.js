@@ -1,8 +1,15 @@
-import {repository,ACTIVE,isPending} from './rua-store.js';
+import {repository,ACTIVE,isPending,operationTime} from './rua-store.js';
 import {orders} from './rua-pedidos.js';
 // Somente os templates da carga incluem este módulo.
 const repo=await repository(),a=await repo.get('metadata',ACTIVE);
 if(a){
+ if(location.pathname==='/pedidos/criar/'&&a.relogio){
+  const today=new Date(operationTime(a)).toLocaleDateString('en-CA',{timeZone:'America/Belem'});
+  for(const id of ['data_pedido','data_prevista_entrega']){
+   const input=document.getElementById(id);
+   if(input&&input.value===input.defaultValue)input.value=today;
+  }
+ }
  const pending=async()=>{
   const ops=await repo.all('operations');
   const n=ops.filter(o=>isPending(o)&&o.actor_id===a.actor_id&&o.environment_id===a.environment_id).length;
@@ -30,7 +37,7 @@ if(a){
   for(const order of locais.sort((x,y)=>x.updated_at.localeCompare(y.updated_at))){
    const p=order.payload,display=order.display;
    const row=table.tBodies[0].insertRow(0);row.dataset.ruaLocal=order.id;
-   const values=['Local '+order.id.slice(0,8),new Date(order.updated_at).toLocaleString('pt-BR'),display?.cliente||'',display?.localidade||'',order.nao_descarregar?'Teste preservado — não descarregar':order.confirmacao_servidor?'Pedido #'+order.confirmacao_servidor.record_id+' confirmado':'Aguardando descarga',p.data_prevista_entrega||'—','R$ '+Number(p.total).toLocaleString('pt-BR',{minimumFractionDigits:2}),display?.operador||'',''];
+   const values=['Local '+order.id.slice(0,8),new Date(order.updated_at).toLocaleString('pt-BR',{timeZone:'America/Belem'}),display?.cliente||'',display?.localidade||'',order.nao_descarregar?'Teste preservado — não descarregar':order.confirmacao_servidor?'Pedido #'+order.confirmacao_servidor.record_id+' confirmado':'Aguardando descarga',p.data_prevista_entrega||'—','R$ '+Number(p.total).toLocaleString('pt-BR',{minimumFractionDigits:2}),display?.operador||'',''];
    values.forEach((value,i)=>{const cell=row.insertCell();cell.dataset.label=['Pedido','Atualização','Cliente','Rota/Bairro','Status','Entrega prevista','Total','Operador','Ação'][i];cell.textContent=value;});
    const link=document.createElement('a');link.href='/pedidos/local/'+order.id+'/editar/';link.textContent='Ver / Editar';link.className='link-pedido';row.lastChild.append(link);
    const filter=()=>{
