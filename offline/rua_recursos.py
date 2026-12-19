@@ -8,7 +8,7 @@ from collections import OrderedDict
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit,unquote,urljoin
+from urllib.parse import parse_qs,urlsplit,unquote,urljoin
 from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.contrib.staticfiles.storage import staticfiles_storage
@@ -81,7 +81,13 @@ def _validar_destinos(data,pares,cache=None):
             entrega=re.fullmatch(r'/entregas/\d+/(?:checklist/(?:item/\d+/)?)?',path)
             nota=re.fullmatch(r'/vendas/\d+/',path) and 'estoque.view_venda' in perms
             pedido=re.fullmatch(r'/pedidos/\d+/(?:editar/)?',path) and 'estoque.view_pedido' in perms
-            locacao=re.fullmatch(r'/locacoes/(?:\d+/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)',path) and 'locacoes.view_locacao' in perms
+            locacao=False
+            if path.startswith('/locacoes/') and 'locacoes.view_locacao' in perms:
+                tarefa=re.fullmatch(r'/locacoes/tarefas-operacionais/\d+/conferencia-(?:entrega|recolhimento)/',path)
+                # O service worker usa o caminho, sem a seleção por query string.
+                if tarefa and 'conferencia' in parse_qs(u.query,keep_blank_values=True):
+                    raise ValueError('Comprovante offline exige o endereço da conferência individual.')
+                locacao=tarefa or re.fullmatch(r'/locacoes/(?:\d+/|checklist-operacional/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)?',path)
             principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'}
             if not (entrega or nota or pedido or locacao or principal):cache[key]=None;continue
             if path not in paginas:raise ValueError('Destino de consulta ausente da carga: '+path)

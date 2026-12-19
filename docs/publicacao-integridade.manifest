@@ -1,10 +1,11 @@
 {
-  "published_commit": "09d8e0ca5e3f5df5ef8075ab7f8f4057148bceae",
+  "published_commit": "c242f26912a5f25d732eadfd6bbdffc97196c320",
   "reviewed_changes": {
-    "estoque/services/gestao_pendencias_entrega.py": "9ce3cac5f521904cf1aa9f77642102a4f83d24a778b4691a5a8a214e1051e782",
-    "estoque/tests_regularizacao_pendencias_entrega.py": "5282cbc60d382c2ae73a186d21c6c77de136359ecdd3eb82487b0425c311a65a",
-    "offline/rua_entregas.py": "1590562c305402027964a9addd2a9117e9abf4efe2bad75badf1b0149659cae0",
-    "offline/tests_modo_rua.py": "2f1ffd91e645765786816561e3c89b78b0bd95fd0658dd1fe1126161f134a7bd"
+    "locacoes/templates/locacoes/detalhe.html": "93a21fce41ffa481b481bc68c9e5ac7888a93d5d241241b66dc26647e70b392b",
+    "offline/rua_paginas.py": "033766d07b1a88c9f491020dba7c085f66bdf3dbfa376a5ae15ed07472a3b122",
+    "offline/rua_recursos.py": "b6eba2a15eda88029dea42862b492c76a9e521d779033a43eb0330699058f55e",
+    "offline/tests_modo_rua.py": "905bdc35e8d86e4349e68fd4e36cd0451652c67caf7cd16dcf27219e9fbffe94",
+    "offline/tests_preparacao_rua.py": "76a8960216294945d6146515449bf1da7e060bc32a6596010486bd8980443a6e"
   },
   "reviewed_deletions": {}
 }

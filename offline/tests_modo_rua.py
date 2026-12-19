@@ -15,6 +15,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.db import connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from django.utils import timezone
 
 from estoque import models as m
@@ -68,6 +69,37 @@ class Fixtures(Base):
         ItemLocacao.objects.create(locacao=self.locacao,tipo='jogo',quantidade=2,preco_diaria_snapshot=10,diarias=1,valor_total=20)
         self.tarefa=TarefaOperacionalLocacao.objects.create(locacao=self.locacao,tipo='entrega',data_agendada=self.hoje)
 
+    def historico_locacao(self):
+        from locacoes.models import (Locacao, ItemLocacao, TarefaOperacionalLocacao,
+            ConferenciaEntregaLocacao, ConferenciaRecolhimentoLocacao, PagamentoLocacao, EventoLocacao)
+        # Fotografia histórica de leitura, sem acionar baixas ou lançamentos.
+        loc = Locacao.objects.get(pk=self.locacao.pk)
+        loc.pk = None
+        loc.status = 'entregue'
+        loc.total = 20
+        loc.saldo_devedor = 15
+        Locacao.objects.bulk_create([loc])
+        ItemLocacao.objects.bulk_create([ItemLocacao(locacao=loc, tipo='jogo', quantidade=2,
+            preco_diaria_snapshot=10, diarias=1, valor_total=20)])
+        PagamentoLocacao.objects.bulk_create([PagamentoLocacao(locacao=loc, valor=5,
+            forma_pagamento='pix', responsavel='Teste')])
+        EventoLocacao.objects.create(locacao=loc, tipo='pagamento', descricao='Pagamento de teste')
+        entrega, recolhimento = [TarefaOperacionalLocacao.objects.create(locacao=loc, tipo=tipo,
+            status='confirmada', data_agendada=self.hoje) for tipo in ('entrega', 'recolhimento')]
+        ConferenciaEntregaLocacao.objects.bulk_create([
+            ConferenciaEntregaLocacao(locacao=loc, tarefa=entrega if n == 2 else None,
+                previsto_mesas=2, previsto_cadeiras=8, entregue_mesas=1, entregue_cadeiras=4,
+                acumulado_mesas=n, acumulado_cadeiras=4*n, pendente_mesas=2-n, pendente_cadeiras=4*(2-n),
+                situacao='parcial' if n == 1 else 'completa', responsavel='Teste') for n in (1, 2)])
+        registros = ConferenciaRecolhimentoLocacao.objects.bulk_create([
+            ConferenciaRecolhimentoLocacao(locacao=loc, tarefa=recolhimento,
+                previsto_mesas=2, previsto_cadeiras=8, boa_mesas=1, boa_cadeiras=4,
+                acumulado_boa_mesas=n, acumulado_boa_cadeiras=4*n,
+                pendente_mesas=2-n, pendente_cadeiras=4*(2-n), responsavel='Teste',
+                situacao='parcial' if n == 1 else 'completa', observacao=f'Retirada teste {n}')
+            for n in (1, 2)])
+        return loc, registros
+
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaTests(Fixtures,TransactionTestCase):
@@ -111,6 +143,7 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
         novo = acrescentar()
         m.EventoVenda.objects.create(venda=venda, tipo_evento='item_adicionado_na_nota')
         recentes = [concluir(self.notas[n], n).rota_id for n in range(1, 8)]
+        loc, registros = self.historico_locacao()
         paginas = {}
         with self.assertNumQueries(6):
             preparar({'entregas': []}, lambda url, template, **ctx: paginas.update({url: ctx}))
@@ -136,10 +169,74 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
                 self.assertIsNone(faltas[0]['id'])
                 self.assertIsNone(faltas[0]['atualizado_em'])
                 leitor = LeitorPaginas(dados)
+                detalhe = reverse('locacoes:detalhe', args=[loc.pk])
+                html = leitor.ler(dados['paginas'][detalhe]).decode()
+                self.assertIn('Pagamento de teste', html)
+                self.assertNotIn('?conferencia=', html)
+                for registro in registros:
+                    destino = reverse('locacoes:checklist_recolhimento_cliente', args=[registro.pk])
+                    self.assertIn(f'href="{destino}"', html)
+                    self.assertIn(registro.observacao, leitor.ler(dados['paginas'][destino]).decode())
                 pagina = f'/entregas/{antigo.rota_id}/checklist/item/{antigo.pk}/'
                 self.assertIn(self.p2.nome, leitor.ler(dados['paginas'][pagina]).decode())
                 self.assertNotIn(f'/entregas/{recentes[5]}/checklist/', dados['paginas'])
                 self.assertEqual(antes, list(m.EntregaChecklistItem.objects.order_by('pk').values()))
+
+    def test_detalhe_online_preserva_selecao_da_conferencia_e_permissoes_da_carga(self):
+        loc, registros = self.historico_locacao()
+        resposta = self.client.get(reverse('locacoes:detalhe', args=[loc.pk]))
+        for registro in registros:
+            tarefa = reverse('locacoes:conferencia_recolhimento', args=[registro.tarefa_id])
+            self.assertContains(resposta, f'{tarefa}?conferencia={registro.pk}')
+            self.assertContains(resposta, reverse('locacoes:checklist_recolhimento_cliente', args=[registro.pk]))
+        leitor = get_user_model().objects.create_user('semConsultaLocacao')
+        for permissao in rua.REQUIRED:
+            app, codigo = permissao.split('.')
+            if permissao != 'locacoes.view_locacao':
+                leitor.user_permissions.add(Permission.objects.get(content_type__app_label=app, codename=codigo))
+        self.client.force_login(leitor)
+        self.assertEqual(self.client.get('/api/modo-rua/carga/', {'device_id': str(uuid4())}).status_code, 403)
+
+    def test_historicos_sem_consultas_por_locacao_e_integridade_dos_destinos(self):
+        from .rua_compartilhados import LeitorPaginas
+        from .rua_recursos import validar_links
+        def carregar():
+            with CaptureQueriesContext(connection) as sql:
+                dados = rua.preparar(self.user, 'testserver', uuid4(), agrupar=True)
+            leitor = LeitorPaginas(dados)
+            textos = {url: leitor.ler(p).decode() for url, p in dados['paginas'].items()}
+            validar_links(dados, textos.values())
+            return len(sql), dados, textos
+
+        loc, registros = self.historico_locacao()
+        registro = registros[0]
+        tarefa = registro.tarefa
+        tarefa.status = 'parcial'
+        tarefa.save(update_fields=['status'])
+        type(registro).objects.filter(pk=registro.pk).update(tarefa=None)
+        carregar()  # Aquecer permissões e templates antes de comparar.
+        antes, _, _ = carregar()
+        for _ in range(4):
+            self.historico_locacao()
+        depois, dados, textos = carregar()
+        self.assertEqual(antes, depois)
+        detalhe = reverse('locacoes:detalhe', args=[loc.pk])
+        url = reverse('locacoes:checklist_recolhimento_cliente', args=[registro.pk])
+        self.assertIn(url, textos[detalhe])
+        operacional = reverse('locacoes:conferencia_recolhimento', args=[tarefa.pk])
+        self.assertIn(operacional, textos)
+        self.assertIn(reverse('locacoes:checklist_entrega_cliente',
+            args=[loc.conferencias_entrega.get(tarefa=None).pk]), textos[detalhe])
+        with self.assertRaisesRegex(ValueError, 'conferência individual'):
+            validar_links(dados, [f'<a href="{operacional}?conferencia={registro.pk}">Histórico</a>'])
+        for destino in (url, operacional, detalhe):
+            incompleto = dict(dados, paginas=dict(dados['paginas']))
+            del incompleto['paginas'][destino]
+            with self.assertRaisesRegex(ValueError, 'Destino de consulta ausente'):
+                validar_links(incompleto, [f'<a href="{destino}">Consulta</a>'])
+        type(registro).objects.filter(pk=registro.pk).update(tarefa=self.tarefa)
+        with self.assertRaisesRegex(ValueError, 'Tarefa da conferência ausente'):
+            carregar()
 
     def test_empacotamento_preserva_integralmente_paginas_e_dados_da_versao_publicada(self):
         import subprocess
@@ -380,6 +477,7 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
         return tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");const r=await m.repository();return (await m.current(r)).data.carga_id})()')
 
     def test_interrupcao_preserva_anterior_operacoes_e_bloqueia_nova_carga_pendente(self):
+        self.historico_locacao()
         with TemporaryDirectory(prefix='modo-rua-interrupcao-') as profile:
             chrome=Chrome(CHROME,profile).start()
             try:
@@ -407,9 +505,13 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
                 tab.evaluate('IDBObjectStore.prototype.put=originalPut;true')
                 tab.evaluate('''(async()=>{window.fetch=originalFetch;const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-antigo',status:'pendente',payload:{preservar:true}});return true})()''')
                 new=self.loaded(tab);self.assertNotEqual(old,new)
-                tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-rua',modo_rua:true,status:'pendente'});return true})()''')
+                tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');await (await m.repository()).put('operations',{operation_id:'teste-rua',modo_rua:true,status:'pendente',payload:{preservar:true}});return true})()''')
+                estado = '''(async()=>{const m=await import('/static/offline/rua-store.js'),r=await m.repository();
+                    return [(await m.current(r)).data.carga_id,await r.all('operations')]})()'''
+                antes = tab.evaluate(estado)
                 erro=tab.evaluate('''(async()=>{const m=await import('/static/offline/rua-store.js');try{await m.load(await m.repository(),document.body.dataset.ruaActor,()=>{});return ''}catch(e){return e.message}})()''')
                 self.assertIn('para descarregar',erro)
+                self.assertEqual(tab.evaluate(estado), antes)
                 self.assertEqual(tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");return (await (await m.repository()).all("operations")).length})()'),2)
                 self.assertEqual(OperacaoSincronizacao.objects.count(),0)
             finally:chrome.stop()
@@ -421,6 +523,56 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
 class ModoRuaIntegracaoBrowserTests(Fixtures,StaticLiveServerTestCase):
     open=ModoRuaBrowserTests.open
     loaded=ModoRuaBrowserTests.loaded
+
+    def test_comprovantes_da_mesma_tarefa_sem_rede_apos_reabrir(self):
+        loc, registros = self.historico_locacao()
+        detalhe = reverse('locacoes:detalhe', args=[loc.pk])
+        destinos = [reverse('locacoes:checklist_recolhimento_cliente', args=[r.pk]) for r in registros]
+        with TemporaryDirectory(prefix='rua-comprovantes-') as profile:
+            chrome = Chrome(CHROME, profile).start()
+            try:
+                tab = self.open(chrome)
+                self.loaded(tab)
+                REQUISICOES_RUA.clear()
+                for reabrir in (False, True):
+                    if reabrir:
+                        chrome.stop()
+                        chrome = Chrome(CHROME, profile).start()
+                        tab = chrome.tab()
+                        tab.call('Network.enable')
+                        tab.call('Network.emulateNetworkConditions', dict(offline=True, latency=0,
+                            downloadThroughput=0, uploadThroughput=0))
+                        tab.call('ServiceWorker.enable')
+                        tab.call('ServiceWorker.startWorker', {'scopeURL': self.live_server_url+'/'})
+                    for alvo in (tab, chrome.worker(self.live_server_url+'/service-worker.js')):
+                        alvo.call('Network.enable')
+                        alvo.call('Network.emulateNetworkConditions', dict(offline=True, latency=0,
+                            downloadThroughput=0, uploadThroughput=0))
+                    self.navegar(tab, detalhe)
+                    tab.wait(f'location.pathname==="{detalhe}" && document.readyState==="complete"')
+                    for n, destino in enumerate(destinos):
+                        self.assertIn(registros[n].observacao, tab.evaluate(
+                            f"""document.querySelector('a[href="{destino}"]').closest('.border').innerText"""))
+                        tab.evaluate(f"""document.querySelector('a[href="{destino}"]').click();true""")
+                        tab.wait(f'location.pathname==="{destino}" && !!window.ModoRua?.ativo && document.readyState==="complete"')
+                        texto = tab.evaluate('document.body.innerText')
+                        self.assertIn(registros[n].observacao, texto)
+                        self.assertNotIn(registros[1-n].observacao, texto)
+                        tab.evaluate(f"""document.querySelector('a[href="{detalhe}"]').click();true""")
+                        tab.wait(f'location.pathname==="{detalhe}" && !!window.ModoRua?.ativo && document.readyState==="complete"')
+                    if not reabrir:
+                        # Forçar a reconstrução a partir do pacote no próximo início.
+                        self.assertTrue(tab.evaluate("""(async()=>{const m=await import('/static/offline/rua-store.js');
+                            const a=await (await m.repository()).get('metadata',m.ACTIVE);
+                            const cache=await caches.open(a.cache_name);
+                            for(const url of """+json.dumps([detalhe, *destinos])+"""){
+                                await cache.delete(url);
+                                if(await cache.match(url,{ignoreSearch:true}))return false;
+                            }
+                            return true})()"""))
+                self.assertFalse([p for _, p in REQUISICOES_RUA if p.startswith('/locacoes/')])
+            finally:
+                chrome.stop()
 
     def test_pedido_local_transacao_reenvio_concorrencia_e_falha_preservam_dados(self):
         with TemporaryDirectory(prefix='modo-rua-pedido-transacao-') as profile:

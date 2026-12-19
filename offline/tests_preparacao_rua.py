@@ -1,5 +1,5 @@
 """Concorrência e equivalência da carga, sem usar o banco operacional."""
-import base64,gzip,json,subprocess,time
+import base64,gzip,hashlib,json,subprocess,time
 import os,sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -43,8 +43,11 @@ class EquivalenciaTests(SimpleTestCase):
   with override_settings(DEBUG=True):
    esperado=original.recursos(before,lambda:b'shell')
    atual=rua_recursos.recursos(after,lambda:b'shell')
-   self.assertEqual(sorted(esperado,key=lambda r:r['url']),sorted([r for r in atual if r['url']!='/static/offline/rua-conteudo.js'],key=lambda r:r['url']))
-   self.assertEqual(len([r for r in atual if r['url']=='/static/offline/rua-conteudo.js']),1)
+   # Recursos incorporados após c5289f7f: reconstrução e checklist parcial.
+   for url in ('/static/offline/rua-conteudo.js','/static/estoque/checklist-quantidades.js'):
+    raw=original.arquivo(url)
+    esperado.append(dict(url=url,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
+   self.assertEqual(sorted(esperado,key=lambda r:r['url']),sorted(atual,key=lambda r:r['url']))
   self.assertEqual(before['navegacao_integridade'],after['navegacao_integridade'])
   self.assertEqual(after['navegacao_integridade']['destinos_consulta_verificados'],2)
  def test_configuracao_de_producao_reserva_concorrencia_sem_multiplicar_processos(self):

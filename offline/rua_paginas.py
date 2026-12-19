@@ -138,6 +138,17 @@ def preparar_paginas(data,user,produtos,comum,environment):
         for i in itens_por_pedido[p.pk]:i.quantidade_formatada=str(i.quantidade).replace('.',',')
     for l in locacoes:
         l.cliente=clientes.get(l.cliente_id)
+        # O cache reverso da locação não preenche a FK de cada conferência.
+        # Incluir também tarefas concluídas, ausentes da fila do dia.
+        por_tarefa = {t.pk: t for t in tarefas[l.pk]}
+        for grupo in (conf_entrega[l.pk], conf_recolhimento[l.pk]):
+            for conferencia in grupo:
+                conferencia.locacao = l
+                if conferencia.tarefa_id is not None:
+                    tarefa = por_tarefa.get(conferencia.tarefa_id)
+                    if tarefa is None:
+                        raise ValueError('Tarefa da conferência ausente na locação.')
+                    conferencia.tarefa = tarefa
         l._prefetched_objects_cache={'itens':itens_locacao[l.pk],'conferencias_entrega':conf_entrega[l.pk],
             'conferencias_recolhimento':conf_recolhimento[l.pk],'tarefas_operacionais':tarefas[l.pk],'pagamentos':pagamentos[l.pk],'eventos':eventos[l.pk]}
     # As páginas têm dados privados, ficam só no cache da carga por usuário/dispositivo.
@@ -286,13 +297,11 @@ def preparar_paginas(data,user,produtos,comum,environment):
         render(reverse('locacoes:detalhe',args=[l.pk]),'locacoes/detalhe.html',locacao=l,
             tarefas_operacionais=tarefas[l.pk],conferencias_entrega=conf_entrega[l.pk],conferencias_recolhimento=conf_recolhimento[l.pk],itens=itens_locacao[l.pk])
         for conferencia in conf_entrega[l.pk]:
-            conferencia.locacao=l
             render(reverse('locacoes:checklist_entrega_cliente',args=[conferencia.pk]),'locacoes/checklist_entrega_cliente.html',
                 conferencia=conferencia,locacao=l,**_dados_contato_locacao(l),
                 itens_checklist=_itens_checklist_entrega(conferencia),itens_checklist_rota=_itens_checklist_entrega_formato_rota(conferencia),
                 texto_checklist=_texto_checklist_entrega(conferencia),whatsapp_url='')
         for conferencia in conf_recolhimento[l.pk]:
-            conferencia.locacao=l
             contexto=receipt_context(conferencia);contexto.update(_dados_contato_locacao(l))
             render(reverse('locacoes:checklist_recolhimento_cliente',args=[conferencia.pk]),'locacoes/checklist_recolhimento_cliente.html',
                 **contexto,pode_compartilhar_cliente=False,tem_whatsapp_cliente=False)

@@ -494,7 +494,7 @@
             </div>
           {% endif %}
 
-          {% if conferencia.tarefa %}
+          {% if conferencia.tarefa or rua_shell %}
             <div class="mt-3">
               <a
                 class="btn btn-outline-primary btn-sm"
@@ -584,19 +584,21 @@
             </div>
           {% endif %}
 
-          {% if conferencia.tarefa %}
+          {% if conferencia.tarefa or rua_shell %}
             <div class="mt-3">
+              {% if not rua_shell %}
               <a
                 class="btn btn-outline-primary btn-sm"
                 href="{% url 'locacoes:conferencia_recolhimento' conferencia.tarefa.id %}?conferencia={{ conferencia.id }}"
               >
                 Ver comprovante do recolhimento
               </a>
+              {% endif %}
               <a
                 class="btn btn-outline-success btn-sm"
                 href="{% url 'locacoes:checklist_recolhimento_cliente' conferencia.id %}"
               >
-                Abrir checklist de recolhimento
+                {% if rua_shell %}Ver comprovante do recolhimento{% else %}Abrir checklist de recolhimento{% endif %}
               </a>
             </div>
           {% endif %}
