@@ -365,7 +365,7 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
                 depois=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
             atual=rua.preparar(self.user,'testserver',uuid4())
             agrupada=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
-        self.assertEqual(set(atual['paginas']),set(antes['paginas'])|{'/compras/listas-fornecedor/'})
+        self.assertEqual(set(atual['paginas']),set(antes['paginas'])|{'/compras/listas-fornecedor/','/compras/sugestao-fornecedor/'})
         self.assertEqual(set(atual['paginas']),set(agrupada['paginas']))
         normal=LeitorPaginas(atual);blocos=LeitorPaginas(agrupada)
         for url in atual['paginas']:

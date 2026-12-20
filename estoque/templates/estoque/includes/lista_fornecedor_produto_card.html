@@ -1,13 +1,14 @@
           <article class="sugestao-mobile-card{% if linha.coleta_pego %} item-adicionado-lista{% endif %}" data-produto-id="{{ linha.produto_id }}" data-sugestao-original="{{ linha.sugestao|floatformat:3 }}"{% if linha.coleta_pego %} data-na-lista="1"{% endif %}>
             <div class="sugestao-mobile-top">
               <div class="sugestao-mobile-produto">{{ linha.produto.nome }}</div>
+              <small class="lr-cadastro">Cadastro <span data-real>{{ linha.produto.preco_compra|default_if_none:"—" }}</span>{% if modo_edicao_lista %} · Estoque inicial <span data-qtd>{{ linha.estoque_historico }}</span>{% endif %}</small>
             </div>
             <div class="sugestao-mobile-grid">
               <div><span class="sugestao-mobile-label">Estoque atual</span><span class="sugestao-mobile-value">{{ linha.estoque_atual|floatformat:3 }}</span></div>
-              <div><span class="sugestao-mobile-label">Estoque minimo</span><span class="sugestao-mobile-value">{{ linha.estoque_minimo|floatformat:3 }}</span></div>
-              <div><span class="sugestao-mobile-label">Vendido no periodo</span><span class="sugestao-mobile-value">{{ linha.quantidade_vendida|floatformat:3 }}</span></div>
-              <div><span class="sugestao-mobile-label">Pedidos em aberto</span><span class="sugestao-mobile-value"><span class="sugestao-pedidos {% if linha.quantidade_pedidos_abertos > 0 %}tem-pedido{% endif %}">{{ linha.quantidade_pedidos_abertos|floatformat:3 }}</span></span></div>
-              <div class="sugestao-mobile-static"><span class="sugestao-mobile-label">Sugestao compra</span><span>{{ linha.sugestao|floatformat:3 }}</span></div>
+              <div><span class="sugestao-mobile-label">Mínimo</span><span class="sugestao-mobile-value">{{ linha.estoque_minimo|floatformat:3 }}</span></div>
+              <div><span class="sugestao-mobile-label">Vendido</span><span class="sugestao-mobile-value">{{ linha.quantidade_vendida|floatformat:3 }}</span></div>
+              <div><span class="sugestao-mobile-label">Pedidos</span><span class="sugestao-mobile-value"><span class="sugestao-pedidos {% if linha.quantidade_pedidos_abertos > 0 %}tem-pedido{% endif %}">{{ linha.quantidade_pedidos_abertos|floatformat:3 }}</span></span></div>
+              <div class="sugestao-mobile-static"><span class="sugestao-mobile-label">Sugestão</span><span>{% if linha.sugestao_original != None %}{{ linha.sugestao_original|floatformat:3 }}{% else %}{{ linha.sugestao|floatformat:3 }}{% endif %}</span></div>
               <div><span class="sugestao-mobile-label">Unidade</span><span class="sugestao-mobile-value">{{ linha.unidade }}</span></div>
             </div>
             <div class="sugestao-historico-mobile" data-historico-lista-mobile>
@@ -30,13 +31,13 @@
               </div>
             </div>
             <div class="sugestao-mobile-edit">
-              <label class="sugestao-mobile-label">Quantidade / compra</label>
+              <label class="sugestao-mobile-label">Desejado</label>
               <input type="text" inputmode="decimal" class="sugestao-input sugestao-qtd-input" value="{{ linha.sugestao|floatformat:3 }}" aria-label="Quantidade de compra para {{ linha.produto.nome }}">
-              <label class="sugestao-mobile-label">Preco compra</label>
+              <label class="sugestao-mobile-label">Preço R$</label>
               <input type="text" inputmode="decimal" class="sugestao-input sugestao-preco-input" value="{{ linha.preco_compra|floatformat:2 }}" aria-label="Preco de compra para {{ linha.produto.nome }}">
               <label class="sugestao-mobile-label">Preco unitario</label>
               <input type="text" inputmode="decimal" class="sugestao-input sugestao-preco-unitario-input" data-fator="{{ linha.fator_conversao|floatformat:3 }}" value="{{ linha.preco_unitario_calculado|floatformat:2 }}" aria-label="Preco unitario para {{ linha.produto.nome }}">
-              <label class="sugestao-mobile-label">Total sugerido</label>
+              <label class="sugestao-mobile-label">Subtotal</label>
               <input type="text" inputmode="decimal" class="sugestao-input sugestao-total-input" value="{{ linha.total_sugerido|floatformat:2 }}" aria-label="Total sugerido para {{ linha.produto.nome }}">
               <label class="sugestao-unidade-editavel">Unidade<input type="text" class="sugestao-input sugestao-unidade-input" value="{{ linha.unidade }}" aria-label="Unidade de {{ linha.produto.nome }}"></label>
               <div class="sugestao-mobile-edit-actions">

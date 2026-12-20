@@ -329,6 +329,11 @@
 
     <div class="lista-ver-actions">
       <a class="lista-ver-btn" href="{% url 'estoque:compras_listas_fornecedor' %}">Voltar</a>
+{% if rua_shell and lista.status != "finalizada" and lista.status != "cancelada" %}
+      <a class="lista-ver-btn primary" href="/compras/sugestao-fornecedor/#{{ lista.id }}">Editar Lista</a>
+      <div id="lista-local-aviso" data-id="{{ lista.id }}"></div>
+      <script type="module" src="/static/offline/rua-listas.js"></script>
+      {% endif %}
 {% if not rua_shell %}      {% if lista.status != "cancelada" %}
         <a class="lista-ver-btn" href="{% url 'estoque:compras_lista_fornecedor_editar' lista.id %}">Editar Lista</a>
       {% endif %}
@@ -547,36 +552,18 @@
       {% for item in itens_lista %}
         <article class="lista-ver-mobile-item">
           <div class="lista-ver-mobile-produto">
-            <small>Produto</small>
-            <strong>{% if item.produto %}{{ item.produto.nome }}{% else %}{{ item.nome_produto|default:"-" }}{% endif %}</strong>
-            {% if rua_shell %}
-                {% if item.produto and not item.produto.excluido %}
-                  <div>Estoque na carga: {{ item.produto.quantidade|floatformat:"-3" }} {{ item.produto.unidade_compra }}</div>
-                  <div>Preço cadastrado: R$ {{ item.produto.preco_compra|floatformat:2 }} / {{ item.produto.unidade_compra }}</div>
-                {% else %}<div>Estoque indisponível</div>{% endif %}
-                {% endif %}
+            <strong>{{ item.produto.nome|default:"Produto indisponível" }} · {{ item.unidade }}</strong>
+            <div>Cadastro <span data-real>{{ item.produto.preco_compra|default_if_none:"—" }}</span> · Estoque inicial <span data-qtd>{{ item.estoque_atual }}</span></div>
           </div>
           <div class="lista-ver-mobile-grid">
-            <div>
-              <small>Unidade</small>
-              <span>{{ item.unidade|default:"-" }}</span>
-            </div>
-            <div>
-              <small>Sug. compra</small>
-{% if rua_shell %}<span>{{ item.quantidade_sugerida|floatformat:"-3" }}</span>{% else %}              <span>{{ item.quantidade_sugerida|floatformat:2 }}</span>{% endif %}
-            </div>
-            <div>
-              <small>Qtd. pedido</small>
-{% if rua_shell %}<span>{{ item.quantidade_final|floatformat:"-3" }}</span>{% else %}              <span>{{ item.quantidade_final|floatformat:2 }}</span>{% endif %}
-            </div>
-            <div>
-{% if rua_shell %}<small>Preço da lista</small>{% else %}              <small>Preco unit.</small>{% endif %}
-              <span>R$ {{ item.preco_compra|floatformat:2 }}</span>
-            </div>
-            <div class="lista-ver-mobile-total-item">
-              <small>Total</small>
-              <span>R$ {{ item.total|floatformat:2 }}</span>
-            </div>
+            <div><small>Estoque{% if rua_shell %} na carga{% endif %}</small><span><b data-qtd>{{ item.produto.quantidade|default_if_none:"—" }}</b> {{ item.produto.unidade_compra }}</span></div>
+            <div><small>Mínimo</small><span data-qtd>{{ item.produto.estoque_minimo|default_if_none:"—" }}</span></div>
+            <div><small>Vendido</small><span data-qtd>{{ item.vendas_atuais|default_if_none:"—" }}</span></div>
+            <div><small>Pedidos</small><span data-qtd>{{ item.pedidos_atuais|default_if_none:"—" }}</span></div>
+            <div><small>Sugestão</small><span data-qtd>{{ item.quantidade_sugerida }}</span></div>
+            <div><small>Desejado</small><span data-qtd>{{ item.quantidade_final }}</span></div>
+            <div><small>Preço lista</small><span data-real>{{ item.preco_compra }}</span></div>
+            <div><small>Subtotal</small><span data-real>{{ item.total }}</span></div>
           </div>
           <div class="lista-ver-historico-mobile" data-lista-ver-historico>
             <button type="button" class="lista-ver-historico-toggle" data-lista-ver-historico-toggle aria-expanded="false">Ver últimas compras</button>
@@ -1220,4 +1207,5 @@
   })();
 </script>
 
+{% include "estoque/includes/listas_compactas.html" %}
 {% endblock %}

@@ -16,7 +16,7 @@ from .rua_compartilhados import LeitorPaginas
 
 BASE=('/modo-rua/shell/','/static/offline/core.js','/static/offline/rua-store.js','/static/offline/rua-descarga.js',
       '/static/offline/rua-conteudo.js',
-      '/static/offline/rua.js','/static/offline/rua.css','/static/offline/rua-dados.js',
+      '/static/offline/rua-listas.js','/static/offline/rua.js','/static/offline/rua.css','/static/offline/rua-dados.js',
       '/static/offline/rua-operacional.js','/static/offline/rua-operacional.css',
       '/static/estoque/oportunidades-comerciais.js','/static/offline/rua-pedidos.js',
       '/static/offline/rua-pedidos-ui.js','/static/offline/rua-recebimentos-core.js',
@@ -89,7 +89,7 @@ def _validar_destinos(data,pares,cache=None):
                     raise ValueError('Comprovante offline exige o endereço da conferência individual.')
                 locacao=tarefa or re.fullmatch(r'/locacoes/(?:\d+/|checklist-operacional/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)?',path)
             principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'}
-            compras=re.fullmatch(r'/compras/listas-fornecedor/(?:\d+/ver/)?',path)
+            compras=path=='/compras/sugestao-fornecedor/' and origem.startswith('/compras/') or re.fullmatch(r'/compras/listas-fornecedor/(?:\d+/ver/)?',path)
             if not (entrega or nota or pedido or locacao or principal or compras):cache[key]=None;continue
             if path not in paginas:raise ValueError('Destino de consulta ausente da carga: '+path)
             cache[key]=path

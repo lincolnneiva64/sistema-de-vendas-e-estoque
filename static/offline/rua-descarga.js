@@ -1,14 +1,15 @@
 import {repository,current,ACTIVE,isPending,announce,unloadedKey} from './rua-store.js';
 import {commandOf,hash} from './core.js';
 import {key as orderKey} from './rua-pedidos.js';
-const types=new Set(['modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega']);
+const types=new Set(['modo_rua.lista','modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega']);
 const same=(o,a)=>o.actor_id===a.actor_id&&o.device_id===a.device_id&&o.environment_id===a.environment_id;
 async function freeze(repo,op,a){
+ if(op.type==='modo_rua.lista'&&await hash(op.payload)!==op.fingerprint)throw Error('Lista local divergente. Confira os dados salvos.');
  const command=op.comando_descarga||commandOf(op),digest=await hash(command);let failure;
  await repo.transaction(['operations','snapshots'],true,(tx,done)=>{
   const s=tx.objectStore('operations');s.get(op.operation_id).onsuccess=e=>{
    const row=e.target.result;
-   if(!row||row.fingerprint!==op.fingerprint||row.nao_descarregar||!isPending(row)){failure=Error('A fila mudou. Nenhum envio foi realizado; confira novamente.');tx.abort();return;}
+   if(row?.rascunho||!row||row.fingerprint!==op.fingerprint||row.nao_descarregar||!isPending(row)){failure=Error('A fila mudou. Nenhum envio foi realizado; confira novamente.');tx.abort();return;}
    s.put({...row,comando_descarga:command,hash_descarga:digest});
    if(op.type==='modo_rua.pedido'){
     const key=orderKey(a,op.aggregate_id);tx.objectStore('snapshots').get(key).onsuccess=e=>{if(e.target.result)tx.objectStore('snapshots').put({...e.target.result,comando_descarga:command});};
@@ -47,9 +48,11 @@ export async function unload(progress=()=>{},expectedActor=''){
   const a=storedActive||{actor_id:identity.actor_id,environment_id:identity.environment_id,device_id:device.id,carga_id:null};
   if(identity.actor_id!==a.actor_id||identity.environment_id!==a.environment_id||device.id!==a.device_id)throw Error('Usuário, dispositivo ou ambiente diferente da carga.');
   const queue=(await repo.all('operations')).filter(o=>same(o,a)&&isPending(o)&&!o.nao_descarregar).sort((x,y)=>x.sequence-y.sequence);
-  const summary={confirmadas:0,pendentes:0,encerrado:false,conflitos:[],por_tipo:{pedidos:0,recebimentos:0,checklists:0}};
+  const summary={confirmadas:0,pendentes:0,encerrado:false,conflitos:[],listas:[],por_tipo:{pedidos:0,recebimentos:0,checklists:0}};
   for(const [index,op] of queue.entries()){
    progress({...summary,atual:index+1,total:queue.length,texto:'Descarregando '+(index+1)+' de '+queue.length+'…'});
+   if(op.conflito_lista){summary.conflitos.push(op.ultimo_erro_descarga+' Abra a lista para resolver.');continue;}
+   if(op.rascunho){summary.conflitos.push('Há uma lista em rascunho. Abra Consultar Listas por Fornecedor e salve ou descarte o rascunho.');continue;}
    if(!types.has(op.type)){summary.conflitos.push('Movimentação antiga ou não reconhecida preservada: '+op.operation_id);continue;}
    const all=await repo.all('operations');
    if((op.payload.depende_de||[]).some(id=>!all.some(o=>o.operation_id===id&&o.status==='confirmada'))){summary.conflitos.push('Aguardando confirmação da movimentação anterior: '+op.operation_id);continue;}
@@ -57,11 +60,14 @@ export async function unload(progress=()=>{},expectedActor=''){
     const command=await freeze(repo,op,a);
     const response=await fetch('/api/modo-rua/descarga/',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRFToken':identity.csrf_token,'X-Modo-Rua-Descarregar':'1'},body:JSON.stringify(command),signal:AbortSignal.timeout(60000)});
     const result=await response.json();
-    if(response.ok&&result.status==='confirmada'&&result.operation_id===op.operation_id&&result.hash===command.payload_hash&&Number.isInteger(result.record_id)&&result.record_id>0){await acknowledge(repo,op,result,a);summary.confirmadas++;summary.por_tipo[{'modo_rua.pedido':'pedidos','modo_rua.recebimento':'recebimentos','modo_rua.checklist_entrega':'checklists'}[op.type]]++;}
+    if(response.ok&&result.status==='confirmada'&&result.operation_id===op.operation_id&&result.hash===command.payload_hash&&Number.isInteger(result.record_id)&&result.record_id>0){await acknowledge(repo,op,result,a);summary.confirmadas++;if(op.type==='modo_rua.lista'){
+      summary.listas.push(result.record_id);
+      summary.por_tipo.listas=summary.listas.length;
+    }else summary.por_tipo[{'modo_rua.pedido':'pedidos','modo_rua.recebimento':'recebimentos','modo_rua.checklist_entrega':'checklists'}[op.type]]++;}
     else{
      const text=result.erro||result.mensagem||'Resposta sem confirmação inequívoca. Registro preservado.';
      summary.conflitos.push(op.type.replace('modo_rua.','')+' '+op.operation_id.slice(0,8)+': '+text);
-     await repo.transaction(['operations'],true,(tx,done)=>{const s=tx.objectStore('operations');s.get(op.operation_id).onsuccess=e=>{if(e.target.result?.status!=='confirmada')s.put({...e.target.result,ultimo_erro_descarga:text});done();};});
+     await repo.transaction(['operations'],true,(tx,done)=>{const s=tx.objectStore('operations');s.get(op.operation_id).onsuccess=e=>{if(e.target.result?.status!=='confirmada')s.put({...e.target.result,conflito_lista:op.type==='modo_rua.lista'&&response.status===409&&result.operation_id===op.operation_id&&result.hash===command.payload_hash,ultimo_erro_descarga:text});done();};});
      if(response.status>=500||[401,403].includes(response.status))break;
     }
    }catch(e){summary.conflitos.push('Confirmação não recebida: '+e.message+'. Tente Descarregar novamente; os identificadores serão preservados.');break;}

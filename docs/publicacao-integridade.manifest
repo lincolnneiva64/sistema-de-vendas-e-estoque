@@ -1,15 +1,24 @@
 {
-  "published_commit": "93587684b34eae8fc2451ac2f4c6142cee3b1ffb",
+  "published_commit": "76dcb307257b7b3cf1d3f6245ade7a8e2ae9e342",
   "reviewed_changes": {
-    "estoque/templates/estoque/compras_lista_fornecedor_ver.html": "72625cd24ab02adbd955a57efa5f637bf8cd0cee8ceb491be7eadb7b31318ab2",
-    "estoque/templates/estoque/compras_listas_fornecedor.html": "a544a546536eac410ba7ce722e92f0dcd9d718370e0af6682daaf3252e183eb2",
-    "estoque/templates/estoque/home.html": "4d19e4acf143f1306d0e03c104c182017dc9ea14dfbc89e5d7e217122d9b052f",
-    "estoque/views.py": "2c9a4d51c08caebdeac9e70b4edd3f26ea6b4758899467c511e412cb276c5091",
-    "offline/rua_compras.py": "5ef96c6e865a3a59bd6188b87b3346da89e2bdbd480a275f4cab7f7cce976642",
-    "offline/rua_paginas.py": "023e672a0dbf3924c7d87cb9fae4b845469a4cf2d31a0ca750dd882584296970",
-    "offline/rua_recursos.py": "a95d81e212f4fc2a5c0ca74e14ec8d816f4b7f9845f0068061ce1bcc98832bdb",
-    "offline/tests_compras_rua.py": "8c392770d85a6ff812b710e7f749a3a17ff1fdb2bf6c9660ad2e19d38826d854",
-    "offline/tests_modo_rua.py": "6a9dd2509339d89481da155f883ad43a99d7d6e4fcf537e9979ad3457fbc3ea2"
+    "estoque/templates/estoque/compras_lista_fornecedor_ver.html": "0ee0098a45e0752f5600ec5867ffadab0d27c35058c212529d3717ed69527b64",
+    "estoque/templates/estoque/compras_listas_fornecedor.html": "1de1ab77da2d12a170c0043c9661c7d3c7cbc9b3b2d7e33adc73df047b4da21b",
+    "estoque/templates/estoque/compras_sugestao_fornecedor.html": "9cc13573945c8a84f0b8b79b77919fabdc2e9b31510416ef3fbe90192732f743",
+    "estoque/templates/estoque/home.html": "ea404bbf1445023eae009d1cd97c086a04e3f27fb843dceca03c4186841e1e79",
+    "estoque/templates/estoque/includes/lista_fornecedor_produto_card.html": "84a073ea43414dbbb845628c4c2ef91dfeeb96ff594f5dd55e0cc0a8d9a99699",
+    "estoque/templates/estoque/includes/listas_compactas.html": "3f970f84da7b2361aab1abdd2523932b41b0f2b01d708f04be1860e59290b7ff",
+    "estoque/views.py": "431a7ee2c24e37c13499c24eb4fb005819e781e305234ba8706ba406e74afd87",
+    "offline/rua_compras.py": "ffa4d8822204df0d03a890f7666387e27faf8bce6b1cbcd5b105f48b1f39dd1b",
+    "offline/rua_descarga.py": "a2267cbd99427df72415a71483afc989a109b8d933182d73793c42f9a0fe3b3b",
+    "offline/rua_listas.py": "cad2ac60b93f46592483344c8c50f037f87b87f3c271d5e83f1085531cd72a66",
+    "offline/rua_paginas.py": "2e23cf905c67c1378fe0030ea277f2ef19fe8db9d5cda8b9c39ce92229e7c7be",
+    "offline/rua_recursos.py": "f6ae89b78b5ce808207cacbbaf50cfc82ff083a60ea0faf2a402f1445a0b45d8",
+    "offline/tests_compras_rua.py": "ede7ad65c2bde42bef0424f5ada4fb98a147e75b652b789aa92532711b7cf9de",
+    "offline/tests_listas_rua.py": "6b16a99bee7575864ecc7b3db4447cafc7acd9b9b89129cbb52e81780a9f813e",
+    "offline/tests_modo_rua.py": "63e867de8964f127da200a27bdc0115cedcf2d268c42ee0dd6590d3020bcd0a5",
+    "static/offline/rua-descarga.js": "df52a8ed2f69e8104df19926a336688d81dfb8a4527f357e54c160ddf7d990e2",
+    "static/offline/rua-listas.js": "d0a4e09b1ad23ee9b1743e24d9aaf3b8c0d37210da6c71fa88922f6758f57a84",
+    "static/offline/rua.js": "7b657abaf2d6fa5cb9bdd2580881fe3865d96165af077e37a37a62bf4adb227b"
   },
   "reviewed_deletions": {}
 }

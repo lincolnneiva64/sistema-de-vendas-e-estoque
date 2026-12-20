@@ -1672,6 +1672,7 @@ td.listas-fornecedor-total {
     <div class="listas-fornecedor-header-actions compras-cabecalho-acoes">
 {% if rua_shell %}
       <a class="listas-fornecedor-btn" href="/">Voltar ao estoque</a>
+      <a class="listas-fornecedor-btn primary" href="/compras/sugestao-fornecedor/">Nova Lista por Fornecedor</a>
       {% else %}      <a class="listas-fornecedor-btn compras-cabecalho-botao" href="{% url 'estoque:compras_lista' %}">Consultar Compras</a>
       <a class="listas-fornecedor-btn primary compras-cabecalho-botao compras-cabecalho-botao-principal" href="{% url 'estoque:sugestao_compra_fornecedor' %}">Nova Lista</a>{% endif %}
     </div>
@@ -1770,6 +1771,10 @@ td.listas-fornecedor-total {
   })();
   </script>{% endif %}
 
+  {% if rua_shell %}
+  <div id="listas-celular"></div>
+  <script type="module" src="/static/offline/rua-listas.js"></script>
+  {% endif %}
   <section class="listas-fornecedor-table-card">
     {% if listas or listas_mobile or listas_desktop %}
       {% if listas_desktop %}

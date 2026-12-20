@@ -8584,24 +8584,7 @@ def _quantidades_vendidas_por_produto_em_unidade_base(produto_ids, data_inicial,
         if not produto:
             continue
 
-        quantidade = Decimal(item.quantidade or 0)
-        unidade_item = _normalizar_unidade_estoque(item.unidade)
-        unidade_base = _normalizar_unidade_estoque(
-            produto.unidade_venda_1 or produto.unidade_compra
-        )
-        unidade_fracionada = _normalizar_unidade_estoque(produto.unidade_venda_2)
-        fator = Decimal(produto.fator_conversao or 0)
-
-        if (
-            unidade_item
-            and produto.vende_fracionado
-            and unidade_fracionada
-            and unidade_item == unidade_fracionada
-            and unidade_item != unidade_base
-            and fator > 0
-        ):
-            quantidade = quantidade / fator
-
+        quantidade = _quantidade_vendida_base(item, produto)
         totais[item.produto_id] = (
             totais.get(item.produto_id, Decimal("0.000")) + quantidade
         )
@@ -8610,6 +8593,27 @@ def _quantidades_vendidas_por_produto_em_unidade_base(produto_ids, data_inicial,
         produto_id: quantidade.quantize(Decimal("0.001"))
         for produto_id, quantidade in totais.items()
     }
+
+
+def _quantidade_vendida_base(item, produto):
+    quantidade = Decimal(item.quantidade or 0)
+    unidade_item = _normalizar_unidade_estoque(item.unidade)
+    unidade_base = _normalizar_unidade_estoque(
+        produto.unidade_venda_1 or produto.unidade_compra
+    )
+    unidade_fracionada = _normalizar_unidade_estoque(produto.unidade_venda_2)
+    fator = Decimal(produto.fator_conversao or 0)
+
+    if (
+        unidade_item
+        and produto.vende_fracionado
+        and unidade_fracionada
+        and unidade_item == unidade_fracionada
+        and unidade_item != unidade_base
+        and fator > 0
+    ):
+        quantidade = quantidade / fator
+    return quantidade
 
 
 def _quantidades_pedidos_abertos_por_produto_em_unidade_base(produto_ids, status_pedidos, produtos=None):
@@ -10535,6 +10539,15 @@ def compras_lista_fornecedor_ver(request, pk):
     )
     for item in itens_lista:
         item.historico_ultimas_compras = historico_compras_produtos.get(item.produto_id, [])
+    produtos = {i.produto_id: i.produto for i in itens_lista if i.produto_id}
+    pedidos = _quantidades_pedidos_abertos_por_produto_em_unidade_base(
+        list(produtos), [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL], produtos=produtos)
+    vendidos = _quantidades_vendidas_por_produto_em_unidade_base(
+        list(produtos), lista.data_inicio_periodo, lista.data_fim_periodo, produtos=produtos)
+    for item in itens_lista:
+        if item.produto_id:
+            item.pedidos_atuais = pedidos.get(item.produto_id, 0)
+            item.vendas_atuais = vendidos.get(item.produto_id, 0)
     return render(
         request,
         "estoque/compras_lista_fornecedor_ver.html",
@@ -11167,7 +11180,7 @@ def _lista_fornecedor_produto_payload(produto, fornecedor_id=None, item=None, pr
     quantidade = Decimal("0.000")
     total = Decimal("0.00")
     estoque_atual = dec_attr("quantidade", "0")
-    if estoque_atual == Decimal("0"):
+    if getattr(produto, "quantidade", None) is None:
         estoque_atual = dec_attr("estoque", "0")
     estoque_minimo = dec_attr("estoque_minimo", "0")
     vendido = Decimal("0")
@@ -11178,10 +11191,10 @@ def _lista_fornecedor_produto_payload(produto, fornecedor_id=None, item=None, pr
         preco_compra = item.preco_compra or preco_compra
         preco_unitario = item.preco_unitario or preco_unitario
         total = item.total or Decimal("0")
-        estoque_item = item.estoque_atual
-        if estoque_item not in (None, Decimal("0"), Decimal("0.000")):
-            estoque_atual = estoque_item
-        estoque_minimo = item.estoque_minimo or estoque_minimo
+        if getattr(produto, "quantidade", None) is None:
+            estoque_atual = item.estoque_atual
+        if getattr(produto, "estoque_minimo", None) is None:
+            estoque_minimo = item.estoque_minimo
         vendido = item.vendido_periodo or Decimal("0")
         pedidos = item.pedidos_abertos or Decimal("0")
 
@@ -11456,13 +11469,15 @@ def compras_lista_fornecedor_editar(request, pk):
             fator = Decimal("1")
 
         linhas_edicao.append({
+            "sugestao_original": item.quantidade_sugerida,
+            "estoque_historico": item.estoque_atual,
             "coleta_pego": (lista.coleta_mobile or {}).get("itens", {}).get(str(item.produto_id)) == "pego",
             "produto_id": item.produto_id,
             "produto": produto,
             "fator_conversao": fator,
             "sugestao": item.quantidade_final or item.quantidade_sugerida or Decimal("0"),
-            "estoque_atual": getattr(produto, "quantidade", None) or item.estoque_atual or Decimal("0"),
-            "estoque_minimo": item.estoque_minimo or Decimal("0"),
+            "estoque_atual": produto.quantidade if getattr(produto, "quantidade", None) is not None else item.estoque_atual,
+            "estoque_minimo": produto.estoque_minimo if getattr(produto, "estoque_minimo", None) is not None else item.estoque_minimo,
             "quantidade_vendida": Decimal(vendidos_por_produto_edicao.get(item.produto_id, Decimal("0.000")) or 0),
             "quantidade_pedidos_abertos": Decimal(pedidos_abertos_por_produto_edicao.get(item.produto_id, Decimal("0.000")) or 0),
             "unidade": item.unidade or produto.unidade_compra or produto.unidade_venda_1 or "",

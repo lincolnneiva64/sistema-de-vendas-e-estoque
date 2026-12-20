@@ -1765,7 +1765,7 @@ align-items: center;
           Fornecedores
         </a>
         <a
-          href="{% url 'estoque:sugestao_compra_fornecedor' %}"
+          {% if rua_shell and not compras_rua %}hidden{% else %}href="{% url 'estoque:sugestao_compra_fornecedor' %}"{% endif %}
           id="btnNovaListaFornecedorPainel"
           class="btn-acao-principal-painel"
         >

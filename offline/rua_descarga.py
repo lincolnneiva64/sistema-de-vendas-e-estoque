@@ -17,7 +17,9 @@ from .models import OperacaoSincronizacao
 from .services import COMMAND_KEYS, command_hash
 from .views import environment_id
 
-TIPOS={'modo_rua.pedido':('estoque.add_pedido',),
+from .rua_listas import salvar as _lista
+
+TIPOS={'modo_rua.lista':('estoque.view_produto',),'modo_rua.pedido':('estoque.add_pedido',),
        'modo_rua.recebimento':('estoque.add_recebimentocontareceber','estoque.change_contareceber','estoque.view_cliente','estoque.view_contareceber'),
        'modo_rua.checklist_entrega':('estoque.view_entregarota','estoque.change_entregachecklistitem')}
 PEDIDOS_TESTE={'8f7dfaea-8783-41b0-8482-8a750ccd6242','409b66fc-4431-4f43-a3c6-3a055d7d6ac2'}
@@ -35,6 +37,8 @@ def validar(data,user,environment):
         if not isinstance(cmd[key],str) or str(UUID(cmd[key]))!=cmd[key]:raise ValidationError('UUID inválido.')
     if cmd['actor_id']!=str(user.pk) or cmd['environment_id']!=environment:raise ValidationError('Usuário ou ambiente diferente da carga.')
     if cmd['type'] not in TIPOS or cmd['schema_version']!=1 or type(cmd['schema_version']) is not int:raise ValidationError('Tipo de movimentação não autorizado.')
+    if cmd['type']=='modo_rua.lista' and not (user.is_active and user.is_superuser):
+        raise PermissionError('Sem permissão para listas de compras.')
     if not user.has_perms(('offline.registrar_observacao',*TIPOS[cmd['type']])):raise PermissionError('Sem permissão para efetivar esta movimentação.')
     if not isinstance(cmd['aggregate_id'],str) or not 0<len(cmd['aggregate_id'])<=40:raise ValidationError('Identidade inválida.')
     if type(cmd['sequence']) is not int or not 0<cmd['sequence']<=9007199254740991:raise ValidationError('Sequência inválida.')
@@ -74,7 +78,7 @@ def processar(cmd,user):
     try:
         with transaction.atomic():
             deps=_dependencies(cmd,user)
-            result={'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
+            result={'modo_rua.lista':_lista,'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
     except (Conflito,ValueError,ValidationError,ObjectDoesNotExist) as exc:
         result={'status':'conflito','erro':str(exc),'mensagem':str(exc)}
     else:result={**result,'status':'confirmada'}

@@ -38,7 +38,7 @@ $('rua-unload')?.addEventListener('click',async()=>{
   const m=await import('./rua-descarga.js');
   const result=await m.unload(p=>status(p.texto,'processing'),actor);
   if(result.encerrado)resetMode();
-  status(result.confirmadas+' movimentação(ões) confirmada(s): '+result.por_tipo.pedidos+' pedido(s), '+result.por_tipo.recebimentos+' recebimento(s), '+result.por_tipo.checklists+' checklist(s). '+result.pendentes+' pendente(s).'+(result.encerrado?' Descarga concluída; Modo Rua encerrado.':' Modo Rua permanece ativo.')+(result.conflitos.length?'\n'+result.conflitos.join('\n'):''),result.pendentes?'error':'success');
+  status(result.confirmadas+' movimentação(ões) confirmada(s): '+result.por_tipo.pedidos+' pedido(s), '+result.por_tipo.recebimentos+' recebimento(s), '+result.por_tipo.checklists+' checklist(s). '+(result.listas.length?'Listas confirmadas: #'+result.listas.join(', #')+'. ':'')+result.pendentes+' pendente(s).'+(result.encerrado?' Descarga concluída; Modo Rua encerrado.':' Modo Rua permanece ativo.')+(result.conflitos.length?'\n'+result.conflitos.join('\n'):''),result.pendentes?'error':'success');
  }catch(e){status('Não foi possível concluir a descarga: '+e.message+' A carga e a fila foram preservadas.','error');}
  finally{busy=false;button.textContent='Descarregar Modo Rua';button.setAttribute('aria-busy','false');await pending();}
 });

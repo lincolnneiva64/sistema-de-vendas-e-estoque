@@ -221,7 +221,7 @@ def preparar_paginas(data,user,produtos,comum,environment):
     ativos=[c for c in clientes.values() if c.ativo]
     total_estoque=sum((p.quantidade or ZERO) for p in produtos.values())
     from .rua_compras import preparar_compras
-    compras_rua=preparar_compras(user,produtos,render)
+    compras_rua=preparar_compras(user,produtos,render,data,hoje)
     render('/','estoque/home.html',form=form,mostrar_ativos=True,total_produtos=len(produtos),compras_rua=compras_rua,
         produtos_ativos_count=len(produtos),produtos_inativos_count=0,ativos_param='1',
         zerado_count=sum(not p.quantidade for p in produtos.values()),criticos_count=sum(0<(p.quantidade or 0)<=(p.estoque_minimo or 0) for p in produtos.values()),

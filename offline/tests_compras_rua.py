@@ -147,9 +147,9 @@ class ComprasBrowser(Compras, StaticLiveServerTestCase):
                 tab.wait('document.querySelectorAll("[data-mobile-lista-id]").length===2')
                 for lista in (self.a,self.b):
                     tab.evaluate(f'document.querySelector(\'[data-mobile-lista-id="{lista.pk}"] a\').click();true')
-                    tab.wait('document.body.innerText.includes("8.125 KG")')
+                    tab.wait('document.body.innerText.includes("8,125 KG")')
                     tab.evaluate('document.querySelector("[data-lista-ver-historico-toggle]").click();true')
-                    tab.wait('document.body.innerText.includes("24.00")')
+                    tab.wait('document.body.innerText.includes("24,00")')
                     self.assertIn(lista.fornecedor.nome,tab.evaluate('document.body.innerText'))
                     tab.evaluate('document.querySelector(".lista-ver-actions a").click();true')
                     tab.wait('document.querySelectorAll("[data-mobile-lista-id]").length===2')

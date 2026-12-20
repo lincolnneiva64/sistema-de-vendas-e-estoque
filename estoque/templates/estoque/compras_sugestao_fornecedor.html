@@ -1,6 +1,25 @@
 {% extends 'estoque/base.html' %}
 {% block title %}{% if modo_edicao_lista %}Editar Lista por Fornecedor{% else %}Nova Lista por Fornecedor{% endif %}{% endblock %}
 {% block content %}
+{% if rua_shell %}
+<main id="lista-rua" class="compras-mobile">
+  <a href="/compras/listas-fornecedor/">‹ Listas por fornecedor</a>
+  <h1>Nova Lista por Fornecedor</h1>
+  <fieldset disabled>
+    <label>Fornecedor<select id="lr-fornecedor"><option value="">Escolha o fornecedor</option></select></label>
+    <label>Período de análise<select id="lr-periodo"></select></label>
+    <div id="lr-busca"><input type="search" aria-label="Buscar produto" placeholder="Buscar produto para acrescentar"><div></div></div>
+    <div id="lr-filtros"></div>
+    <div id="lr-itens"></div>
+  </fieldset>
+  <footer><div id="lr-total"></div><div role="status" id="lr-status">Abrindo lista…</div>
+    <button id="lr-salvar" disabled>Salvar lista no celular</button>
+    <button id="lr-descartar" hidden>Descartar rascunho</button>
+    <button id="lr-copia" hidden>Revisar como nova lista</button>
+  </footer>
+</main>
+<script type="module" src="/static/offline/rua-listas.js"></script>
+{% else %}
 {% include "estoque/includes/produto_sugestao_consulta_mobile.html" %}
 
 <style>
@@ -3864,6 +3883,7 @@
     card.dataset.naLista = "0";
     card.classList.remove("item-adicionado-lista");
     card.querySelector(".sugestao-mobile-produto").textContent = produto.nome;
+    card.querySelector(".lr-cadastro").textContent = "Cadastro R$ " + produto.preco_compra;
     const values = [produto.estoque_atual, produto.estoque_minimo, produto.quantidade_vendida,
                     produto.quantidade_pedidos_abertos, produto.unidade];
     card.querySelectorAll(".sugestao-mobile-value").forEach((el, i) => { el.textContent = values[i] || ""; });
@@ -6458,4 +6478,6 @@
 </script>
 
 {% include 'estoque/includes/calculadora.html' with atalho_calculadora='flutuante' tema_calculadora='vinho' %}
+{% endif %}
+{% include "estoque/includes/listas_compactas.html" %}
 {% endblock %}
