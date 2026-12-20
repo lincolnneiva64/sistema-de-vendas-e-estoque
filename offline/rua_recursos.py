@@ -89,7 +89,8 @@ def _validar_destinos(data,pares,cache=None):
                     raise ValueError('Comprovante offline exige o endereço da conferência individual.')
                 locacao=tarefa or re.fullmatch(r'/locacoes/(?:\d+/|checklist-operacional/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)?',path)
             principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'}
-            if not (entrega or nota or pedido or locacao or principal):cache[key]=None;continue
+            compras=re.fullmatch(r'/compras/listas-fornecedor/(?:\d+/ver/)?',path)
+            if not (entrega or nota or pedido or locacao or principal or compras):cache[key]=None;continue
             if path not in paginas:raise ValueError('Destino de consulta ausente da carga: '+path)
             cache[key]=path
             verificados.add(path)

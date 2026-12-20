@@ -7771,7 +7771,7 @@ def conferencia_estoque_corrigir(request, produto_id):
     return JsonResponse(_estado_conferencia_estoque_payload(resultado["produto"], usuario))
 
 
-def _ultimas_compras_produtos_para_lista_fornecedor(produto_ids, limite=3):
+def _ultimas_compras_produtos_para_lista_fornecedor(produto_ids, limite=3, *, limitar_no_banco=False):
     produto_ids_unicos = []
     vistos = set()
     for produto_id in produto_ids:
@@ -7795,6 +7795,18 @@ def _ultimas_compras_produtos_para_lista_fornecedor(produto_ids, limite=3):
         ])
         .order_by("produto_id", "-compra__data_compra", "-compra_id", "-id")
     )
+
+    if limitar_no_banco:
+        from django.db.models import Window
+        from django.db.models.functions import RowNumber
+
+        itens = itens.alias(posicao_compra=Window(
+            expression=RowNumber(), partition_by=['produto_id'],
+            order_by=['-compra__data_compra', '-compra_id', '-id'],
+        )).filter(posicao_compra__lte=limite).only(
+            'produto_id', 'compra_id', 'quantidade', 'unidade', 'preco_unitario',
+            'compra__data_compra', 'compra__fornecedor__nome',
+        )
 
     for item in itens:
         compras_produto = historicos.setdefault(item.produto_id, [])

@@ -1659,22 +1659,24 @@ td.listas-fornecedor-total {
 </style>
 
 <main class="listas-fornecedor-page"{% if request.user.is_authenticated %} data-consulta-atalhos{% endif %}>
-  {% include 'estoque/includes/atalhos_consultas.html' %}
+{% if not rua_shell %}  {% include 'estoque/includes/atalhos_consultas.html' %}{% endif %}
   {% for message in messages %}
     <p role="status" class="listas-fornecedor-mensagem {{ message.tags }}">{{ message }}</p>
   {% endfor %}
   <header class="listas-fornecedor-header">
     <div>
       <h1 class="listas-fornecedor-title">Consulta de Listas por Fornecedor</h1>
-      <p class="listas-fornecedor-subtitle">Consulte listas gravadas sem lancar compra, estoque ou financeiro.</p>
+      <p class="listas-fornecedor-subtitle">{% if rua_shell %}Listas sem compra vinculada. As finalizadas aparecem ao fim para consulta.</p>{% else %}Consulte listas gravadas sem lancar compra, estoque ou financeiro.</p>{% endif %}
     </div>
 
     <div class="listas-fornecedor-header-actions compras-cabecalho-acoes">
-      <a class="listas-fornecedor-btn compras-cabecalho-botao" href="{% url 'estoque:compras_lista' %}">Consultar Compras</a>
-      <a class="listas-fornecedor-btn primary compras-cabecalho-botao compras-cabecalho-botao-principal" href="{% url 'estoque:sugestao_compra_fornecedor' %}">Nova Lista</a>
+{% if rua_shell %}
+      <a class="listas-fornecedor-btn" href="/">Voltar ao estoque</a>
+      {% else %}      <a class="listas-fornecedor-btn compras-cabecalho-botao" href="{% url 'estoque:compras_lista' %}">Consultar Compras</a>
+      <a class="listas-fornecedor-btn primary compras-cabecalho-botao compras-cabecalho-botao-principal" href="{% url 'estoque:sugestao_compra_fornecedor' %}">Nova Lista</a>{% endif %}
     </div>
   </header>
-
+{% if not rua_shell %}
   <button
     type="button"
     class="listas-fornecedor-btn listas-fornecedor-filtros-toggle-mobile"
@@ -1766,7 +1768,7 @@ td.listas-fornecedor-total {
     atualizarRotulo();
     desktop.addEventListener("change", atualizarRotulo);
   })();
-  </script>
+  </script>{% endif %}
 
   <section class="listas-fornecedor-table-card">
     {% if listas or listas_mobile or listas_desktop %}
@@ -1822,7 +1824,7 @@ td.listas-fornecedor-total {
                   <td class="listas-fornecedor-fornecedor-cell">
                     {% if lista.fornecedor %}{{ lista.fornecedor.nome }}{% else %}-{% endif %}
                     <a class="listas-fornecedor-btn listas-fornecedor-mobile-abrir" href="{% url 'estoque:compras_lista_fornecedor_ver' lista.id %}">Ver</a>
-                      <a class="listas-fornecedor-btn listas-fornecedor-mobile-abrir" href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>
+{% if not rua_shell %}                      <a class="listas-fornecedor-btn listas-fornecedor-mobile-abrir" href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>{% endif %}
                   </td>
                   <td>{{ lista.data_lista|date:"d/m/Y" }}</td>
                   <td class="listas-fornecedor-total">R$ {{ lista.total_lista|floatformat:2 }}</td>
@@ -1835,7 +1837,7 @@ td.listas-fornecedor-total {
                   <td>
                     <div class="listas-fornecedor-acoes">
                       <a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista_fornecedor_ver' lista.id %}">Ver</a>
-                      <a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>
+{% if not rua_shell %}                      <a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>
                       {% if lista.status != "cancelada" %}<a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista_fornecedor_editar' lista.id %}?retorno_consulta={{ request.get_full_path|urlencode }}">Editar</a>{% endif %}
                       <a class="listas-fornecedor-btn" href="{% url 'estoque:compras_lista_fornecedor_detalhe' lista.id %}">Conferir</a>
                       <a class="listas-fornecedor-btn whatsapp" href="{% url 'estoque:compras_lista_fornecedor_whatsapp' lista.id %}" target="_blank" rel="noopener">Vendedor</a>
@@ -1844,7 +1846,7 @@ td.listas-fornecedor-total {
                           {% csrf_token %}
                           <button type="submit" class="listas-fornecedor-btn listas-fornecedor-btn-excluir">Cancelar</button>
                         </form>
-                      {% endif %}
+                      {% endif %}{% endif %}
                     </div>
                   </td>
                 </tr>
@@ -1856,7 +1858,7 @@ td.listas-fornecedor-total {
       {% else %}
       <div class="listas-fornecedor-empty listas-fornecedor-empty-desktop">Nenhuma lista encontrada nesta aba com os filtros selecionados.</div>
       {% endif %}
-      <div class="listas-fornecedor-mobile-cards" aria-label="Listas por fornecedor" data-mobile-modo="{% if mostrando_canceladas_mobile %}canceladas{% elif mostrando_historico_mobile %}historico{% else %}pendentes{% endif %}">
+      <div class="listas-fornecedor-mobile-cards" aria-label="Listas por fornecedor" data-mobile-modo="{% if rua_shell %}consulta{% elif mostrando_canceladas_mobile %}canceladas{% elif mostrando_historico_mobile %}historico{% else %}pendentes{% endif %}">
         {% if listas_mobile %}
           {% for lista in listas_mobile %}
             <article class="listas-fornecedor-mobile-card{% if lista.compra_gerada %} com-compra{% endif %}" data-mobile-lista-id="{{ lista.id }}">
@@ -1896,7 +1898,7 @@ td.listas-fornecedor-total {
 
             <div class="listas-fornecedor-mobile-acoes" aria-label="Acoes da Lista #{{ lista.id }}">
               <a class="listas-fornecedor-btn listas-fornecedor-mobile-action" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_ver' lista.id %}">Ver</a>
-                      <a class="listas-fornecedor-btn listas-fornecedor-mobile-action" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>
+{% if not rua_shell %}                      <a class="listas-fornecedor-btn listas-fornecedor-mobile-action" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Interno</a>
               {% if lista.status != "cancelada" %}<a class="listas-fornecedor-btn listas-fornecedor-mobile-action" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_editar' lista.id %}?retorno_consulta={{ request.get_full_path|urlencode }}">Editar</a>{% endif %}
               <a class="listas-fornecedor-btn listas-fornecedor-mobile-action whatsapp" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_whatsapp' lista.id %}" target="_blank" rel="noopener">Vendedor</a>
               <a class="listas-fornecedor-btn listas-fornecedor-mobile-action" data-mobile-action-feedback href="{% url 'estoque:compras_lista_fornecedor_detalhe' lista.id %}">Conferir</a>
@@ -1911,7 +1913,7 @@ td.listas-fornecedor-total {
                   {% csrf_token %}
                   <button type="submit" class="listas-fornecedor-btn listas-fornecedor-mobile-action listas-fornecedor-btn-excluir" data-mobile-action-feedback>Cancelar</button>
                 </form>
-              {% endif %}
+              {% endif %}{% endif %}
             </div>
           </article>
           {% endfor %}
@@ -3044,7 +3046,7 @@ td.listas-fornecedor-total {
 
 </style>
 
-<script>
+{% if not rua_shell %}<script>
 (function () {
   function textoCarregando(botao) {
     if (!botao || botao.dataset.loadingApplied === "1") return;
@@ -3141,7 +3143,7 @@ td.listas-fornecedor-total {
     definirAberta(true);
   }
 })();
-</script>
+</script>{% endif %}
 
 {% include 'estoque/includes/compras_cabecalho_estilos.html' %}
 {% endblock %}

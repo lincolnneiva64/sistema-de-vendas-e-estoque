@@ -360,7 +360,16 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
         with patch('django.utils.timezone.now',return_value=instante):
             with patch.object(rua_paginas,'preparar_paginas',original.preparar_paginas):
                 antes=rua.preparar(self.user,'testserver',uuid4())
-            depois=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
+            # Comparar primeiro a mesma cobertura da versão histórica, byte a byte.
+            with patch('offline.rua_compras.preparar_compras',return_value=False):
+                depois=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
+            atual=rua.preparar(self.user,'testserver',uuid4())
+            agrupada=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
+        self.assertEqual(set(atual['paginas']),set(antes['paginas'])|{'/compras/listas-fornecedor/'})
+        self.assertEqual(set(atual['paginas']),set(agrupada['paginas']))
+        normal=LeitorPaginas(atual);blocos=LeitorPaginas(agrupada)
+        for url in atual['paginas']:
+            self.assertEqual(normal.ler(atual['paginas'][url]),blocos.ler(agrupada['paginas'][url]),url)
         self.assertEqual(set(antes['paginas']),set(depois['paginas']))
         leitor_antes=LeitorPaginas(antes);leitor_depois=LeitorPaginas(depois)
         for url in antes['paginas']:

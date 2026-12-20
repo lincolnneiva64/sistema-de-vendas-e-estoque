@@ -1771,9 +1771,9 @@ align-items: center;
         >
           Nova Lista por Fornecedor
         </a>
-        <a href="{% url 'estoque:compras_listas_fornecedor' %}" id="btnConsultarListasFornecedorPainel" class="btn-acao-principal-painel">
+{% if not rua_shell or compras_rua %}        <a href="{% url 'estoque:compras_listas_fornecedor' %}" id="btnConsultarListasFornecedorPainel" class="btn-acao-principal-painel">
           Consultar Listas por Fornecedor
-        </a>
+        </a>{% endif %}
       </div>
     </section>
 
@@ -2080,6 +2080,19 @@ align-items: center;
           <span class="produto-inativo-badge">Inativo</span>
         {% endif %}
       </div>
+      {% if compras_rua %}
+      <details class="compras-rua">
+        <summary>Últimas compras</summary>
+        <div>Compra cadastrada: R$ {{ produto.preco_compra|floatformat:2 }} / {{ produto.unidade_compra }}</div>
+        {% if produto.vende_fracionado and produto.fator_conversao and produto.unidade_venda_2 %}
+          <div>1 {{ produto.unidade_compra }} = {{ produto.fator_conversao|floatformat:"-3" }} {{ produto.unidade_venda_2 }}</div>
+        {% endif %}
+        {% for compra in produto.compras_rua %}
+          <p>{% if forloop.first %}<strong>Última compra</strong> · {% endif %}{{ compra.data }} · {{ compra.fornecedor }}<br>
+          {{ compra.quantidade|floatformat:"-3" }} {{ compra.unidade }} · R$ {{ compra.preco|floatformat:2 }} por {{ compra.unidade }}</p>
+        {% empty %}Sem compras registradas.{% endfor %}
+      </details>
+      {% endif %}
     </td>
         <td class="produto-preco-v2" data-label="Compra">{% include 'estoque/includes/produto_card_preco.html' with rotulo="Compra" valor=produto.preco_compra fracionado=produto.preco_compra_fracionado %}</td>
         <td class="produto-preco-v2" data-label="Venda à vista">{% include 'estoque/includes/produto_card_preco.html' with rotulo="Venda à vista" valor=produto.preco_vista fracionado=produto.preco_vista_fracionado %}</td>

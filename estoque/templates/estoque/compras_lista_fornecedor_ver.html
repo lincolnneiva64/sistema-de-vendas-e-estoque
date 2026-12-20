@@ -324,12 +324,12 @@
   <header class="lista-ver-header">
     <h1 class="lista-ver-title">Lista por Fornecedor #{{ lista.id }}</h1>
     <p class="lista-ver-subtitle">
-      Visualizacao limpa da lista salva. Voce pode gerar uma compra em rascunho por aqui; estoque e financeiro so mudam ao finalizar a compra.
+{% if rua_shell %}Consulta da lista salva. Os preços da lista são os registrados na preparação da lista.{% else %}      Visualizacao limpa da lista salva. Voce pode gerar uma compra em rascunho por aqui; estoque e financeiro so mudam ao finalizar a compra.{% endif %}
     </p>
 
     <div class="lista-ver-actions">
       <a class="lista-ver-btn" href="{% url 'estoque:compras_listas_fornecedor' %}">Voltar</a>
-      {% if lista.status != "cancelada" %}
+{% if not rua_shell %}      {% if lista.status != "cancelada" %}
         <a class="lista-ver-btn" href="{% url 'estoque:compras_lista_fornecedor_editar' lista.id %}">Editar Lista</a>
       {% endif %}
       <a class="lista-ver-btn primary" href="{% url 'estoque:compras_lista_fornecedor_detalhe' lista.id %}">Conferir</a>
@@ -354,7 +354,7 @@
       <a class="lista-ver-btn whatsapp" href="{% url 'estoque:compras_lista_fornecedor_whatsapp' lista.id %}" target="_blank" rel="noopener">Enviar ao Vendedor</a>
       <a class="lista-ver-btn" href="{% url 'estoque:compras_lista_fornecedor_interno' lista.id %}" target="_blank" rel="noopener">Envio Interno</a>
       <a class="lista-ver-btn" href="{% url 'estoque:compras_lista_fornecedor_whatsapp' lista.id %}" target="_blank" rel="noopener">Imprimir</a>
-      <button type="button" class="lista-ver-btn" onclick="window.print()">Imprimir tela</button>
+      <button type="button" class="lista-ver-btn" onclick="window.print()">Imprimir tela</button>{% endif %}
     </div>
   </header>
 
@@ -379,7 +379,7 @@
     </div>
   </section>
 
-  <section class="lista-ver-card lista-ver-envio-interno-resumo">
+{% if not rua_shell %}  <section class="lista-ver-card lista-ver-envio-interno-resumo">
     <h2>Envio interno</h2>
     {% if ultimo_envio_interno %}
       <div class="lista-ver-envio-interno-grid">
@@ -414,7 +414,7 @@
         </a>
       </div>
     {% endif %}
-  </section>
+  </section>{% endif %}
 
   <section class="lista-ver-card">
     <div class="lista-ver-table-wrap">
@@ -478,7 +478,7 @@
             <th>Unid.</th>
             <th>Sug. Compra</th>
             <th>Qtd. Pedido</th>
-            <th>Pr. Unit.</th>
+            <th>{% if rua_shell %}Preço da lista{% else %}Pr. Unit.{% endif %}</th>
             <th>Total</th>
           </tr>
         </thead>
@@ -487,6 +487,12 @@
             <tr>
               <td>
                 <div>{% if item.produto %}{{ item.produto.nome }}{% else %}{{ item.nome_produto|default:"-" }}{% endif %}</div>
+                {% if rua_shell %}
+                {% if item.produto and not item.produto.excluido %}
+                  <div>Estoque na carga: {{ item.produto.quantidade|floatformat:"-3" }} {{ item.produto.unidade_compra }}</div>
+                  <div>Preço cadastrado: R$ {{ item.produto.preco_compra|floatformat:2 }} / {{ item.produto.unidade_compra }}</div>
+                {% else %}<div>Estoque indisponível</div>{% endif %}
+                {% endif %}
                 <div class="lista-ver-historico-desktop-acao">
                   <button
                     type="button"
@@ -497,8 +503,8 @@
                 </div>
               </td>
               <td>{{ item.unidade|default:"-" }}</td>
-              <td>{{ item.quantidade_sugerida|floatformat:2 }}</td>
-              <td>{{ item.quantidade_final|floatformat:2 }}</td>
+{% if rua_shell %}<td>{{ item.quantidade_sugerida|floatformat:"-3" }}</td>{% else %}              <td>{{ item.quantidade_sugerida|floatformat:2 }}</td>{% endif %}
+{% if rua_shell %}<td>{{ item.quantidade_final|floatformat:"-3" }}</td>{% else %}              <td>{{ item.quantidade_final|floatformat:2 }}</td>{% endif %}
               <td>R$ {{ item.preco_compra|floatformat:2 }}</td>
               <td>R$ {{ item.total|floatformat:2 }}</td>
             </tr>
@@ -543,6 +549,12 @@
           <div class="lista-ver-mobile-produto">
             <small>Produto</small>
             <strong>{% if item.produto %}{{ item.produto.nome }}{% else %}{{ item.nome_produto|default:"-" }}{% endif %}</strong>
+            {% if rua_shell %}
+                {% if item.produto and not item.produto.excluido %}
+                  <div>Estoque na carga: {{ item.produto.quantidade|floatformat:"-3" }} {{ item.produto.unidade_compra }}</div>
+                  <div>Preço cadastrado: R$ {{ item.produto.preco_compra|floatformat:2 }} / {{ item.produto.unidade_compra }}</div>
+                {% else %}<div>Estoque indisponível</div>{% endif %}
+                {% endif %}
           </div>
           <div class="lista-ver-mobile-grid">
             <div>
@@ -551,14 +563,14 @@
             </div>
             <div>
               <small>Sug. compra</small>
-              <span>{{ item.quantidade_sugerida|floatformat:2 }}</span>
+{% if rua_shell %}<span>{{ item.quantidade_sugerida|floatformat:"-3" }}</span>{% else %}              <span>{{ item.quantidade_sugerida|floatformat:2 }}</span>{% endif %}
             </div>
             <div>
               <small>Qtd. pedido</small>
-              <span>{{ item.quantidade_final|floatformat:2 }}</span>
+{% if rua_shell %}<span>{{ item.quantidade_final|floatformat:"-3" }}</span>{% else %}              <span>{{ item.quantidade_final|floatformat:2 }}</span>{% endif %}
             </div>
             <div>
-              <small>Preco unit.</small>
+{% if rua_shell %}<small>Preço da lista</small>{% else %}              <small>Preco unit.</small>{% endif %}
               <span>R$ {{ item.preco_compra|floatformat:2 }}</span>
             </div>
             <div class="lista-ver-mobile-total-item">
@@ -595,7 +607,7 @@
       Total da lista: R$ {{ lista.total_lista|floatformat:2 }}
     </div>
   </section>
-{% rodape_horarios lista %}
+{% if not rua_shell %}{% rodape_horarios lista %}{% endif %}
 </main>
 
 
@@ -1068,7 +1080,7 @@
   }
 </style>
 
-<div class="gerar-compra-modal-backdrop" id="modalGerarCompraLista" aria-hidden="true">
+{% if not rua_shell %}<div class="gerar-compra-modal-backdrop" id="modalGerarCompraLista" aria-hidden="true">
   <div class="gerar-compra-modal" role="dialog" aria-modal="true" aria-labelledby="modalGerarCompraListaTitulo">
     <div class="gerar-compra-modal-topo">
       <h3 id="modalGerarCompraListaTitulo">Criar compra em rascunho?</h3>
@@ -1086,9 +1098,9 @@
   </div>
 </div>
 
-<script>
+{% endif %}<script>
   (function () {
-    var modal = document.getElementById("modalGerarCompraLista");
+{% if not rua_shell %}    var modal = document.getElementById("modalGerarCompraLista");
     var btnCancelar = document.getElementById("btnCancelarGerarCompraLista");
     var btnConfirmar = document.getElementById("btnConfirmarGerarCompraLista");
     var formPendente = null;
@@ -1147,7 +1159,7 @@
       }
     });
 
-    function fecharHistoricosListaVerDesktop(exceto) {
+{% endif %}    function fecharHistoricosListaVerDesktop(exceto) {
       document.querySelectorAll("[data-lista-ver-historico-desktop-row]").forEach(function (linhaHistorico) {
         if (linhaHistorico === exceto) return;
         linhaHistorico.hidden = true;
