@@ -334,6 +334,11 @@ LOGGING = {
         },
     },
     "loggers": {
+        "django.vendas.online": {
+            "handlers": ["modo_rua_console"],
+            "level": "INFO",
+            "propagate": False,
+        },
         "offline.rua": {
             "handlers": ["modo_rua_console"],
             "level": "INFO",

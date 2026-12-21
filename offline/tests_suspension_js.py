@@ -41,7 +41,7 @@ const sale={operador:'Teste',data_venda:'2026-11-25',tipo_pagamento:'A prazo',cl
 let network=true,loseResponse=false,posts=0,lastCommand=null,lookup='encontrada',wrongUser=false;
 const bodies=[];
 const window={localSalesContext:{owner:'test-owner',actor_id:'local:test-owner',revision:''},salesOffline:{active:false},addEventListener(){},salesDraftBridge:{eligible:true,getData:()=>structuredClone(sale),error(){}},salesDraftResolve(){}};
-const navigator={serviceWorker:{register:async()=>({})},get indexedDB(){throw Error('IndexedDB forbidden')}};
+const navigator={locks:{request:async(k,f)=>f()},serviceWorker:{register:async()=>({})},get indexedDB(){throw Error('IndexedDB forbidden')}};
 const indexedDB={open(){throw Error('IndexedDB forbidden')}};
 const location={pathname:'/vendas/',search:'',assign(){}};
 const setInterval=()=>0,ensureSaleCosts=async()=>{};
@@ -56,7 +56,7 @@ async function fetch(url,options={}){
   if(loseResponse)throw Error('lost response');
   return reply({sucesso:true,venda_id:123,receipt:{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}});
  }
- if(url.startsWith('/api/vendas/online/'))return reply({...lastCommand,hash:lastCommand.payload_hash,lookup,receipt:lookup==='encontrada'?{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}:undefined});
+ if(url.startsWith('/api/vendas/online/'))return reply({...lastCommand,hash:lastCommand.payload_hash,lookup,server_time:new Date().toISOString(),receipt:lookup==='encontrada'?{operation_id:lastCommand.operation_id,hash:lastCommand.payload_hash,status:'confirmada',record_id:123,completed_at:new Date().toISOString()}:undefined});
  throw Error('unexpected request '+url);
 }
 '''
@@ -72,9 +72,9 @@ loseResponse=true;try{await window.onlineOnlySales.submit(sale)}catch(_){}
 if(!window.onlineOnlySales.pending||posts!==2)throw Error('unknown response unprotected');
 try{await window.onlineOnlySales.submit(sale)}catch(_){}
 if(posts!==2)throw Error('automatic repeat');
-if(timers[0].ms!==1500)throw Error('missing automatic recovery');
+if(window.localSalesContext ? timers[0].ms!==1500 : Math.abs(timers[0].ms-2000)>200)throw Error('missing automatic recovery');
 network=false;await timers.shift().fn();
-if(timers[0].ms!==3500||posts!==2)throw Error('invalid backoff');
+if((window.localSalesContext ? timers[0].ms!==3500 : Math.abs(timers[0].ms-2000)>200)||posts!==2)throw Error('invalid backoff');
 network=true;await timers.shift().fn();
 if(posts!==2||window.onlineOnlySales.pending.receipt.status!=='confirmada')throw Error('lookup failed or resent');
 window.onlineOnlySales.afterSuccess();

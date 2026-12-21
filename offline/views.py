@@ -1,4 +1,5 @@
 import json
+import logging
 from uuid import UUID
 from functools import wraps
 
@@ -216,7 +217,7 @@ def online_sale_result(request, operation_id):
         return JsonResponse({"erro": "Autentique-se para consultar a venda."}, status=401)
     if request.GET.get("type") != "criar_venda":
         return JsonResponse({"erro": "Consulta exclusiva de vendas."}, status=400)
-    return _operation_result(request, operation_id)
+    return _operation_result(request, operation_id, online=True)
 
 
 @require_POST
@@ -237,6 +238,44 @@ def sale_cost_preflight(request):
     return JsonResponse({'itens': items, 'referencia': 'atual'})
 
 
+sale_log = logging.getLogger("django.vendas.online")
+SALE_DECISIONS = {"retry", "delivered", "close"}
+
+
+def _decision_scope(request, operation_id, device, digest, decision):
+    return [str(operation_id), str(request.user.pk), environment_id(request), device, digest, decision]
+
+
+def _online_decision(request, command, closing):
+    """A confirmação é externa ao comando imutável e não serve para outro envio."""
+    from django.core import signing
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+    from zoneinfo import ZoneInfo
+
+    action = request.headers.get("X-Sale-Decision")
+    if action:
+        if action not in SALE_DECISIONS or closing != (action == "close"):
+            return {"lookup_only": True}
+        scope = _decision_scope(request, command["operation_id"], command["device_id"],
+                                command_hash(command), action)
+        try:
+            verified = signing.loads(request.headers.get("X-Sale-Confirmation", ""),
+                                     salt="vendas.decisao.v1", max_age=30)
+        except signing.BadSignature:
+            return {"lookup_only": True}
+        if verified != scope:
+            return {"lookup_only": True}
+        return {"delivered": True} if action == "delivered" else {}
+    created = parse_datetime(command["created_at"])
+    now = timezone.now()
+    belem = ZoneInfo("America/Belem")
+    if (not 0 <= (now - created).total_seconds() < 15
+            or created.astimezone(belem).date() != now.astimezone(belem).date()):
+        return {"lookup_only": True}
+    return {}
+
+
 @require_POST
 @never_cache
 def online_sale(request):
@@ -248,15 +287,51 @@ def online_sale(request):
     # Same authenticated actor as the ordinary sale; no pilot permission added.
     if not request.user.is_authenticated:
         return JsonResponse({"erro": "Autentique-se para gravar a venda."}, status=401)
-    if len(request.body) > 20000:
-        return JsonResponse({"erro": "Operacao muito grande."}, status=413)
+    from .services import InvalidSalePayload
+    online = request.headers.get("X-Online-Only") == "1"
+    if len(request.body) > 20100:
+        sale_log.warning("venda_online etapa=tamanho http=413")
+        return JsonResponse({"erro": "Venda muito grande. Revise a quantidade de itens."}, status=413)
+    stop = None
+    op_id = None
     try:
-        command = validate_command(json.loads(request.body), request.user, environment_id(request))
-        if command["type"] != "criar_venda" or "revisao" in command["payload"]:
+        raw = json.loads(request.body)
+        closing = online and isinstance(raw, dict) and set(raw) == {"encerrar_sem_gravar"}
+        if closing:
+            raw = raw["encerrar_sem_gravar"]
+            stop = ("encerrada_sem_venda", "Tentativa encerrada sem gravar venda.")
+        elif len(request.body) > 20000:
+            return JsonResponse({"erro": "Venda muito grande. Revise os itens."}, status=413)
+        if isinstance(raw, dict) and "operation_id" in raw:
+            op_id = UUID(str(raw["operation_id"]))
+        try:
+            command = validate_command(raw, request.user, environment_id(request))
+        except InvalidSalePayload as exc:
+            if not online:
+                raise
+            command = {k: v for k, v in raw.items() if k != "payload_hash"}
+            stop = stop or ("dados_invalidos", exc.messages[0])
+        if (command["type"] != "criar_venda" or not isinstance(command["payload"], dict)
+                or "revisao" in command["payload"]):
             raise ValidationError("Somente nova venda comum.")
-    except (ValueError, TypeError, ValidationError, OverflowError, UnicodeError):
-        return JsonResponse({"erro": "Comando de venda invalido."}, status=400)
-    receipt, status = process_operation(command, request.user)
+    except (ValueError, TypeError, ValidationError, OverflowError, UnicodeError) as exc:
+        sale_log.warning("venda_online id=%s etapa=validacao http=400 motivo=%s", op_id,
+                         exc.messages[0] if isinstance(exc, ValidationError) else type(exc).__name__)
+        return JsonResponse({"erro": "Identificação ou conteúdo inválido. Confira a sessão e os dados."}, status=400)
+    try:
+        options = _online_decision(request, command, closing) if op_id else {}
+        if stop:
+            options["sale_stop"] = stop
+        receipt, status = process_operation(command, request.user, **options)
+        sale_log.info("venda_online id=%s etapa=%s http=%s resultado=%s", op_id,
+                      "encerramento" if closing else "gravar", status, receipt.get("code", receipt.get("status")))
+        return JsonResponse(_sale_response(request, command, receipt), status=status)
+    except Exception as exc:
+        sale_log.error("venda_online id=%s etapa=processamento erro=%s", op_id, type(exc).__name__)
+        raise
+
+
+def _sale_response(request, command, receipt):
     result = {"receipt": receipt, "sucesso": receipt.get("status") == "confirmada"}
     if result["sucesso"]:
         from django.urls import reverse
@@ -264,16 +339,17 @@ def online_sale(request):
         from estoque.views import _separacao_venda_payload, _produtos_estoque_atualizados_payload
         sale = Venda.objects.get(pk=receipt["record_id"])
         result.update(venda_id=sale.pk, visualizar_url=reverse("estoque:venda_detalhe", args=[sale.pk]),
-                      mensagem=f"Venda #{sale.pk} gravada com sucesso.",
+                      mensagem=f"Venda #{sale.pk} gravada com sucesso." + (
+                          " Mercadoria já entregue." if receipt.get("ja_entregue") else ""),
                       separacao=_separacao_venda_payload(sale, request),
                       produtos_estoque_atualizados=_produtos_estoque_atualizados_payload(
                           [int(item["produto_id"]) for item in command["payload"]["itens"]]))
     else:
         result["mensagem"] = receipt.get("erro", "Venda nao confirmada.")
-    return JsonResponse(result, status=status)
+    return result
 
 
-def _operation_result(request, operation_id):
+def _operation_result(request, operation_id, *, online=False):
     """Read only: absence is not permission to change the original command."""
     expected = request.GET
     # Schema-independent guard: also backportable before the additive migration.
@@ -288,8 +364,23 @@ def _operation_result(request, operation_id):
         operation = OperacaoSincronizacao.objects.filter(operation_id=operation_id).first()
     except DatabaseError:
         return JsonResponse({"lookup": "indeterminada", "erro": "Consulta temporariamente indisponível. Operação preservada."}, status=503)
+    recovery = online and expected.get("recuperar") == "1"
+    if recovery:
+        from django.utils import timezone
+        failure = expected.get("falha")
+        if failure not in {"retomada", "timeout", "sem_resposta", "http_200", "http_400", "http_401",
+                           "http_403", "http_409", "http_413", "http_429", "http_500", "http_502", "http_503", "http_504"}:
+            failure = "outro"
+        sale_log.info("venda_online id=%s etapa=consulta localizado=%s origem=%s",
+                      operation_id, operation is not None, failure)
     if operation is None:
-        return JsonResponse({"lookup": "nao_encontrada", "operation_id": str(operation_id),
+        extra = {"server_time": timezone.now().isoformat()} if recovery else {}
+        decision = expected.get("decisao")
+        if recovery and decision in SALE_DECISIONS:
+            from django.core import signing
+            scope = _decision_scope(request, operation_id, expected.get("device_id"), expected.get("hash"), decision)
+            extra["confirmacao"] = signing.dumps(scope, salt="vendas.decisao.v1")
+        return JsonResponse({"lookup": "nao_encontrada", "operation_id": str(operation_id), **extra,
                              "hash": expected.get("hash")})
     compatible = (operation.origin == "authenticated" and operation.actor_id == request.user.pk
                   and operation.environment_id == environment_id(request)
@@ -313,7 +404,8 @@ def _operation_result(request, operation_id):
         closure = EncerramentoVendaOffline.objects.select_related('original').filter(original=operation).first()
     except (DatabaseError, ValidationError):
         return JsonResponse({"lookup": "indeterminada", "erro": "Vinculo de revisao indisponível."}, status=503)
-    return JsonResponse({"lookup": "encontrada", "operation_id": str(operation.operation_id),
+    extra = _sale_response(request, operation.comando, receipt) if recovery else {}
+    return JsonResponse({**extra, "lookup": "encontrada", "operation_id": str(operation.operation_id),
                          "hash": operation.payload_hash, "actor_id": str(operation.actor_id),
                          "environment_id": operation.environment_id, "type": operation.type,
                          "device_id": str(operation.device_id), "receipt": receipt, "revisions": chain,

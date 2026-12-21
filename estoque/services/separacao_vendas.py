@@ -497,6 +497,8 @@ def criar_ou_obter_separacao_venda(venda, usuario=None, responsavel=None):
                 venda_bloqueada = Venda.objects.select_for_update().get(pk=venda.pk)
                 if venda_bloqueada.cancelada:
                     raise ValueError("Venda cancelada nao pode ser enviada para separacao.")
+                if venda_bloqueada.eventos.filter(tipo_evento=Venda.EVENTO_ENTREGA_ANTERIOR).exists():
+                    raise ValueError("Mercadoria já entregue antes da gravação. Não enviar para separação.")
 
                 separacao = SeparacaoVenda.objects.filter(venda=venda_bloqueada).first()
                 if separacao:

@@ -105,6 +105,8 @@ def salvar(*, usuario, data, tipo, observacao, sequencia, post):
     vendas = {v.pk:v for v in m.Venda.objects.select_for_update().filter(pk__in=ids).order_by('pk')}
     if set(vendas) != ids or any(v.cancelada for v in vendas.values()):
         raise ErroPlanejamento('Há venda cancelada ou indisponível. Nenhuma rota foi alterada.')
+    if m.EventoVenda.objects.filter(venda_id__in=ids, tipo_evento=m.Venda.EVENTO_ENTREGA_ANTERIOR).exists():
+        raise ErroPlanejamento('A mercadoria desta venda já foi entregue antes da gravação.')
     # A mesma ordem é usada na gravação online/offline dos checklists.
     list(m.EntregaRotaItem.objects.select_for_update().filter(venda_id__in=ids).order_by('pk'))
     list(m.EntregaChecklistItem.objects.select_for_update().filter(rota_item__venda_id__in=ids).order_by('pk'))

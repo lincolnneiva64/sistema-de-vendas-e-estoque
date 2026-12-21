@@ -14,7 +14,7 @@ from pathlib import Path
 BRANCH = 'preparacao/publicacao-marco-zero'
 MANIFEST = 'docs/publicacao-integridade.manifest'
 SOURCE_DIRS = {'estoque', 'sistema', 'static', 'inventario', 'locacoes', 'offline', 'produtos', 'compat', 'tools'}
-SUITES = [
+BASE = [
     'estoque.tests_localidades_comerciais', 'estoque.tests_localidades_cobranca',
     'estoque.tests_localidades_copia_cobranca', 'estoque.tests_cobranca_whatsapp',
     'estoque.tests_copia_vendas_nota',
@@ -22,6 +22,41 @@ SUITES = [
     'estoque.tests_textos_clientes', 'sistema.tests_urls',
     'sistema.tests_publicacao_integridade',
 ]
+RUA = [
+    'offline.tests_modo_rua', 'offline.tests_compras_rua', 'offline.tests_listas_rua',
+    'offline.tests_descarga_rua', 'offline.tests_checklists_rua',
+    'offline.tests_recebimentos_rua', 'offline.tests_preparacao_rua',
+]
+VENDAS = [
+    'offline.tests_recuperacao_vendas', 'offline.tests_suspension_js', 'offline.tests_suspension',
+    'offline.tests_sale_creation.SaleCreationPostgreSQLTests',
+]
+SUITES = BASE + RUA + VENDAS
+ESSENCIAIS = [
+    'offline.tests_modo_rua.ModoRuaTests.' + nome for nome in (
+        'test_no_sql_bloqueia_consulta_implicita_na_renderizacao',
+        'test_carga_nota_alterada_depois_da_conferencia_fora_das_cinco',
+        'test_incremental_versoes_indiretas_remocao_e_escopo',
+        'test_historicos_sem_consultas_por_locacao_e_integridade_dos_destinos',
+    )
+] + [
+    'offline.tests_compras_rua.ComprasTests',
+    'offline.tests_listas_rua.ListasTests',
+    'offline.tests_descarga_rua.DescargaRuaTests.test_pedido_idempotente_concorrente_sem_estoque_ou_financeiro',
+    'offline.tests_recuperacao_vendas.RecoveryTests',
+    'offline.tests_suspension_js.SuspensionJavaScriptTests.test_envio_online_sem_fila_e_resposta_perdida',
+]
+
+
+def conferir_bateria(descobertos, resultado, obrigatorios):
+    if not obrigatorios or len(descobertos) != len(set(descobertos)) or set(descobertos) != obrigatorios:
+        faltantes = sorted(obrigatorios - set(descobertos))
+        novos = sorted(set(descobertos) - obrigatorios)
+        raise RuntimeError(f'Bateria divergente. Ausentes={faltantes}, novos={novos}. Revisar inventário.')
+    if (resultado.testsRun != len(obrigatorios) or resultado.skipped
+            or resultado.expectedFailures or not resultado.wasSuccessful()):
+        raise RuntimeError(f'Bateria incompleta ou com falha. Executados={resultado.testsRun}, '
+                           f'obrigatórios={len(obrigatorios)}, pulados={len(resultado.skipped)}')
 
 
 def git(root, *args):
@@ -213,7 +248,7 @@ def main(argv=None):
             [sys.executable, '-B', '-m', 'pip', 'check'],
             [sys.executable, '-B', '-W', 'error::RuntimeWarning', 'manage.py', 'check',
              '--settings=inventario.test_settings_confiabilidade', '--fail-level=WARNING'],
-            [sys.executable, '-B', '-m', 'inventario.validar_confiabilidade_postgresql', *SUITES],
+            [sys.executable, '-B', '-m', 'inventario.validar_confiabilidade_postgresql', '--gate-publicacao'],
         ]
         for command in commands:
             if subprocess.run(command, cwd=root).returncode:

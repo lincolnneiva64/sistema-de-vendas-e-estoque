@@ -22,6 +22,38 @@ fontes, tabelas, campos, migrations ou registros históricos.
 
 Registrado em 25/11/2026. Este documento não autoriza commit, push, deploy ou migration.
 
+## Regressões obrigatórias do Modo Rua e das vendas
+
+Durante o desenvolvimento, executar `venv\Scripts\python.exe -B -m inventario.validar_confiabilidade_postgresql --essencial`
+e os testes específicos da mudança. A bateria essencial usa parte dos mesmos testes
+da bateria completa. Não executá-la de novo como etapa adicional do gate.
+
+O gate de integridade executa `inventario.validar_confiabilidade_postgresql --gate-publicacao`
+em um PostgreSQL novo, com perfis temporários de navegador. A execução avulsa desse
+comando permite diagnosticar as regressões e não aprova a integridade da árvore ou do SHA.
+Instalar previamente Chrome e Edge e manter o histórico Git necessário à comparação
+da carga antiga. A falta de navegador ou do objeto Git bloqueia a aprovação.
+
+As seleções BASE, RUA e VENDAS estão em `tools/publicacao_integridade.py`.
+Conferir os identificadores individuais em `tools/testes_obrigatorios.txt` ao
+alterar testes. Revisar inclusões e renomeações individualmente. Um teste ausente,
+duplicado, pulado, com falha esperada ou inesperada, ou uma contagem executada
+divergente bloqueia o gate. Não regenerar o inventário para silenciar divergências.
+
+Manter nos relatórios as duas seções seguintes, incluindo testes, resultados,
+limitações, compatibilidade e riscos em cada uma.
+
+### INTEGRIDADE DO MODO RUA
+
+Informar preparação completa e incremental, integridade e renderização sem SQL,
+regressões das entregas e locações, navegação sem rede, históricos e bases anteriores,
+permissões, isolamento, rascunhos, pendências e descarga idempotente.
+
+### INTEGRIDADE DA RECUPERAÇÃO DAS VENDAS
+
+Informar recuperação por UUID, janela de reenvio, encerramento, concorrência,
+respostas tardias, continuidade de atendimento e efeitos de estoque e financeiro.
+
 ## Decisão
 
 Usar sempre a branch `preparacao/publicacao-marco-zero` para publicar. No notebook,

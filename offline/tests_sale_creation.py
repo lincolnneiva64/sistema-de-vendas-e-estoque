@@ -117,7 +117,15 @@ class SaleCreationTests(TestCase):
         self.assertEqual(sorted(MovimentoFinanceiro.objects.values_list("valor", flat=True)), [Decimal("8"), Decimal("12")])
         self.assertFalse(ContaReceber.objects.exists())
 
+    def use_family_customer(self):
+        from estoque.consumo_proprio import CLIENTES_CONSUMO_PROPRIO_IDS
+        family_id = min(CLIENTES_CONSUMO_PROPRIO_IDS)
+        if self.customer.pk != family_id:
+            Cliente.objects.filter(pk=self.customer.pk).update(id=family_id)
+        self.command["payload"]["cliente_id"] = str(family_id)
+
     def test_consumo_resposta_perdida_nao_duplica_despesa(self):
+        self.use_family_customer()
         sale = self.assert_replay("consumo_proprio")
         self.assertEqual(DespesaDiaria.objects.get(venda_origem=sale).valor, Decimal("20"))
         self.assertFalse(ContaReceber.objects.exists())
@@ -360,6 +368,7 @@ class SaleCreationTests(TestCase):
         self.assertEqual(MovimentoFinanceiro.objects.count(), 1)
 
     def test_falha_ao_confirmar_operacao_desfaz_despesa_e_catalogo(self):
+        self.use_family_customer()
         # Remove seeded catalogs only in this isolated test to exercise creation.
         CatalogoDespesa.objects.all().delete()
         self.catalogs_before = []

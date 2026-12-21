@@ -43,8 +43,9 @@ class EquivalenciaTests(SimpleTestCase):
   with override_settings(DEBUG=True):
    esperado=original.recursos(before,lambda:b'shell')
    atual=rua_recursos.recursos(after,lambda:b'shell')
-   # Recursos incorporados após c5289f7f: reconstrução e checklist parcial.
-   for url in ('/static/offline/rua-conteudo.js','/static/estoque/checklist-quantidades.js'):
+   # Recursos incorporados após c5289f7f, incluindo as listas de 55536249.
+   for url in ('/static/offline/rua-conteudo.js','/static/estoque/checklist-quantidades.js',
+               '/static/offline/rua-listas.js'):
     raw=original.arquivo(url)
     esperado.append(dict(url=url,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
    self.assertEqual(sorted(esperado,key=lambda r:r['url']),sorted(atual,key=lambda r:r['url']))

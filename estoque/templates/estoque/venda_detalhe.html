@@ -1994,7 +1994,9 @@
                         {% endfor %}
                     {% endif %}
 
-                    {% if request.GET.nota_atualizada != "1" and not venda.cancelada %}
+                    {% if not rua_shell and not venda.cancelada and venda.entregue_antes_da_gravacao %}
+                    <div class="nota-feedback">Mercadoria já entregue antes da gravação. Não separar novamente.</div>
+                    {% elif request.GET.nota_atualizada != "1" and not venda.cancelada %}
                     <div class="entrega-section">
                         <div class="entrega-header">
                             <h3 class="entrega-title">Separacao fisica</h3>

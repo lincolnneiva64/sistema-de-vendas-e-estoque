@@ -24,6 +24,10 @@ def command_hash(command):
     return hashlib.sha256(encoded).hexdigest()
 
 
+class InvalidSalePayload(ValidationError):
+    """Envelope verificado. A venda não pode ser executada."""
+
+
 def validate_command(data, user, environment, *, local_owner=None):
     if not isinstance(data, dict) or set(data) != COMMAND_KEYS | {"payload_hash"}:
         raise ValidationError("Formato de operacao invalido.")
@@ -55,10 +59,13 @@ def validate_command(data, user, environment, *, local_owner=None):
         if sale_local:
             from .local_sales import validate_payload
             validate_payload(payload)
-        else:
-            validate_sale_payload(payload)
         if data["payload_hash"] != command_hash(command):
             raise ValidationError("Hash do comando invalido.")
+        if sale_create:
+            try:
+                validate_sale_payload(payload)
+            except ValidationError as exc:
+                raise InvalidSalePayload(exc.messages) from exc
         return command
     expected = {"rota_id", "venda_id", "tarefa_status", "observacao"} if sale_note else {"locacao_id", "tarefa_status", "observacao"}
     if not isinstance(payload, dict) or set(payload) != expected:
@@ -78,12 +85,21 @@ def validate_command(data, user, environment, *, local_owner=None):
 
 
 @transaction.atomic
-def process_operation(command, user, *, local_owner=None):
+def process_operation(command, user, *, local_owner=None, sale_stop=None, lookup_only=False, delivered=False):
+    if sale_stop and (local_owner or command["type"] != SALE_OPERATION_TYPE or "revisao" in command["payload"]):
+        raise ValidationError("Encerramento exclusivo de venda online.")
     digest = command_hash(command)
     if local_owner and (command["type"] != "venda_local" or command["actor_id"] != "local:" + local_owner):
         raise ValidationError("Modalidade local invalida.")
     if not local_owner and command["type"] == "venda_local":
         raise ValidationError("Operacao local exige autorizacao propria.")
+    if lookup_only:
+        # Uma versão antiga pode recuperar o recibo, nunca iniciar uma gravação tardia.
+        operation = OperacaoSincronizacao.objects.select_for_update().filter(
+            operation_id=command["operation_id"]).first()
+        if operation is None:
+            return {"code": "retida", "erro": "Confira a venda e confirme a decisão antes de prosseguir."}, 409
+        return _existing_receipt(operation, command, user, local_owner, digest)
     # get_or_create uses the database UNIQUE constraint to arbitrate concurrent inserts.
     operation, created = OperacaoSincronizacao.objects.get_or_create(
         operation_id=command["operation_id"],
@@ -99,16 +115,26 @@ def process_operation(command, user, *, local_owner=None):
     )
     if not created:
         operation = OperacaoSincronizacao.objects.select_for_update().get(pk=operation.pk)
-        owner_matches = (operation.origin == "local" and operation.local_owner == local_owner) if local_owner else (operation.origin == "authenticated" and operation.actor_id == user.pk)
-        if not owner_matches or operation.payload_hash != digest or operation.comando != command:
-            return {"operation_id": command["operation_id"], "status": "conflito", "hash": digest,
-                    "code": "uuid_comando_divergente", "erro": "UUID ja utilizado com outro conteudo."}, 409
-        return operation.resultado, 409 if operation.status == "conflito" else 200
+        return _existing_receipt(operation, command, user, local_owner, digest)
+
+    if sale_stop:
+        # A mesma chave única arbitra encerramento e gravação, inclusive POST atrasado.
+        now = timezone.now()
+        code, error = sale_stop
+        receipt = {"operation_id": command["operation_id"], "hash": digest, "status": "conflito",
+                   "record_id": None, "completed_at": now.isoformat(), "conflict_kind": "tecnico",
+                   "code": code, "erro": error}
+        operation.status, operation.resultado = "conflito", receipt
+        operation.concluido_em, operation.erro = now, error
+        operation.save(update_fields=["status", "resultado", "concluido_em", "erro"])
+        return receipt, 409
 
     if local_owner:
         from .local_sales import execute_local_sale
         return _process_sale_creation(operation, command, user, digest, executor=execute_local_sale)
     if command["type"] == SALE_OPERATION_TYPE:
+        if delivered:
+            return _process_sale_creation(operation, command, user, digest, delivered=True)
         return _process_sale_creation(operation, command, user, digest)
 
     if command["type"] == "observacao_entrega_venda":
@@ -141,7 +167,16 @@ def process_operation(command, user, *, local_owner=None):
     return result, 200 if compatible else 409
 
 
-def _process_sale_creation(operation, command, user, digest, executor=None):
+def _existing_receipt(operation, command, user, local_owner, digest):
+    owner_matches = (operation.origin == "local" and operation.local_owner == local_owner) if local_owner else (
+        operation.origin == "authenticated" and operation.actor_id == user.pk)
+    if not owner_matches or operation.payload_hash != digest or operation.comando != command:
+        return {"operation_id": command["operation_id"], "status": "conflito", "hash": digest,
+                "code": "uuid_comando_divergente", "erro": "UUID ja utilizado com outro conteudo."}, 409
+    return operation.resultado, 409 if operation.status == "conflito" else 200
+
+
+def _process_sale_creation(operation, command, user, digest, executor=None, *, delivered=False):
     executor = executor or execute_sale
     revision = command["payload"].get("revisao")
     revision_error = None
@@ -184,6 +219,11 @@ def _process_sale_creation(operation, command, user, digest, executor=None):
     result = {"operation_id": command["operation_id"], "hash": digest,
               "status": "confirmada" if sale else "conflito",
               "record_id": sale.pk if sale else None, "completed_at": now.isoformat()}
+    if sale and delivered:
+        EventoVenda.objects.create(venda=sale, tipo_evento=sale.EVENTO_ENTREGA_ANTERIOR,
+            descricao="Recuperação confirmada pelo operador. Mercadoria já entregue antes da gravação.",
+            canal="sistema", usuario=user.get_username())
+        result["ja_entregue"] = True
     if sale is None:
         result["erro"] = error
         if revision_error:

@@ -40,6 +40,34 @@ Este arquivo é a fonte única das regras permanentes compartilhadas pelo Codex 
 
 **11. Reutilizar antes de criar.** Antes de implementar uma nova tela, editor, procedimento ou componente, identificar as funcionalidades existentes que já atendem à necessidade. Preferir reutilizá-las ou adaptá-las, preservando os fluxos conhecidos pelos funcionários. Criar uma interface nova somente quando houver necessidade comprovada que não possa ser atendida adequadamente pela existente.
 
+## Proteções permanentes do Modo Rua e das gravações
+
+Em toda alteração, avaliar o impacto direto e indireto no Modo Rua, inclusive
+em views, serviços, templates, componentes compartilhados, JavaScript, CSS,
+URLs, rotas, models, migrations, permissões, autenticação e consultas SQL.
+Rastrear dependências de vendas, pedidos, entregas, compras e listas por
+fornecedor, estoque, produtos, recebimentos, financeiro, checklists, locações,
+painel central, indicadores de pendências e demais fontes usadas pelo Modo Rua.
+Preservar carga completa e incremental, integridade, renderização sem SQL
+implícito, navegação sem rede, isolamento, compatibilidade de bases anteriores,
+rascunhos, pendências, descarga idempotente e vendas exclusivamente online.
+
+Gravações comerciais devem preservar a tentativa original até decisão segura.
+Recuperar automaticamente o resultado quando houver comunicação, conferir
+identidade e conteúdo e proteger todos os efeitos com idempotência transacional.
+Ausência em uma consulta ou timeout não prova que a gravação falhou. Respeitar
+decisões do funcionário, impedir repetições tardias e só confirmar encerramento
+após decisão do servidor. Preservar o próximo atendimento diante de respostas
+atrasadas. Aplicar a outros módulos somente mediante autorização específica.
+
+No desenvolvimento, usar a bateria essencial e testes pertinentes à mudança.
+Antes de qualquer publicação, executar pelo gate a bateria completa descrita
+em docs/git-publicacao.md. Falhas, omissões, testes pulados e dependências
+indisponíveis bloqueiam a publicação. Nunca reduzir o inventário para obter
+aprovação. Todo relatório de publicação deve conter as seções **INTEGRIDADE
+DO MODO RUA** e **INTEGRIDADE DA RECUPERAÇÃO DAS VENDAS**, cada uma com testes
+executados, resultados, limitações, compatibilidade e riscos identificados.
+
 ## Verificação obrigatória antes de preparar uma publicação
 
 Preservar os onze princípios acima. Manter o ciclo de desenvolvimento e testes locais, validação e aprovação do usuário, revisão e gate, commit e push autorizados e confirmação de que o mesmo SHA está Live no Render, conforme o procedimento existente. Respeitar autorizações e delegações já concedidas; quando o usuário assumir a confirmação Live, registrar essa confirmação como pendente até recebê-la. Seguir `docs/git-publicacao.md` e

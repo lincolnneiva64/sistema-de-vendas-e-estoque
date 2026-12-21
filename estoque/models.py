@@ -680,6 +680,12 @@ class Funcionario(models.Model):
 
 
 class Venda(models.Model):
+    EVENTO_ENTREGA_ANTERIOR = "recuperacao_mercadoria_entregue"
+
+    @property
+    def entregue_antes_da_gravacao(self):
+        return any(e.tipo_evento == self.EVENTO_ENTREGA_ANTERIOR for e in self.eventos.all())
+
     TIPO_PAGAMENTO_CONSUMO_PROPRIO = "consumo_proprio"
 
     WHATSAPP_NAO_ENVIADO = "nao_enviado"

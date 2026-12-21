@@ -8,6 +8,18 @@ from tools import publicacao_integridade as gate
 
 
 class IntegridadePublicacaoTests(SimpleTestCase):
+    def test_bateria_obrigatoria_rejeita_omissao_duplicacao_e_skip(self):
+        from unittest import TestResult
+        resultado = TestResult()
+        resultado.testsRun = 2
+        gate.conferir_bateria(['a', 'b'], resultado, {'a', 'b'})
+        for ids in (['a'], ['a', 'a'], ['a', 'b', 'b'], ['a', 'c']):
+            with self.assertRaises(RuntimeError):
+                gate.conferir_bateria(ids, resultado, {'a', 'b'})
+        resultado.skipped.append(('b', 'navegador ausente'))
+        with self.assertRaises(RuntimeError):
+            gate.conferir_bateria(['a', 'b'], resultado, {'a', 'b'})
+
     def setUp(self):
         self.directory = TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

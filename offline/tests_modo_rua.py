@@ -103,6 +103,19 @@ class Fixtures(Base):
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class ModoRuaTests(Fixtures,TransactionTestCase):
+    def test_no_sql_bloqueia_consulta_implicita_na_renderizacao(self):
+        from unittest.mock import patch
+        from . import rua
+
+        class TemplateComConsulta:
+            def render(self, contexto):
+                m.Produto.objects.exists()
+                return '<html></html>'
+
+        with patch('offline.rua_paginas.get_template', return_value=TemplateComConsulta()):
+            with self.assertRaisesRegex(RuntimeError, 'Consulta SQL implícita ao preparar'):
+                rua.preparar(self.user, 'testserver', uuid4(), agrupar=True)
+
     def test_calendario_belem_reuso_historico_e_referencia_independente(self):
         from datetime import datetime
         from types import SimpleNamespace

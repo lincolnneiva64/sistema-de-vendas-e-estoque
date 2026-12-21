@@ -85,10 +85,34 @@ def main():
         from .test_runner_confiabilidade import PostgreSQLSemMigrationsRunner
         labels = sys.argv[1:] or ["inventario.tests_ciclo_vida.CicloConcorrenciaTests",
                                  "inventario.tests_confiabilidade"]
+        runner = PostgreSQLSemMigrationsRunner
+        if labels == ['--essencial']:
+            from tools.publicacao_integridade import ESSENCIAIS
+            labels = ESSENCIAIS
+            print('Desenvolvimento essencial. Não aprova publicação.', flush=True)
+        elif labels == ['--gate-publicacao']:
+            from tools.publicacao_integridade import SUITES, conferir_bateria
+            from django.test.runner import iter_test_cases
+            labels = SUITES
+            inventario = Path(__file__).resolve().parents[1] / 'tools' / 'testes_obrigatorios.txt'
+            obrigatorios = set(inventario.read_text(encoding='utf-8').splitlines())
+
+            class GatePublicacao(PostgreSQLSemMigrationsRunner):
+                def run_suite(self, suite, **kwargs):
+                    ids = [test.id() for test in iter_test_cases(suite)]
+                    resultado = super().run_suite(suite, **kwargs)
+                    state.update(testes=resultado.testsRun, pulados=len(resultado.skipped))
+                    conferir_bateria(ids, resultado, obrigatorios)
+                    return resultado
+
+            runner = GatePublicacao
         with (root / "tests.log").open("w", encoding="utf-8") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-            result = PostgreSQLSemMigrationsRunner(verbosity=2, interactive=False).run_tests(labels)
+            result = runner(verbosity=2, interactive=False).run_tests(labels)
+        if runner is not PostgreSQLSemMigrationsRunner and (not state.get('testes') or state['migrations_executed']):
+            raise RuntimeError('Gate incompleto ou migration inesperada.')
         state.update(failures=result, port=port)
     except Exception:
+        result = 1
         import traceback
         (root / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
         print("Falha: detalhes em " + str(root / "error.log"), flush=True)
@@ -97,7 +121,7 @@ def main():
             from django.db import connections
             connections.close_all()
         if started:
-            command([binary / "pg_ctl.exe", "-D", data, "-m", "fast", "-w", "-t", "30", "stop"])
+            command([binary / "pg_ctl.exe", "-D", data, "-m", "fast", "-w", "-t", "120", "stop"])
             state["state"] = "stopped"
         (root / "validation.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
         if (root / "tests.log").exists():

@@ -1152,6 +1152,11 @@ select {
 .venda-gravada-bloco.visivel {
     display: flex;
 }
+#notaEntregueRecuperada[hidden],
+.venda-gravada-bloco:has(#notaEntregueRecuperada:not([hidden])) .venda-gravada-responsavel,
+.venda-gravada-bloco:has(#notaEntregueRecuperada:not([hidden])) #btnWhatsappSeparacaoVendaGravada {
+    display: none !important;
+}
 .venda-gravada-bloco .acao-venda-btn {
     display: inline-flex;
     align-items: center;
@@ -2721,6 +2726,7 @@ td:first-child {
             </span>
             </div>
             <div id="vendaGravadaBloco" class="venda-gravada-bloco acoes-venda-grupo" aria-label="Acoes de separacao">
+                <a id="notaEntregueRecuperada" class="acao-venda-btn secundaria" target="_blank" rel="noopener" hidden>Ver nota</a>
                 <label class="venda-gravada-responsavel" for="responsavelSeparacaoVendaGravada">
                     <span>Responsavel</span>
                     <select id="responsavelSeparacaoVendaGravada">
@@ -4045,6 +4051,7 @@ function abrirWhatsappSeparacaoVenda(telefone) {
 
 function mostrarBlocoVendaGravada(vendaId, visualizarUrl, mensagem, separacao) {
     if (!vendaGravadaBloco || !vendaId) return;
+    document.getElementById("notaEntregueRecuperada").hidden = true;
 
     vendaGravadaSeparacaoUrl = separacao?.url || "";
     vendaGravadaSeparacaoPublicUrl = separacao?.public_url || vendaGravadaSeparacaoUrl;
@@ -4070,6 +4077,7 @@ function mostrarBlocoVendaGravada(vendaId, visualizarUrl, mensagem, separacao) {
 
 function ocultarBlocoVendaGravada() {
     vendaGravadaBloco?.classList.remove("visivel");
+    document.getElementById("notaEntregueRecuperada").hidden = true;
     if (responsavelSeparacaoVendaGravada) {
         responsavelSeparacaoVendaGravada.disabled = false;
     }
@@ -8581,6 +8589,35 @@ atualizarTotalGeral();
 
 // A narrow bridge reuses the existing renderer without persisting HTML or finance.
 window.salesDraftBridge = {
+    nextCustomer() {
+        vendaConfirmadaNestaMontagem = false;
+        novaMontagemAposConfirmacao = false;
+        this.clear();
+        limparFechamentoVenda();
+        ocultarBlocoVendaGravada();
+        btnGravarVenda.disabled = false;
+        btnGravarVenda.textContent = "Gravar Venda";
+    },
+    recovered(retorno) {
+        vendaGravadaId = retorno.venda_id;
+        vendaGravadaUrl = retorno.visualizar_url || "";
+        vendaConfirmadaNestaMontagem = true;
+        atualizarEstoquesProdutosVenda(retorno.produtos_estoque_atualizados);
+        mostrarBlocoVendaGravada(vendaGravadaId, vendaGravadaUrl, retorno.mensagem, retorno.separacao);
+        if (retorno.receipt.ja_entregue) {
+            if (btnEnviarSeparacaoVendaGravada) {
+                btnEnviarSeparacaoVendaGravada.hidden = true;
+                btnEnviarSeparacaoVendaGravada.disabled = true;
+            }
+            if (responsavelSeparacaoVendaGravada) responsavelSeparacaoVendaGravada.disabled = true;
+            const nota = document.getElementById("notaEntregueRecuperada");
+            nota.href = vendaGravadaUrl;
+            nota.textContent = "Ver nota #" + vendaGravadaId;
+            nota.hidden = false;
+        }
+        limparVendaAposGravacao();
+        mostrarToastVenda(retorno.mensagem);
+    },
     getData: coletarDadosVenda,
     costsUpdated() {
         atualizarCustoMargemVenda();
