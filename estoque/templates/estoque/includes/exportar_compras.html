@@ -1,0 +1,67 @@
+<details id="exportar-compras">
+  <summary class="sugestao-btn sugestao-btn-secondary">EXPORTAR PARA COMPRAS</summary>
+  <div>
+    <button class="sugestao-btn sugestao-btn-secondary" type="button" value="fornecedor">Fornecedor selecionado</button>
+    <button class="sugestao-btn sugestao-btn-secondary" type="button" value="todos">Todos os produtos ativos</button>
+    <small role="status">Sem período informado, serão usados os últimos 30 dias.</small>
+  </div>
+</details>
+<style>
+  @media(min-width:861px){.sugestao-actions:has(#exportar-compras){align-items:flex-start}}
+  #exportar-compras {grid-column:1/-1;min-width:0}
+  #exportar-compras summary {cursor:pointer;text-align:center;list-style:none}
+  #exportar-compras summary::-webkit-details-marker {display:none}
+  #exportar-compras>div {display:grid;gap:6px;margin-top:6px}
+  #exportar-compras button:disabled {opacity:.6;cursor:default}
+  #exportar-compras small {max-width:32ch;white-space:normal}
+</style>
+<script>
+(() => {
+  const menu=document.getElementById('exportar-compras');
+  const status=menu.querySelector('small');
+  const buttons=menu.querySelectorAll('button');
+  let busy=false;
+  function atualizar(){
+    if(busy)return;
+    buttons[0].disabled=!document.getElementById('fornecedor').value;
+    status.textContent=document.getElementById('data_inicio').value?'O giro usará o período da tela.':'Sem período informado, serão usados os últimos 30 dias.';
+  }
+  menu.addEventListener('toggle',atualizar);
+  document.addEventListener('change',event=>{
+    if(menu.open && event.target.closest('#formSugestaoCompra'))setTimeout(atualizar,0);
+  });
+  menu.addEventListener('pointerenter',()=>{if(!busy)buttons[0].disabled=!document.getElementById('fornecedor').value;});
+  for(const button of buttons) button.addEventListener('click',async()=>{
+    if(busy)return;
+    const id=document.getElementById('fornecedor').value;
+    if(button.value==='fornecedor'&&!id){status.textContent='Selecione o fornecedor na lista.';return;}
+    const params=new URLSearchParams({escopo:button.value});
+    if(button.value==='fornecedor')params.set('fornecedor',id);
+    for(const campo of ['periodo','data_inicio','data_fim']){
+      const valor=document.getElementById(campo).value;
+      if(valor)params.set(campo,valor);
+    }
+    busy=true;
+    buttons.forEach(b=>b.disabled=true);
+    status.textContent='Preparando arquivo Excel…';
+    try{
+      const r=await fetch("{% url 'estoque:exportar_compras' %}?"+params,{cache:'no-store'});
+      if(r.status===400){status.textContent='Confira o fornecedor e o período de vendas até hoje.';return;}
+      if(!r.ok||!r.headers.get('Content-Type')?.includes('spreadsheetml.sheet'))throw Error();
+      const url=URL.createObjectURL(await r.blob());
+      const a=document.createElement('a');
+      a.href=url;
+      a.download=r.headers.get('Content-Disposition').split('"')[1];
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      status.textContent='Arquivo gerado. Confira os downloads do navegador.';
+    }catch{
+      status.textContent='Não foi possível exportar. Confira a conexão e o acesso ao sistema.';
+    }finally{
+      busy=false;
+      buttons[0].disabled=!document.getElementById('fornecedor').value;
+      buttons[1].disabled=false;
+    }
+  });
+})();
+</script>

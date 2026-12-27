@@ -68,6 +68,8 @@ aprovação. Todo relatório de publicação deve conter as seções **INTEGRIDA
 DO MODO RUA** e **INTEGRIDADE DA RECUPERAÇÃO DAS VENDAS**, cada uma com testes
 executados, resultados, limitações, compatibilidade e riscos identificados.
 
+**Modo Rua.** Preservar a experiência operacional aprovada no sistema online, incluindo organização, controles, atalhos e fluxo de trabalho. Reutilizar componentes, estilos e estruturas existentes sempre que possível. Não redesenhar nem substituir uma interface aprovada ao adaptar funcionalidades para uso offline sem autorização expressa. Manter bloqueadas as ações que exigem o servidor.
+
 ## Verificação obrigatória antes de preparar uma publicação
 
 Preservar os onze princípios acima. Manter o ciclo de desenvolvimento e testes locais, validação e aprovação do usuário, revisão e gate, commit e push autorizados e confirmação de que o mesmo SHA está Live no Render, conforme o procedimento existente. Respeitar autorizações e delegações já concedidas; quando o usuário assumir a confirmação Live, registrar essa confirmação como pendente até recebê-la. Seguir `docs/git-publicacao.md` e

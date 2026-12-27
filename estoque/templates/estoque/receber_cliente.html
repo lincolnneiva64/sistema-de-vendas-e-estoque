@@ -1,5 +1,5 @@
 ﻿{% extends 'estoque/base.html' %}{% load horarios_documentos horarios_recebimentos %}
-{% load relatorios %}
+{% load relatorios static %}
 {% block title %}Receber do cliente{% endblock %}
 {% block content %}
 {% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
@@ -1940,6 +1940,10 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
       <div class="rc-pos-confirmacao-esquerda">
         <form method="post" id="formReceberCliente" {% if cliente %}action="{% url 'estoque:receber_cliente' cliente.id %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}"{% endif %}>
           {% csrf_token %}
+          {% if escopo_recebimento_online and not rua_shell %}
+            <input type="hidden" name="escopo_online" value="{{ escopo_recebimento_online }}">
+            <input type="hidden" name="operacao_online" value="{{ id_recebimento_online }}">
+          {% endif %}
           {% if pix_recebido_escolhido %}
             <input type="hidden" name="pix_recebido" value="{{ pix_recebido_escolhido.id }}">
           {% endif %}
@@ -2062,6 +2066,12 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
               {% endif %}
             </div>
             <div id="sobraRecebimentoCliente" class="rc-alert success" hidden></div>
+            {% if not rua_shell %}
+            <div id="estadoRecebimentoOnline" class="rc-alert" hidden>
+              <span role="status" aria-live="polite"></span>
+              <button type="button" class="rc-btn" hidden>Verificar recebimento</button>
+            </div>
+            {% endif %}
             <div id="destinoSobraCliente" class="rc-sobra-opcoes" hidden>
               <label class="rc-sobra-opcao" tabindex="-1">
                 <input id="destinoSobraTrocoCliente" type="radio" name="destino_diferenca" value="troco" {% if valores.destino_diferenca != "credito" %}checked{% endif %} tabindex="-1">
@@ -2874,6 +2884,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 })();
 </script>
 
+{% if not rua_shell %}<script src="{% static 'estoque/recebimento-online.js' %}" defer></script>{% endif %}
 <script>
 (function () {
   function initReceberClienteFinanceiro() {
@@ -3805,7 +3816,13 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         event.preventDefault();
       }
     }, listenerOptions);
+    const online = form && !window.ModoRua?.ativo
+      ? window.protegerRecebimentoOnline?.(form, confirmar, controller.signal, () => {
+          atualizarBotaoFormaPagamento();
+          calcularPrevia();
+        }) : null;
     form?.addEventListener("submit", async function (event) {
+      if (online?.pendente) { event.preventDefault(); return; }
       if (form.dataset.ruaSalvando === '1') { event.preventDefault(); return; }
       if (form.dataset.confirmado === "1") {
         if (window.ModoRua?.ativo) {
@@ -3825,13 +3842,11 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           }
           return;
         }
-        // One-shot navigation intent only; never changes the payment payload.
-        try {
-          sessionStorage.setItem("receberClienteAcoesRecibo", JSON.stringify({
-            origem: new URL(form.action, window.location.href).pathname,
-            criadoEm: Date.now()
-          }));
-        } catch (_) { /* Storage unavailable: preserve normal submission. */ }
+        event.preventDefault();
+        form.dataset.confirmado = "";
+        if (online) await online.enviar();
+        else await abrirModalReceber({aviso:true, titulo:"Recebimento não enviado",
+          texto:"Reabra a tela para verificar a conexão e o acesso.", confirmar:"Entendi"});
         return;
       }
 

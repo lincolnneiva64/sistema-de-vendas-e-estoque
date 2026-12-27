@@ -246,12 +246,15 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         html = painel.content.decode()
         financeiro = html.split('aria-labelledby="produtos-nav-financeiro"', 1)[1].split('</section>', 1)[0]
         destino = reverse('estoque:relatorios_inicio')
-        self.assertIn('Relatórios Gerenciais', financeiro)
-        self.assertLess(financeiro.index('Resultado Gerencial'), financeiro.index('Relatórios Gerenciais'))
+        administracao = html.split('aria-labelledby="produtos-nav-admin"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('Relatórios Gerenciais', administracao)
+        self.assertIn('Resultado Gerencial', financeiro)
+        self.assertLess(html.index('Resultado Gerencial'), html.index('Relatórios Gerenciais'))
         for nome in ('painel_financeiro', 'painel_resultado_gerencial', 'contas_pagar', 'caixa_banco'):
             self.assertIn(reverse('estoque:' + nome), financeiro)
-        self.assertIn('href="' + destino + '"', financeiro)
+        self.assertIn('href="' + destino + '"', administracao)
         inicio = self.client.get(destino)
+        self.assertContains(inicio, reverse('estoque:relatorios_dot'), count=1)
         self.assertContains(inicio, reverse('estoque:relatorios_vendas'))
         self.assertEqual(self.client.get(reverse('estoque:relatorios_vendas')).status_code, 200)
 

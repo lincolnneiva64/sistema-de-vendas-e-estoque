@@ -535,16 +535,11 @@
                 </form>
             {% endif %}
             {% if pode_encerrar_pendencia %}
-                <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" class="form-encerrar-pendencia" onsubmit="return confirm('Encerrar a pendencia restante deste pedido? O historico sera preservado.');">
-                    {% csrf_token %}
-                    {% if voltar_proxima_cobranca_url %}
-                        <input type="hidden" name="next" value="{{ voltar_proxima_cobranca_url }}">
-                    {% endif %}
-                    <button type="submit" class="btn btn-encerrar-pendencia">Encerrar Pend&ecirc;ncia</button>
-                </form>
+                <a class="btn btn-encerrar-pendencia" href="#decisao-pedido">Revisar saldo</a>
             {% endif %}
         </div>
         
+        {% if pode_encerrar_pendencia %}{% include 'estoque/includes/pedido_decisao.html' %}{% endif %}
         <div class="aviso">
             <strong>ℹ️ Informação:</strong> Este é um pedido (intenção de venda futura). Não afeta estoque nem cria financeiro.
         </div>
@@ -654,7 +649,7 @@
                             <th>Unidade</th>
                             <th>Preço Unit.</th>
                             <th>Total</th>
-                            <th>Estoque</th>
+                            <th>Estoque no registro</th>
                             <th>Observação</th>
                         </tr>
                     </thead>
@@ -677,9 +672,9 @@
                                 <td data-label="Unidade">{{ item.unidade|default:"-" }}</td>
                                 <td data-label="Preco unit.">R$ {{ item.preco_unitario|floatformat:"2" }}</td>
                                 <td data-label="Total"><strong>R$ {{ item.valor_total|floatformat:"2" }}</strong></td>
-                                <td data-label="Estoque">
+                                <td data-label="Estoque no registro">
                                     <span {% if item.estoque_no_momento <= 0 %}class="estoque-zero"{% endif %}>
-                                        {{ item.estoque_no_momento }}
+                                        {{ item.estoque_no_momento|default_if_none:"—" }}
                                     </span>
                                 </td>
                                 <td data-label="Observacao">{{ item.observacao|default:"-" }}</td>
@@ -719,6 +714,17 @@
             </div>
         </div>
 
+        {% if historico_comercial %}
+        <details class="card" style="padding:12px;overflow-wrap:anywhere">
+            <summary style="cursor:pointer">Histórico do saldo comercial</summary>
+            {% for evento in historico_comercial %}
+                <p>{{ evento.quando|date:"d/m/Y H:i" }} · {{ evento.usuario }} · {{ evento.acao }}
+                {% if evento.revisao %} · Revisão {{ evento.revisao }}{% endif %}
+                {% if evento.venda %} · Venda #{{ evento.venda }} (faturamento, entrega conferida separadamente){% endif %}
+                {{ evento.motivo }}</p>
+            {% endfor %}
+        </details>
+        {% endif %}
         {% if pendencias_encerradas %}
             <div class="card">
                 <div class="card-titulo">Pend&ecirc;ncias Encerradas</div>
@@ -735,7 +741,7 @@
                     <tbody>
                         {% for pendencia in pendencias_encerradas %}
                             <tr>
-                                <td data-label="Produto">{{ pendencia.produto_nome }}</td>
+                                <td data-label="Produto">{{ pendencia.produto_nome }}{% if pendencia.motivo %}<br><small>{{ pendencia.motivo }}</small>{% endif %}</td>
                                 <td data-label="Quantidade">{{ pendencia.quantidade_formatada }}</td>
                                 <td data-label="Unidade">{{ pendencia.unidade|default:"-" }}</td>
                                 <td data-label="Total">R$ {{ pendencia.valor_total|floatformat:"2" }}</td>
@@ -777,13 +783,7 @@
                 </form>
             {% endif %}
             {% if pode_encerrar_pendencia %}
-                <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" class="form-encerrar-pendencia" onsubmit="return confirm('Encerrar a pendencia restante deste pedido? O historico sera preservado.');">
-                    {% csrf_token %}
-                    {% if voltar_proxima_cobranca_url %}
-                        <input type="hidden" name="next" value="{{ voltar_proxima_cobranca_url }}">
-                    {% endif %}
-                    <button type="submit" class="btn btn-encerrar-pendencia">Encerrar Pend&ecirc;ncia</button>
-                </form>
+                <a class="btn btn-encerrar-pendencia" href="#decisao-pedido">Revisar saldo</a>
             {% endif %}
         </div>
     </div>

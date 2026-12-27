@@ -1,0 +1,14 @@
+{% if pedido.itens_alerta %}
+<div class="saldo-comercial" style="white-space:normal;text-align:left;overflow-wrap:anywhere;line-height:1.45;font-size:14px;margin:6px 0">
+  <span style="display:inline-block;padding:3px 7px;border-radius:7px;{% if pedido.alerta == 'Revisar' %}background:#fee2e2;color:#991b1b{% elif pedido.alerta == 'Atenção' %}background:#fef3c7;color:#784600{% else %}background:#eef2f7;color:#334155{% endif %}">{{ pedido.alerta }} · {{ pedido.dias_pendentes }} dia{{ pedido.dias_pendentes|pluralize }} · {{ pedido.data_pedido|date:"d/m/Y" }}</span>
+  {% if pedido.revisao %}<strong> {% if pedido.revisar_hoje %}Revisão pendente desde{% else %}Revisão agendada para{% endif %} {{ pedido.revisao|date:"d/m/Y" }}</strong>{% endif %}
+  <details {% if detalhe %}open{% endif %}>
+    <summary style="cursor:pointer;color:#751931;font-weight:600">{{ pedido.itens_alerta|length }} produto{{ pedido.itens_alerta|length|pluralize }} · R$ {{ pedido.total|floatformat:2 }}{% if pedido.tem_disponivel %} · Mercadoria disponível{% endif %}</summary>
+    {% for i in pedido.itens_alerta %}
+      <div style="border-top:1px solid #ddd;padding:5px 0;color:#273444">{{ i.produto.nome|default:"Produto não identificado" }} · Pendente {{ i.quantidade|floatformat:"-3" }} {{ i.unidade }}<br>
+      {% if i.disponivel == None %}Estoque a conferir{% elif i.disponivel %}<strong style="color:#13643a">Disponível {{ i.disponivel|floatformat:"-3" }} {{ i.unidade }} · {% if i.disponivel == i.quantidade %}integral{% else %}parcial{% endif %}</strong>{% else %}Sem saldo livre na fila{% endif %}</div>
+    {% endfor %}
+    <small>Prioridade por data e número do pedido. Estimativa sem reserva.</small>
+  </details>
+</div>
+{% endif %}

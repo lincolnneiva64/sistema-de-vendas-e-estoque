@@ -1,0 +1,17 @@
+<header class="sugestao-header">
+    <div>
+      <h1 class="sugestao-title">{% if modo_edicao_lista %}Editar Lista por Fornecedor #{{ lista_edicao.id }}{% else %}Nova Lista por Fornecedor{% endif %}</h1>
+      <p class="sugestao-subtitle">{% if modo_edicao_lista %}Altere os itens da lista salva e grave novamente a mesma lista. Não gera compra, estoque nem financeiro.{% else %}Gere sugestao de reposicao com base nas vendas do periodo e no estoque minimo.{% endif %}</p>
+    </div>
+    <div class="sugestao-actions">
+      {% if rua_shell %}
+      <a id="lr-voltar" href="{% url 'estoque:compras_listas_fornecedor' %}" class="sugestao-btn sugestao-btn-secondary">‹ Voltar</a>
+      {% else %}
+      <a href="{% url 'estoque:compras_lista' %}" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-hidden">Consultar Compras</a>
+      {% endif %}
+      <a href="{% url 'estoque:compras_listas_fornecedor' %}" class="sugestao-btn sugestao-btn-secondary">Consultar Listas</a>
+      <a href="{% url 'estoque:sugestao_compra_fornecedor' %}{% if not rua_shell %}?nova=1{% endif %}" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-only">Nova Lista</a>
+      {% if not rua_shell %}<a href="{% url 'estoque:compras_nova' %}" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-hidden">Nova compra</a>{% if user.is_active and user.is_superuser %}
+      {% include 'estoque/includes/exportar_compras.html' %}{% endif %}{% endif %}
+    </div>
+  </header>

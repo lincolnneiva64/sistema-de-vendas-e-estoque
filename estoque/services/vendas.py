@@ -41,10 +41,11 @@ def criar_ou_atualizar_venda(*, usuario, dados):
     imports locais para evitar ciclo na carga dos módulos, sem duplicar regras.
     Erros inesperados propagam; rejeições mantêm status/mensagem existentes.
     """
+    from . import saldos_pedido as saldos
     from ..views import (
         _abrir_conta_receber_conversao_venda_a_prazo,
         _ajustar_movimentos_edicao_venda_a_vista,
-        _atualizar_saldo_pendente_pedido,
+
         _baixar_estoque_movimentos,
         _baixar_estoque_produto,
         _contexto_venda_quitada,
@@ -321,6 +322,7 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                     .get(pk=venda_em_edicao.pk, cancelada=False)
                 )
 
+                estado_pedido = saldos.preparar(saldos.origem(venda))
                 pagamento_antigo_imediato = _venda_pagamento_imediato(venda.tipo_pagamento)
                 pagamento_novo_imediato = _venda_pagamento_imediato(tipo_pagamento_venda)
                 conversao_prazo_para_vista = (
@@ -781,6 +783,7 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                 _recalcular_status_separacao_da_venda(venda, usuario,
                     identidades_antes=identidades_separacao_antes,
                     eventos_quantidade=eventos_quantidade_separacao)
+                saldos.reconciliar(estado_pedido, venda, usuario)
 
 
         except ValueError as exc:
@@ -811,6 +814,9 @@ def criar_ou_atualizar_venda(*, usuario, dados):
             itens_para_venda = itens_validados
             total_venda = total_calculado
             if pedido_origem:
+                if pedido_origem.cliente_id != getattr(cliente, 'pk', None):
+                    raise ValueError('O cliente não corresponde ao pedido.')
+                estado_pedido = saldos.preparar(pedido_origem)
                 itens_para_venda = []
                 total_venda = Decimal("0.00")
                 for item in itens_validados:
@@ -836,9 +842,6 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                                 preco_unitario=item['preco_unitario'], valor_total=valor, **snapshot))
                             total_venda += valor
                             produtos_estoque_atualizados_ids.add(produto_bloqueado.pk)
-                        if vendido < solicitado:
-                            pedido_pendencias_estoque.append(
-                                f"{produto_bloqueado.nome}: {Decimal(solicitado-vendido)/divisor} {item['unidade']}")
                         continue
                     quantidade_base, _unidade_base = _quantidade_estoque_para_unidade_base(
                         produto_bloqueado,
@@ -861,20 +864,19 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                     quantidade_vendida_base = min(quantidade_necessaria, estoque_disponivel)
                     quantidade_pendente_base = quantidade_necessaria - quantidade_vendida_base
 
+                    if quantidade_necessaria <= 0:
+                        raise ValueError('Quantidade abaixo da precisão do estoque. Confira a unidade.')
                     if quantidade_vendida_base > 0:
-                        if (
-                            item["unidade"]
-                            and produto_bloqueado.vende_fracionado
-                            and _normalizar_unidade_estoque(item["unidade"])
-                            == _normalizar_unidade_estoque(produto_bloqueado.unidade_venda_2)
-                            and Decimal(produto_bloqueado.fator_conversao or 0) > 0
-                        ):
-                            quantidade_vendida = (
-                                quantidade_vendida_base
-                                * Decimal(produto_bloqueado.fator_conversao or 0)
-                            ).quantize(Decimal("0.001"))
+                        # A baixa é em unidade base. Não reconverter a quantidade
+                        # pedida a partir de uma projeção arredondada.
+                        if quantidade_pendente_base == 0:
+                            quantidade_vendida = item["quantidade"]
                         else:
-                            quantidade_vendida = quantidade_vendida_base.quantize(Decimal("0.001"))
+                            quantidade_vendida, consumo = saldos.quantidade_atendivel(
+                                produto_bloqueado, item["unidade"], item["quantidade"], estoque_disponivel)
+                            quantidade_vendida_base = consumo.quantize(Decimal('.001'))
+                            if not quantidade_vendida or not quantidade_vendida_base:
+                                continue
                         valor_total_vendido = (quantidade_vendida * item["preco_unitario"]).quantize(Decimal("0.01"))
                         itens_para_venda.append({
                             "produto": produto_bloqueado,
@@ -899,25 +901,6 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                         )
                         identificar(produto_bloqueado.pk, estoque_disponivel, produto_bloqueado.quantidade, "venda")
                         produtos_estoque_atualizados_ids.add(produto_bloqueado.pk)
-
-                    if quantidade_pendente_base > 0:
-                        if (
-                            item["unidade"]
-                            and produto_bloqueado.vende_fracionado
-                            and _normalizar_unidade_estoque(item["unidade"])
-                            == _normalizar_unidade_estoque(produto_bloqueado.unidade_venda_2)
-                            and Decimal(produto_bloqueado.fator_conversao or 0) > 0
-                        ):
-                            quantidade_pendente = (
-                                quantidade_pendente_base
-                                * Decimal(produto_bloqueado.fator_conversao or 0)
-                            ).quantize(Decimal("0.001"))
-                        else:
-                            quantidade_pendente = quantidade_pendente_base.quantize(Decimal("0.001"))
-                        pendencia = f"{produto_bloqueado.nome}: {_formatar_quantidade(quantidade_pendente)}"
-                        if item["unidade"]:
-                            pendencia = f"{pendencia} {item['unidade']}"
-                        pedido_pendencias_estoque.append(pendencia)
 
                 if not itens_para_venda:
                     mensagem = (
@@ -990,14 +973,12 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                     _registrar_movimentos_venda_a_vista(venda, valores_origem_venda)
 
             if pedido_origem:
-                if pedido_pendencias_estoque:
-                    _atualizar_saldo_pendente_pedido(pedido_origem, itens_para_venda)
-                pedido_origem.status = (
-                    Pedido.STATUS_PARCIAL
-                    if pedido_pendencias_estoque
-                    else Pedido.STATUS_CONVERTIDO_EM_VENDA
-                )
-                pedido_origem.save(update_fields=["status", "atualizado_em"])
+                pendentes = saldos.reconciliar(estado_pedido, venda, usuario)
+                nomes = dict(Produto.objects.filter(pk__in=[i.produto_id for i, _ in pendentes])
+                             .values_list('pk', 'nome'))
+                pedido_pendencias_estoque = [
+                    f"{nomes.get(i.produto_id, 'Produto')}: {_formatar_quantidade(q)} {i.unidade}".strip()
+                    for i, q in pendentes]
                 if pedido_pendencias_estoque:
                     descricao_pedido_parcial = [
                         f"Venda gerada parcialmente a partir do Pedido #{pedido_origem.id}.",

@@ -1,8 +1,8 @@
 from django.urls import path
 from . import autorizacao_estoque
-from . import views
+from . import views, views_exportacao_compras
 from . import views_grupos_produtos
-from . import views_relatorios
+from . import views_relatorios, views_dot
 from . import views_carteira_clientes
 from . import views_vencimento_conta
 from . import views_associacoes_comerciais
@@ -22,6 +22,7 @@ urlpatterns = [
     path("relatorios/produtos/<int:produto_id>/", views_relatorios.produto, name="relatorios_produto"),
     path("relatorios/produtos/<int:produto_id>/comprador/notas/", views_relatorios.produto_comprador_notas, name="relatorios_produto_comprador_notas"),
     path("relatorios/produtos/<int:produto_id>/dia/", views_relatorios.produto_dia, name="relatorios_produto_dia"),
+    path("relatorios/dot/", views_dot.exportar, name="relatorios_dot"),
     path("relatorios/", views_relatorios.inicio, name="relatorios_inicio"),
     path("relatorios/vendas/", views_relatorios.vendas, name="relatorios_vendas"),
     path("relatorios/localidades/contas/<int:conta_id>/vencimento/", views_vencimento_conta.corrigir, name="conta_corrigir_vencimento"),
@@ -67,6 +68,7 @@ urlpatterns = [
     path("compras/revisao-precos/pendentes/", views.revisao_precos_posterior_pendentes, name="revisao_precos_posterior_pendentes"),
     path("compras/revisao-precos/salvar/", views.revisao_precos_posterior_salvar, name="revisao_precos_posterior_salvar"),
     path("compras/nova/produto-rapido/", views.compra_produto_rapido_nova, name="compra_produto_rapido_nova"),
+    path("compras/sugestao-fornecedor/exportar/", views_exportacao_compras.exportar_compras, name="exportar_compras"),
     path("compras/sugestao-fornecedor/", views.sugestao_compra_fornecedor, name="sugestao_compra_fornecedor"),
     path("compras/sugestao-fornecedor/whatsapp/", views.sugestao_compra_fornecedor_whatsapp, name="sugestao_compra_fornecedor_whatsapp"),
     path("compras/listas-fornecedor/", views.compras_listas_fornecedor, name="compras_listas_fornecedor"),

@@ -4619,6 +4619,7 @@
             }
 
             const formData = new FormData(formPedido);
+            {% if versao_saldo %}if (!ruaPedido) formData.set('versao_saldo', '{{ versao_saldo|escapejs }}');{% endif %}
             salvamentoEmAndamento = true;
             prepararBotoesSalvamento(botaoAcionado);
 

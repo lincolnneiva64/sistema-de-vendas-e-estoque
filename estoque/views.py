@@ -41,6 +41,7 @@ from .services.compras_origem_consulta import anotar_compras_listas_desktop, ano
 from .models import GrupoProdutoVinculado
 from .models import ParcelaCompra
 from .services.precos_vinculados import serializar_grupos, bloquear_catalogo, bloquear_produtos_precos, salvar_formulario_produto, proteger_precos_http, exigir_operador_precos
+from .services import saldos_pedido as saldos
 from .models import AjusteItemVendaQuitada, Categoria, CatalogoDespesa, CartaoCredito, Cliente, ContaFinanceira, ContaPagar, ContaReceber, CreditoCliente, DespesaDiaria, DespesaRotaConferencia, EmprestimoDivida, EmprestimoRapido, EntregaChecklistItem, EntregaRota, EntregaRotaItem, EventoVenda, EnvioListaCompraFornecedor, EnvioInternoListaCompraFornecedor, FechamentoRotaRecebimento, FaturaCartao, Fornecedor, FornecedorContato, FornecedorContatoTelefone, FornecedorDestinatarioLista, FornecedorDestinatarioRecente, Funcionario, MeioPagamento, MovimentoFinanceiro, MovimentacaoEstoqueManual, Compra, ItemCompra, LancamentoCartao, ItemListaCompraFornecedor, ItemPedido, ItemVenda, ItemVendaRemovido, ListaCompraFornecedor, OperacaoRecebimentoCliente, PagamentoContaPagar, PagamentoFaturaCartao, PagamentoEmprestimoDivida, ParcelaNotaListaCompraFornecedor, Pedido, PendenciaPedidoEncerrada, PixRecebido, Produto, ProdutoFornecedor, RecebimentoContaReceber, RegistroCobrancaCliente, ResolucaoVisitaFornecedor, SeparacaoVenda, SeparacaoVendaItem, Unidade, Venda
 from .utils_pix import OCR_RENDER_MODO_LEVE, analisar_comprovante_pix, analisar_comprovante_pix_google_vision
 from .services.fornecedor_contatos import (
@@ -1906,6 +1907,7 @@ def home(request):
             "produtos_incompletos_home": produtos_incompletos_home,
             "produtos_incompletos_home_qtd": produtos_incompletos_home_qtd,
             "mostrar_produtos_incompletos_home": mostrar_produtos_incompletos_home,
+            "pedidos_revisao_qtd": saldos.avisos_painel() if request.user.is_superuser else 0,
             "recibos_pendentes_qtd": recibos_pendentes_qtd,
 
             "produtos": produtos,
@@ -19026,6 +19028,16 @@ def receber_cliente_escolher(request):
 
 @ensure_csrf_cookie
 def receber_cliente(request, cliente_id):
+    from .services.recebimento_online import processar
+    if request.method == "POST" and (
+        "X-Recebimento" in request.headers or "operacao_online" in request.POST or "escopo_online" in request.POST
+    ):
+        return processar(request, cliente_id, _receber_cliente)
+    return _receber_cliente(request, cliente_id)
+
+
+def _receber_cliente(request, cliente_id, protegido=False):
+    from .services.recebimento_online import escopo
     carregamento_parcial = (
         request.method == "GET"
         and request.headers.get("X-Requested-With") == "XMLHttpRequest"
@@ -19340,6 +19352,8 @@ def receber_cliente(request, cliente_id):
                                 ),
                                 "comprovante_imagem_url": comprovante_url,
                             }
+                            if protegido:
+                                return operacao_recebimento.pk, ""
                             return redirect(
                                 reverse(
                                     "estoque:receber_cliente_confirmado",
@@ -19349,6 +19363,10 @@ def receber_cliente(request, cliente_id):
                                     },
                                 )
                             )
+
+    if protegido:
+        avisos = list(messages.get_messages(request))
+        return None, str(avisos[-1]) if avisos else "Confira os dados do recebimento."
 
     contas_preview = [
         {
@@ -19403,6 +19421,8 @@ def receber_cliente(request, cliente_id):
     recebimentos_dia_url = _url_recebimentos_dia()
 
     contexto = {
+        "escopo_recebimento_online": escopo(request, cliente_id),
+        "id_recebimento_online": str(uuid4()),
         "cliente": cliente,
         "rota_filtro": rota_filtro,
         "rotas_opcoes": rotas_opcoes,
@@ -23060,40 +23080,6 @@ def _snapshot_item_venda_quantidade_atual(produto, quantidade, unidade):
     }
 
 
-def _atualizar_saldo_pendente_pedido(pedido, itens_vendidos):
-    vendidos_por_produto = {}
-    for item in itens_vendidos:
-        produto = item.get("produto")
-        if not produto:
-            continue
-        vendidos_por_produto[produto.pk] = (
-            vendidos_por_produto.get(produto.pk, Decimal("0.000"))
-            + Decimal(item.get("quantidade") or "0")
-        )
-
-    total_pendente = Decimal("0.00")
-    itens_pedido = pedido.itens.select_for_update().order_by("id")
-    for item_pedido in itens_pedido:
-        quantidade_vendida = vendidos_por_produto.get(item_pedido.produto_id, Decimal("0.000"))
-        if quantidade_vendida > 0:
-            quantidade_original = Decimal(item_pedido.quantidade or "0")
-            quantidade_restante = max(quantidade_original - quantidade_vendida, Decimal("0.000"))
-            vendidos_por_produto[item_pedido.produto_id] = max(
-                quantidade_vendida - quantidade_original,
-                Decimal("0.000"),
-            )
-            item_pedido.quantidade = quantidade_restante.quantize(Decimal("0.001"))
-            item_pedido.valor_total = (
-                item_pedido.quantidade * item_pedido.preco_unitario
-            ).quantize(Decimal("0.01"))
-            item_pedido.save(update_fields=["quantidade", "valor_total"])
-
-        total_pendente += Decimal(item_pedido.valor_total or "0")
-
-    pedido.total = total_pendente.quantize(Decimal("0.01"))
-    pedido.save(update_fields=["total", "atualizado_em"])
-
-
 def _devolver_estoque_item_removido(item_removido):
     if item_removido.estoque_devolvido or not item_removido.produto_id:
         return False
@@ -24659,6 +24645,8 @@ def venda_desfazer_remocao_item(request, pk, remocao_id):
         else:
             try:
                 with transaction.atomic():
+                    venda = Venda.objects.select_for_update().get(pk=venda.pk, cancelada=False)
+                    estado_pedido = saldos.preparar(saldos.origem(venda))
                     item_removido_locked = (
                         ItemVendaRemovido.objects.select_for_update()
                         .get(pk=item_removido.pk, venda=venda)
@@ -24761,6 +24749,7 @@ def venda_desfazer_remocao_item(request, pk, remocao_id):
                         canal="sistema",
                         usuario=venda.operador,
                     )
+                    saldos.reconciliar(estado_pedido, venda, request.user)
             except ValueError as exc:
                 messages.warning(request, str(exc))
                 return redirect(f"{detalhe_url}?desfazer_bloqueado=1#itens-removidos")
@@ -24937,10 +24926,12 @@ def venda_cancelar(request, pk):
                         conta_receber.observacao = observacao_conta
                         conta_receber.save(update_fields=["status", "valor_em_aberto", "observacao", "atualizado_em"])
 
+                    estado_pedido = saldos.preparar(saldos.origem(venda))
                     venda.cancelada = True
                     venda.cancelada_em = timezone.now()
                     venda.motivo_cancelamento = motivo
                     venda.save(update_fields=["cancelada", "cancelada_em", "motivo_cancelamento", "atualizado_em"])
+                    saldos.reconciliar(estado_pedido, venda, request.user)
                     _sincronizar_despesas_consumo_proprio(venda)
                     EntregaRotaItem.objects.filter(venda=venda).exclude(
                         status=EntregaRotaItem.STATUS_CANCELADA
@@ -27499,6 +27490,7 @@ def pedidos(request):
                 localidades.append(valor)
                 localidades_vistas.add(chave)
 
+    saldos.sinalizar(pedidos_lista)
     return render(request, "estoque/pedidos_lista.html", {
         "pedidos": pedidos_lista,
         "clientes": clientes,
@@ -27938,11 +27930,12 @@ def pedido_editar(request, pk):
         messages.warning(request, "Este pedido nao esta disponivel para edicao.")
         return redirect(_url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url))
 
+    versao_anterior = pedido.atualizado_em
     itens_pedido = list(pedido.itens.all())
     if pedido.status == Pedido.STATUS_PARCIAL:
         itens_editaveis, _total_pendente = _itens_pendentes_exibicao_pedido_parcial(pedido, itens_pedido)
     else:
-        itens_editaveis = itens_pedido
+        itens_editaveis = [i for i in itens_pedido if i.quantidade > 0]
     item_ids_editaveis = {item.id for item in itens_editaveis if item.id}
 
     sugestoes_cliente_id = request.GET.get("sugestoes_cliente_id")
@@ -27975,12 +27968,17 @@ def pedido_editar(request, pk):
                         status=400,
                     )
 
+                if (pedido.atualizado_em != versao_anterior or
+                        request.POST.get('versao_saldo', versao_anterior.isoformat()) != versao_anterior.isoformat()):
+                    raise ValueError("O pedido mudou. Atualize antes de editar.")
+                saldos.registrar(pedido, request.user, 'Editar', antes=saldos.fotografia(pedido.itens.all()),
+                                 data_original=pedido.data_pedido)
                 pedido.cliente = dados["cliente"]
                 pedido.data_pedido = dados["data_pedido"]
                 pedido.data_prevista_entrega = dados["data_prevista_entrega"]
                 pedido.operador = dados["operador"]
                 pedido.observacao = dados["observacao"] or None
-                ids_para_editar = None if pedido.status == Pedido.STATUS_ABERTO else item_ids_editaveis
+                ids_para_editar = item_ids_editaveis if (pedido.status == Pedido.STATUS_PARCIAL or len(itens_editaveis) != len(itens_pedido)) else None
                 _salvar_itens_pedido(pedido, dados["itens"], ids_para_editar)
                 pedido.save(
                     update_fields=[
@@ -28020,6 +28018,7 @@ def pedido_editar(request, pk):
         "operador_atual_habilitado": operador_atual_habilitado,
         "pedido": pedido,
         "pedido_modo_edicao": True,
+        "versao_saldo": pedido.atualizado_em.isoformat(),
         "pedido_itens_iniciais": [_item_pedido_inicial(item) for item in itens_editaveis],
         "pedido_url_salvar": reverse("estoque:pedido_editar", args=[pedido.id]),
         "pedido_next_url": pedido_next_url,
@@ -28050,6 +28049,7 @@ def pedido_cancelar(request, pk):
             messages.warning(request, "Este pedido nao esta disponivel para cancelamento.")
             return redirect(pedido_next_url or _url_detalhe_pedido_fluxo(pedido.pk))
 
+        saldos.registrar(pedido, request.user, 'Cancelar', antes=saldos.fotografia(pedido.itens.all()))
         pedido.status = Pedido.STATUS_CANCELADO
         pedido.save(update_fields=["status", "atualizado_em"])
 
@@ -28068,46 +28068,52 @@ def pedido_encerrar_pendencia(request, pk):
 
     with transaction.atomic():
         pedido = get_object_or_404(Pedido.objects.select_for_update(), pk=pk)
-        if pedido.status != Pedido.STATUS_PARCIAL:
-            messages.warning(request, "Apenas pedidos parciais com saldo pendente podem ter a pendencia encerrada.")
-            return redirect(_url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url))
+        destino = _url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url)
+        if pedido.status not in saldos.ATIVOS or request.POST.get('versao') != pedido.atualizado_em.isoformat():
+            messages.warning(request, 'O pedido mudou. Confira o saldo atualizado.')
+            return redirect(destino)
+        acao = request.POST.get('acao')
+        if acao == 'manter':
+            try:
+                revisao = date.fromisoformat(request.POST.get('revisao', ''))
+            except ValueError:
+                revisao = None
+            if not revisao or revisao <= saldos.hoje():
+                messages.warning(request, 'Informe uma data futura para revisão.')
+                return redirect(destino)
+            saldos.registrar(pedido, request.user, 'Manter', revisao=revisao)
+            pedido.save(update_fields=['atualizado_em'])
+            messages.success(request, 'Nova revisão agendada. O saldo permanece pendente.')
+            return redirect(destino)
 
-        itens_pendentes = list(
-            ItemPedido.objects.select_for_update()
-            .filter(pedido=pedido, quantidade__gt=Decimal("0.000"))
-            .order_by("id")
-        )
-        if not itens_pendentes:
-            messages.warning(request, "Este pedido parcial nao possui saldo pendente para encerrar.")
-            return redirect(_url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url))
-
+        motivo = request.POST.get('motivo', '').strip()
+        if acao != 'encerrar' or request.POST.get('confirmar') != 'sim' or not motivo or len(motivo)>500:
+            messages.warning(request, 'Confirme o encerramento e informe o motivo.')
+            return redirect(destino)
+        itens = list(pedido.itens.select_for_update().filter(quantidade__gt=0).order_by('id'))
+        alvo = request.POST.get('item')
+        finalizar = [i for i in itens if alvo == 'todos' or str(i.pk) == alvo]
+        if not finalizar:
+            messages.warning(request, 'Selecione um saldo pendente deste pedido.')
+            return redirect(destino)
+        saldos.registrar(pedido, request.user, 'Encerrar', motivo=motivo,
+                         encerrados=saldos.fotografia(finalizar), antes=saldos.fotografia(itens))
+        nomes = dict(Produto.objects.filter(pk__in=[i.produto_id for i in finalizar]).values_list('id','nome'))
         PendenciaPedidoEncerrada.objects.bulk_create([
-            PendenciaPedidoEncerrada(
-                pedido=pedido,
-                item_pedido=item,
-                produto=item.produto,
-                produto_nome=item.produto.nome if item.produto else "Produto nao identificado",
-                quantidade=Decimal(item.quantidade or 0).quantize(Decimal("0.001")),
-                unidade=item.unidade or "",
-                preco_unitario=Decimal(item.preco_unitario or 0).quantize(Decimal("0.01")),
-                valor_total=Decimal(item.valor_total or 0).quantize(Decimal("0.01")),
-            )
-            for item in itens_pendentes
-        ])
+            PendenciaPedidoEncerrada(pedido=pedido, item_pedido=i, produto_id=i.produto_id,
+                produto_nome=nomes.get(i.produto_id, 'Produto não identificado'), quantidade=i.quantidade,
+                unidade=i.unidade, preco_unitario=i.preco_unitario, valor_total=i.valor_total,
+                motivo=f'{request.user.get_username()} · {motivo}') for i in finalizar])
+        pedido.itens.filter(pk__in=[i.pk for i in finalizar]).update(quantidade=0, valor_total=0)
+        pedido.total = sum(i.valor_total for i in itens if i not in finalizar)
+        if len(finalizar) == len(itens):
+            pedido.status = Pedido.STATUS_ENCERRADO
+        pedido.save(update_fields=['total','status','atualizado_em'])
 
-        for item in itens_pendentes:
-            item.quantidade = Decimal("0.000")
-            item.valor_total = Decimal("0.00")
-            item.save(update_fields=["quantidade", "valor_total"])
-
-        pedido.total = Decimal("0.00")
-        pedido.status = Pedido.STATUS_ENCERRADO
-        pedido.save(update_fields=["total", "status", "atualizado_em"])
-
-    messages.success(request, f"Pendencia do Pedido #{pedido.id} encerrada com historico preservado.")
+    messages.success(request, f"Saldo selecionado do pedido #{pedido.id} encerrado com histórico preservado.")
     if pedido_next_url:
         return redirect(pedido_next_url)
-    return redirect(_url_detalhe_pedido_fluxo(pedido.id, pendencia_encerrada=1))
+    return redirect(_url_detalhe_pedido_fluxo(pedido.id))
 
 
 def _itens_pendentes_exibicao_pedido_parcial(pedido, itens_pedido):
@@ -28120,7 +28126,9 @@ def _itens_pendentes_exibicao_pedido_parcial(pedido, itens_pedido):
     # Pedidos parciais novos ja carregam o saldo pendente nos ItemPedido.
     # Este fallback atende pedidos parciais antigos desta etapa, que ficaram com
     # os itens originais apesar de uma venda parcial ja ter sido gravada.
-    if any(item.quantidade <= 0 for item in itens_pedido):
+    if (any(item.quantidade <= 0 for item in itens_pedido) or
+            saldos.registros([pedido.pk]).exclude(change_message__contains='"acao": "Manter"').exists() or
+            saldos.notas(pedido).exists()):
         return itens_positivos, total_positivo
 
     candidatos = (
@@ -28196,7 +28204,7 @@ def pedido_detalhe(request, pk):
         titulo_itens = "Itens pendentes do pedido"
         rotulo_total = "Total pendente"
     else:
-        itens_exibidos = itens_pedido
+        itens_exibidos = [i for i in itens_pedido if i.quantidade > 0] if pedido.status == Pedido.STATUS_ABERTO else itens_pedido
         total_exibido = pedido.total
         titulo_itens = "Itens do Pedido"
         rotulo_total = "Total do Pedido"
@@ -28221,7 +28229,10 @@ def pedido_detalhe(request, pk):
     )
     vender_pedido_url = f"{reverse('estoque:vendas')}?{urlencode({'pedido_id': pedido.id})}"
 
+    saldos.sinalizar([pedido])
     return render(request, "estoque/pedido_detalhe.html", {
+        "historico_comercial": saldos.historico(pedido),
+        "amanha": saldos.hoje()+timedelta(days=1),
         "pedido": pedido,
         "itens_exibidos": itens_exibidos,
         "total_exibido": total_exibido,
@@ -28229,7 +28240,7 @@ def pedido_detalhe(request, pk):
         "rotulo_total": rotulo_total,
         "pode_editar_pedido": pedido.status in [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL],
         "pode_cancelar_pedido": pedido.status in [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL],
-        "pode_encerrar_pendencia": pedido.status == Pedido.STATUS_PARCIAL and tem_saldo_pendente,
+        "pode_encerrar_pendencia": pedido.status in saldos.ATIVOS and tem_saldo_pendente,
         "pendencias_encerradas": pendencias_encerradas,
         "pedido_editado": request.GET.get("pedido_editado") == "1",
         "pedido_cancelado": request.GET.get("pedido_cancelado") == "1",

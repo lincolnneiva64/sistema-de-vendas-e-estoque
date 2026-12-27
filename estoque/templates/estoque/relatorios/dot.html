@@ -1,0 +1,104 @@
+{% extends 'estoque/relatorios/base.html' %}
+{% block relatorio %}
+<style>
+.dot-voltar {display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.dot-voltar a {background:#fff;border:1px solid #9bafc0;border-radius:8px;padding:11px 14px;color:#21445e;text-decoration:none;font-weight:700}
+.dot-voltar a:hover {background:#eaf3fa}
+#dot button:disabled {opacity:.6;cursor:wait}
+#dot-status {width:100%;min-width:0;box-sizing:border-box;display:flex;gap:14px;align-items:center;padding:18px;border-radius:12px;border:1px solid;line-height:1.4;overflow-wrap:anywhere}
+#dot-status[hidden], #dot [hidden] {display:none}
+#dot-status strong {display:block;font-size:clamp(17px,2vw,21px);font-weight:800;margin-bottom:4px}
+#dot-status small {display:block;font-size:15px;font-weight:600}
+#dot-status[data-estado="espera"] {background:#e4f2ff;border-color:#92c5f5;color:#114b86}
+#dot-status[data-estado="sucesso"] {background:#e4f8eb;border-color:#8bd6a9;color:#115a35}
+#dot-status[data-estado="erro"] {background:#ffeded;border-color:#efa2a2;color:#94211f}
+#dot-status .dot-icone {flex:none;display:grid;place-items:center;width:30px;height:30px;font-size:22px;font-weight:900;border:3px solid;border-radius:50%}
+#dot-status[data-estado="espera"] .dot-icone {border-right-color:transparent;animation:dot-girar .85s linear infinite}
+@keyframes dot-girar {to {transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#dot-status[data-estado="espera"] .dot-icone {animation:none}}
+@media(max-width:500px){#dot-status {padding:12px;gap:9px;align-items:flex-start}.dot-voltar a {padding:10px;font-size:14px}}
+</style>
+<h1>Exportar para a Dot</h1>
+<div class="dot-voltar">
+  <a href="{% url 'estoque:vendas' %}">← Voltar para Vendas</a>
+  <a href="{% url 'estoque:home' %}">Painel Central</a>
+</div>
+<p>Um arquivo ZIP com tabelas CSV e um guia de leitura. A planilha leve de compras continua disponível na sugestão por fornecedor.</p>
+<form class="relatorios-filtros" id="dot" method="get" action="{% url 'estoque:relatorios_dot' %}">
+  {{ form.non_field_errors }}
+  {% for campo in form %}
+    <div style="min-width:0;max-width:100%"><label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>
+  {% endfor %}
+  <button type="submit">Baixar ZIP</button>
+  <p id="dot-periodo" aria-live="polite"></p>
+  <div role="status" aria-live="polite" aria-atomic="true" id="dot-status" hidden>
+    <span class="dot-icone" aria-hidden="true"></span>
+    <div><strong></strong><small></small><span class="dot-info"></span></div>
+  </div>
+</form>
+<p><strong>Dados privados.</strong> Confira o destino antes de compartilhar. O pacote contém nomes, valores e saldos. O guia identifica os saldos atuais e a projeção de caixa, mesmo em consultas de períodos passados.</p>
+<p>Para arquivos menores, escolha um módulo. A validação histórica de margens pode levar mais tempo.</p>
+<script>
+(() => {
+  const form = document.getElementById('dot');
+  const status = document.getElementById('dot-status');
+  const btn = form.querySelector('button');
+  const textos = {
+    completo: 'Inclui todo o histórico disponível até hoje, com detalhes e resumos mensais. A geração pode demorar mais.',
+    padrao: 'Inclui hoje e os 89 dias anteriores, com resumos do mês atual e dos 11 anteriores.',
+    escolhido: 'Escolha as datas inicial e final. Os detalhes e resumos incluem as duas datas.'
+  };
+  function atualizar() {
+    const periodo = form.elements.periodo.value;
+    document.getElementById('dot-periodo').textContent = textos[periodo] + ' Horário de Belém.';
+    for (const campo of [form.elements.inicio, form.elements.fim]) {
+      campo.parentElement.hidden = campo.disabled = periodo !== 'escolhido';
+      campo.required = !campo.disabled;
+    }
+  }
+  function mostrar(estado, titulo, mensagem, arquivo='') {
+    status.dataset.estado = estado;
+    status.querySelector('.dot-icone').textContent = {espera:'', sucesso:'✓', erro:'!'}[estado];
+    status.querySelector('strong').textContent = titulo;
+    status.querySelector('small').textContent = arquivo;
+    status.querySelector('.dot-info').textContent = mensagem;
+    status.hidden = false;
+    status.scrollIntoView({block:'nearest'});
+  }
+  form.elements.periodo.addEventListener('change', atualizar);
+  window.addEventListener('pageshow', atualizar);
+  atualizar();
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (btn.disabled) return;
+    const url = form.action + '?' + new URLSearchParams(new FormData(form));
+    btn.disabled = true;
+    mostrar('espera','PREPARANDO ARQUIVO...','Aguarde nesta página enquanto preparamos a exportação.');
+    try {
+      const r = await fetch(url, {cache:'no-store'});
+      if (r.status === 400) {
+        mostrar('erro','CONFIRA O PERÍODO','Escolha datas em ordem, até hoje, e tente novamente.');
+        return;
+      }
+      if (!r.ok || !r.headers.get('Content-Type')?.includes('application/zip')) throw Error();
+      const blob = await r.blob();
+      if (!blob.size) throw Error();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = r.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'Dot.zip';
+      document.body.appendChild(link);
+      try { link.click(); } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href),60000);
+      }
+      const tamanho = blob.size.toLocaleString('pt-BR') + ' bytes';
+      mostrar('sucesso','ARQUIVO GERADO COM SUCESSO!', 'Download iniciado. Confira os downloads do navegador.', link.download + ' · ' + tamanho);
+    } catch {
+      mostrar('erro','NÃO FOI POSSÍVEL GERAR O ARQUIVO','Confira a conexão e a sessão. Tente novamente ou escolha um módulo menor.');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+{% endblock %}

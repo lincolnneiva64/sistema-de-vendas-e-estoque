@@ -1,27 +1,6 @@
 {% extends 'estoque/base.html' %}
 {% block title %}{% if modo_edicao_lista %}Editar Lista por Fornecedor{% else %}Nova Lista por Fornecedor{% endif %}{% endblock %}
 {% block content %}
-{% if rua_shell %}
-<main id="lista-rua" class="compras-mobile">
-  <a href="/compras/listas-fornecedor/">‹ Listas por fornecedor</a>
-  <h1>Nova Lista por Fornecedor</h1>
-  <fieldset disabled>
-    <label>Fornecedor<select id="lr-fornecedor"><option value="">Escolha o fornecedor</option></select></label>
-    <label>Período de análise<select id="lr-periodo"></select></label>
-    <div id="lr-busca"><input type="search" aria-label="Buscar produto" placeholder="Buscar produto para acrescentar"><div></div></div>
-    <div id="lr-filtros"></div>
-    <div id="lr-itens"></div>
-  </fieldset>
-  <footer><div id="lr-total"></div><div role="status" id="lr-status">Abrindo lista…</div>
-    <button id="lr-salvar" disabled>Salvar lista no celular</button>
-    <button id="lr-descartar" hidden>Descartar rascunho</button>
-    <button id="lr-copia" hidden>Revisar como nova lista</button>
-  </footer>
-</main>
-<script type="module" src="/static/offline/rua-listas.js"></script>
-{% else %}
-{% include "estoque/includes/produto_sugestao_consulta_mobile.html" %}
-
 <style>
   .sugestao-page {
     max-width: 1240px;
@@ -2036,7 +2015,7 @@
     /* On this page only, utility buttons follow the content instead of
        covering purchase fields. Keep the original controls and handlers. */
     body:has(.sugestao-page) #atalho-despesa-global,
-    body:has(.sugestao-page) #botao-voltar-topo {
+    body:has(.sugestao-page:not(#lista-rua)) #botao-voltar-topo {
       position: static !important;
       margin: 12px;
       transform: none !important;
@@ -2065,6 +2044,49 @@
   }
 </style>
 
+{% if rua_shell %}
+<main id="lista-rua" class="sugestao-page">
+  {% include "estoque/includes/lista_fornecedor_cabecalho.html" %}
+  <fieldset disabled>
+    <section class="sugestao-filtros">
+      <div class="sugestao-grid">
+        <div class="sugestao-field"><label for="fornecedorBuscaSugestao">Fornecedor</label>
+          <div class="sugestao-autocomplete">
+            <input type="text" id="fornecedorBuscaSugestao" autocomplete="off" placeholder="Digite o fornecedor">
+            <div class="sugestao-autocomplete-lista" id="fornecedorSugestoes"></div>
+          </div>
+          <select hidden id="lr-fornecedor"><option value="">Escolha o fornecedor</option></select></div>
+        <div class="sugestao-field"><label for="lr-periodo">Período</label><select id="lr-periodo"></select></div>
+        <div class="sugestao-field"><label for="lr-inicio">Data inicial</label><input id="lr-inicio" readonly></div>
+        <div class="sugestao-field"><label for="lr-fim">Data final</label><input id="lr-fim" readonly></div>
+        <div class="sugestao-field"><label for="lr-chegada">Chegada prevista</label><input type="date" id="lr-chegada"></div>
+      </div>
+    </section>
+    <div id="lr-busca">{% include "estoque/includes/lista_fornecedor_inclusao.html" %}</div>
+    <section class="sugestao-card">
+      <div id="mobileSugestaoProdutos" class="sugestao-mobile">
+        <h2 class="sugestao-pre-lista-titulo" id="preListaMobileTitulo">Pré-lista — Falta comprar</h2>
+        <div class="sugestao-progresso-mobile" id="lr-progresso"></div>
+        <div id="lr-itens"></div>
+      </div>
+        <section class="sugestao-itens-lista-mobile" id="itensListaMobile">
+          <h2 id="listaConfirmadaMobileTitulo">Lista confirmada — Já peguei</h2>
+          <div id="itensListaMobileLista"></div>
+          <div class="sugestao-confirmados-rodape" id="lr-confirmados"></div>
+        </section>
+        <details id="lr-removidos"><summary>Removidos</summary><div></div></details>
+    </section>
+    <template id="modeloCardListaFornecedor">{% include "estoque/includes/lista_fornecedor_produto_card.html" %}</template>
+  </fieldset>
+  <footer><div id="lr-total"></div><div role="status" id="lr-status">Abrindo lista…</div>
+    <button class="sugestao-btn sugestao-btn-primary" id="lr-salvar" disabled>Salvar lista no celular</button>
+    <button class="sugestao-btn sugestao-btn-secondary" id="lr-descartar" hidden>Descartar rascunho</button>
+    <button class="sugestao-btn sugestao-btn-secondary" id="lr-copia" hidden>Revisar como nova lista</button>
+  </footer>
+</main>
+<script type="module" src="/static/offline/rua-listas.js"></script>
+{% else %}
+{% include "estoque/includes/produto_sugestao_consulta_mobile.html" %}
 <aside class="sugestao-atalhos-lateral" id="atalhosSugestaoFornecedor" aria-label="Atalhos da lista por fornecedor">
   <button type="button" class="sugestao-atalhos-toggle" id="btnAtalhosSugestaoFornecedor" aria-expanded="false" aria-controls="atalhosSugestaoFornecedorPainel">Atalhos</button>
   <div class="sugestao-atalhos-painel" id="atalhosSugestaoFornecedorPainel">
@@ -2084,18 +2106,7 @@
 </aside>
 
 <div class="sugestao-page{% if not modo_edicao_lista and not linhas %} sugestao-nova-manual-mobile{% endif %}">
-  <header class="sugestao-header">
-    <div>
-      <h1 class="sugestao-title">{% if modo_edicao_lista %}Editar Lista por Fornecedor #{{ lista_edicao.id }}{% else %}Nova Lista por Fornecedor{% endif %}</h1>
-      <p class="sugestao-subtitle">{% if modo_edicao_lista %}Altere os itens da lista salva e grave novamente a mesma lista. Não gera compra, estoque nem financeiro.{% else %}Gere sugestao de reposicao com base nas vendas do periodo e no estoque minimo.{% endif %}</p>
-    </div>
-    <div class="sugestao-actions">
-      <a href="{% url 'estoque:compras_lista' %}" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-hidden">Consultar Compras</a>
-      <a href="{% url 'estoque:compras_listas_fornecedor' %}" class="sugestao-btn sugestao-btn-secondary">Consultar Listas</a>
-      <a href="{% url 'estoque:sugestao_compra_fornecedor' %}?nova=1" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-only">Nova Lista</a>
-      <a href="{% url 'estoque:compras_nova' %}" class="sugestao-btn sugestao-btn-secondary sugestao-topo-mobile-hidden">Nova compra</a>
-    </div>
-  </header>
+{% include "estoque/includes/lista_fornecedor_cabecalho.html" %}
 
   {% if messages %}{% for message in messages %}<div class="compra-correcao-aviso">{{ message }}</div>{% endfor %}{% endif %}
 
@@ -2412,135 +2423,7 @@
       </div>
   </section>
 
-  <style>
-    .sugestao-manual-toggle-mobile {
-      display: inline-flex !important;
-      width: auto;
-      min-height: 40px;
-      margin: 12px 0 10px auto;
-      align-items: center;
-      justify-content: center;
-      font-size: .95rem;
-    }
-
-    .sugestao-manual.sugestao-manual-recolhida-mobile {
-      display: none;
-    }
-
-    @media (max-width: 860px) {
-      .sugestao-manual-toggle-mobile {
-        width: 100%;
-        min-height: 52px;
-        margin: 12px 0;
-        font-size: 1rem;
-      }
-    }
-  </style>
-
-  <button
-    type="button"
-    class="sugestao-btn sugestao-btn-secondary sugestao-manual-toggle-mobile"
-    id="btnToggleAdicionarProdutosMobile"
-    aria-expanded="false"
-    aria-controls="areaAdicionarProdutosManual"
-  >
-    + Escolher produto
-  </button>
-
-  <section
-    class="sugestao-manual sugestao-manual-recolhida-mobile"
-    id="areaAdicionarProdutosManual"
-    aria-label="Adicionar produto manualmente"
-  >
-    <div class="sugestao-manual-table-wrap">
-      <table class="sugestao-table sugestao-manual-table">
-        <colgroup>
-          <col class="col-produto">
-          <col class="col-numero">
-          <col class="col-numero">
-          <col class="col-numero">
-          <col class="col-numero">
-          <col class="col-editavel">
-          <col class="col-unidade">
-          <col class="col-editavel">
-          <col class="col-editavel">
-          <col class="col-editavel">
-          <col class="col-acao">
-        </colgroup>
-        <thead>
-          <tr>
-            <th class="sugestao-col-produto">Produto</th>
-            <th class="sugestao-col-numero">Estoque</th>
-            <th class="sugestao-col-numero">Minimo</th>
-            <th class="sugestao-col-numero">Qtd. Vend.</th>
-            <th class="sugestao-col-numero">Pedidos</th>
-            <th class="sugestao-col-editavel">Sug. Compra</th>
-            <th class="sugestao-col-numero">Unidade</th>
-            <th class="sugestao-col-editavel">Pr. Compra</th>
-            <th class="sugestao-col-editavel">Pr. Unit.</th>
-            <th class="sugestao-col-editavel">Total</th>
-            <th class="sugestao-col-acao">Acao</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr id="linhaProdutoManualSugestao">
-            <td class="sugestao-col-produto" data-label="Produto">
-              <div class="sugestao-autocomplete">
-                <input type="text" id="produtoManualBuscaSugestao" class="sugestao-manual-produto-input" autocomplete="off" placeholder="Pesquisar produto pelo nome" aria-label="Pesquisar produto pelo nome">
-                <input type="hidden" id="produtoManualSugestao">
-                <div class="sugestao-autocomplete-lista" id="produtoManualSugestoes"></div>
-              </div>
-            </td>
-            <td class="sugestao-numero" id="produtoManualEstoque" data-label="Estoque">-</td>
-            <td class="sugestao-numero" id="produtoManualMinimo" data-label="Minimo">-</td>
-            <td class="sugestao-numero" id="produtoManualVendido" data-label="Qtd. vendida">-</td>
-            <td class="sugestao-numero" data-label="Pedidos"><span class="sugestao-pedidos" id="produtoManualPedidos">-</span></td>
-            <td class="sugestao-col-sugestao" data-label="Quantidade/compra"><input type="text" inputmode="decimal" class="sugestao-input sugestao-manual-input sugestao-manual-qtd-input" id="produtoManualQtd" aria-label="Quantidade de compra do produto manual"></td>
-            <td id="produtoManualUnidade" data-label="Unidade">-</td>
-            <td data-label="Preco compra"><input type="text" inputmode="decimal" class="sugestao-input sugestao-manual-input sugestao-manual-preco-input" id="produtoManualPrecoCompra" aria-label="Preco de compra do produto manual"></td>
-            <td data-label="Preco unitario"><input type="text" inputmode="decimal" class="sugestao-input sugestao-manual-input sugestao-manual-preco-unitario-input" id="produtoManualPrecoUnitario" data-fator="1" aria-label="Preco unitario do produto manual"></td>
-            <td data-label="Total"><input type="text" inputmode="decimal" class="sugestao-input sugestao-manual-input sugestao-manual-total-input" id="produtoManualTotal" aria-label="Total do produto manual"></td>
-            <td class="sugestao-col-acao" data-label="Acao">
-              <div
-                id="produtoManualHistoricoMobile"
-                class="produto-manual-historico-mobile"
-                hidden
-              ></div>
-              <button type="button" class="sugestao-btn sugestao-btn-primary" id="btnAdicionarProdutoSugestao">Adicionar à lista</button>
-            </td>
-          </tr>
-
-          <tr
-            id="produtoManualHistoricoRow"
-            class="sugestao-historico-desktop-row"
-            hidden
-          >
-            <td colspan="11">
-              <div class="sugestao-historico-desktop-card">
-                <div class="sugestao-historico-titulo">
-                  &Uacute;ltimas 3 compras deste produto
-                </div>
-
-                <div
-                  class="sugestao-historico-desktop-cabecalho"
-                  aria-hidden="true"
-                >
-                  <div>Data</div>
-                  <div>Fornecedor</div>
-                  <div>Qde comprada</div>
-                  <div>Pre&ccedil;o comprado</div>
-                </div>
-
-                <div id="produtoManualHistoricoConteudo"></div>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="sugestao-manual-msg" id="msgAdicionarProdutoSugestao"></div>
-  </section>
-
+{% include "estoque/includes/lista_fornecedor_inclusao.html" %}
   <script>
   (function () {
     const botao = document.getElementById("btnToggleAdicionarProdutosMobile");
@@ -6477,7 +6360,7 @@
 })();
 </script>
 
-{% include 'estoque/includes/calculadora.html' with atalho_calculadora='flutuante' tema_calculadora='vinho' %}
 {% endif %}
+{% include 'estoque/includes/calculadora.html' with atalho_calculadora='flutuante' tema_calculadora='vinho' %}
 {% include "estoque/includes/listas_compactas.html" %}
 {% endblock %}

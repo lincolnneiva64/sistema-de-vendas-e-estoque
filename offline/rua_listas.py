@@ -128,6 +128,15 @@ def salvar(cmd, user, deps):
         estados[str(pk)] = row['estado']
     if antigos or not estados or dinheiro(payload['total'])!=total:
         raise Conflito('Lista incompleta ou total divergente. Confira os itens.')
+    # Cargas anteriores não enviam a chegada. Não apagar a data do depósito.
+    if 'chegada' in payload:
+        chegada = payload['chegada']
+        if chegada is not None:
+            try:
+                chegada = date.fromisoformat(chegada)
+            except (ValueError, TypeError):
+                raise Conflito('Confira a data prevista de chegada.')
+        lista.data_chegada_prevista = chegada
     lista.total_lista = total
     lista.coleta_mobile = dict(iniciada=True,versao=coleta_lista.versao(lista)+1,itens=estados)
     lista.save()

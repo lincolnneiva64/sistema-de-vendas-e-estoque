@@ -284,6 +284,31 @@ h3 {
     margin-bottom: 8px;
 }
 
+.topo-venda:has(.atalho-dot) { grid-template-columns: auto minmax(0,1fr) auto; }
+.atalho-dot {
+    display:inline-flex; justify-self:center; align-items:center; justify-content:center;
+    gap:6px; background:#13743c; color:white; font-size:13px; font-weight:700;
+    padding:0 12px; min-height:30px; border-radius:7px; text-decoration:none; white-space:nowrap;
+}
+.atalho-dot:hover { background:#0c5b2d; color:white; }
+.atalho-dot:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
+.topo-venda:has(.atalho-dot) [data-auth-session] span { overflow-wrap:anywhere; }
+@media (max-width:980px) {
+    .bloco-lancamento .topo-venda:has(.atalho-dot) {
+        display:grid; grid-template-columns:auto minmax(max-content,1fr) minmax(0,auto);
+        gap:4px 6px;
+    }
+    .topo-venda:has(.atalho-dot) .titulo-venda { display:contents; }
+    .topo-venda:has(.atalho-dot) .aviso-entrega-cabecalho { grid-area:2/1/3/-1; justify-self:start; }
+    .topo-venda:has(.atalho-dot) [data-auth-session] { margin:0!important; min-width:0; }
+    .topo-venda:has(.atalho-dot) .cliente-resumo { grid-column:1/-1; }
+    .atalho-dot { font-size:12px; gap:4px; padding:0 7px; min-height:34px; }
+}
+@media (max-width:370px) {
+    .bloco-lancamento .topo-venda:has(.atalho-dot) { grid-template-columns:auto 1fr; }
+    .topo-venda .atalho-dot { justify-self:end; }
+    .topo-venda:has(.atalho-dot) [data-auth-session] { grid-column:1/-1; }
+}
 .titulo-venda { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .aviso-entrega-cabecalho {
     display: inline-flex; align-items: center; gap: 8px;
@@ -1914,6 +1939,12 @@ td:first-child {
           </aside>
           {% endif %}
         </div>
+        {% if request.user.is_authenticated and request.user.is_active and request.user.is_staff and request.user.is_superuser and not rua_shell and not offline_sales_shell %}
+        <a class="atalho-dot" href="{% url 'estoque:relatorios_dot' %}" target="_blank" rel="noopener noreferrer" title="Abrir a exportação em outra aba">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          Exportar para a Dot
+        </a>
+        {% endif %}
         {% include 'estoque/includes/sessao_usuario.html' %}
 
         <div id="clienteResumo" class="cliente-resumo" aria-live="polite">

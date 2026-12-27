@@ -705,6 +705,7 @@
             }
 
             .tabela-container {
+                padding-bottom: 88px;
                 overflow: visible;
                 border: 0;
                 background: transparent;
@@ -1186,7 +1187,7 @@
                             <th class="col-cliente">Cliente</th>
                             <th class="col-localidade">Rota/Bairro</th>
                             <th class="col-status">Status</th>
-                            <th class="col-entrega">Entrega Prevista</th>
+                            <th class="col-entrega" style="white-space:normal">Entrega Prevista</th>
                             <th class="col-total">Total</th>
                             <th class="col-operador">Operador</th>
                             <th class="col-acoes">A&ccedil;&otilde;es</th>
@@ -1204,6 +1205,7 @@
                                     {% else %}
                                         <em>Não informado</em>
                                     {% endif %}
+                                {% if pedido.itens_alerta %}{% include 'estoque/includes/pedido_saldo.html' %}{% endif %}
                                 </td>
                                 <td class="pedido-localidade col-localidade" data-label="Rota/Bairro/Cidade">
                                     {% if pedido.cliente %}
@@ -1244,12 +1246,8 @@
                                         </form>
                                       {% endif %}
                                     {% endif %}
-                                    {% if pedido.status == 'parcial' and pedido.quantidade_pendente %}
-                                        <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" class="form-encerrar-pendencia-lista" onsubmit="return confirm('Encerrar a pendencia restante do pedido #{{ pedido.id }}?');">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                                            <button type="submit" class="link-pedido btn-encerrar-pendencia-lista">Encerrar</button>
-                                        </form>
+                                    {% if pedido.itens_alerta %}
+                                        <a href="{% url 'estoque:pedido_detalhe' pedido.id %}#decisao-pedido" class="link-pedido btn-encerrar-pendencia-lista">Revisar saldo</a>
                                     {% endif %}
                                   </div>
                                 </td>

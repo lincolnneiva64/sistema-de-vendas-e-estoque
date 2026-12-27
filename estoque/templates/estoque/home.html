@@ -1799,7 +1799,7 @@ align-items: center;
           id="btnPedidosPainel"
           class="btn-acao-principal-painel"
         >
-          Consultar Pedidos
+          Consultar Pedidos{% if pedidos_revisao_qtd %} · Revisar ({{ pedidos_revisao_qtd }}){% endif %}
         </a>
         <a
           href="{% url 'estoque:compras_nova' %}"

@@ -56,7 +56,7 @@ def catalogo(produtos, listas, historicos, hoje):
             incluir,sug = reposicao.quantidade_reposicao(p.quantidade,p.estoque_minimo,qtd,abertos)
             analise[chave] = [qtd,sug if incluir else 0]
         catalogo[pk] = dict(nome=p.nome, estoque=p.quantidade, minimo=p.estoque_minimo, pedidos=abertos,
-            preco=p.preco_compra, unidade=p.unidade_compra or p.unidade_venda_1, assinatura=unidade(p),
+            preco=p.preco_compra, fator=p.fator_conversao, unidade=p.unidade_compra or p.unidade_venda_1, assinatura=unidade(p),
             auto=faixa['faixa_reposicao']=='automatica', analise=analise, historico=historicos[pk])
     bases = {}
     for lista in listas:
@@ -72,7 +72,7 @@ def catalogo(produtos, listas, historicos, hoje):
                 estado=coleta.get(str(i.produto_id),'pendente'), estoque_original=i.estoque_atual))
         if lista.status in (Lista.STATUS_ABERTA, Lista.STATUS_ENVIADA):
             bases[lista.pk] = dict(id=lista.pk, fornecedor=lista.fornecedor_id, periodo=periodo(lista),
-                legada=lista.coleta_mobile is None, dia=lista.data_lista,
+                legada=lista.coleta_mobile is None, dia=lista.data_lista, chegada=lista.data_chegada_prevista,
                 original=lista.total_sugerido_original, versao=versao(lista,lista.itens_rua), itens=linhas)
     return dict(fornecedores=fornecedores,produtos=catalogo,periodos=periodos,bases=bases,hoje=hoje)
 

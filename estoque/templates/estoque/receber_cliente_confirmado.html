@@ -782,6 +782,14 @@
   } catch (_) { return; }
   const navegacao = performance.getEntriesByType("navigation")[0];
   const origemEsperada = "{% url 'estoque:receber_cliente' cliente.id %}";
+  // Só liberar um novo recebimento depois de carregar o próprio recibo.
+  if (intencao?.origem === origemEsperada && intencao.recibo === Number("{{ operacao.pk }}")
+      && /^receber-v1:[0-9a-f]{64}$/.test(intencao.chave)) {
+    try {
+      const registro = JSON.parse(localStorage.getItem(intencao.chave));
+      if (registro?.id === intencao.operacao) localStorage.removeItem(intencao.chave);
+    } catch (_) { /* A consulta do mesmo UUID permanece disponível. */ }
+  }
   if (!intencao || intencao.origem !== origemEsperada
       || Date.now() - intencao.criadoEm < 0 || Date.now() - intencao.criadoEm > 120000
       || (navegacao && navegacao.type !== "navigate")) return;
