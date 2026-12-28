@@ -10,6 +10,44 @@ export async function orders(repo,a){
   tx.objectStore('snapshots').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff')).onsuccess=e=>done(e.target.result.filter(o=>same(o,a)&&o.kind==='pedido'&&(!o.confirmacao_servidor||o.carga_id===a.carga_id)));
  });
 }
+export async function visita(payload){
+ const repo=await repository(),record=await current(repo),a=await repo.get('metadata',ACTIVE);
+ if(!record||!a||String(a.actor_id)!==payload.usuario||!record.data.permissions.includes('estoque.add_pedido'))throw Error('Confira a carga e a permissão.');
+ const fingerprint=await hash(payload),created_at=operationTime(a);
+ // Acumula o prefixo da visita em uma operação até a primeira tentativa.
+ // Uma operação congelada, com falha ou já recebida permanece imutável.
+ const key='visita:'+JSON.stringify([a.environment_id,a.device_id,a.actor_id,payload.id]);
+ await repo.transaction(['metadata','operations'],true,(tx,done)=>{
+  const meta=tx.objectStore('metadata'),ops=tx.objectStore('operations');
+  meta.get(ACTIVE).onsuccess=e=>{
+   if(e.target.result?.carga_id!==a.carga_id)return tx.abort();
+   meta.get(key).onsuccess=e=>{
+    const ultima=e.target.result?.operation_id;
+    ops.get(ultima||payload.acoes.at(-1).id).onsuccess=e=>{
+     const old=e.target.result;
+     if(old){
+      if(!same(old,a)||old.aggregate_id!==payload.id||old.type!=='modo_rua.atendimento')return tx.abort();
+      if(old.fingerprint===fingerprint)return done();
+      const antes=old.payload.acoes;
+      if(antes.length>payload.acoes.length||JSON.stringify(antes)!==JSON.stringify(payload.acoes.slice(0,antes.length)))return tx.abort();
+      if(old.status==='pendente'&&!old.comando_descarga&&!old.hash_descarga&&!old.ultimo_erro_descarga){
+       ops.put({...old,payload,fingerprint,updated_at:created_at});done();return;
+      }
+     }
+     meta.get('device').onsuccess=e=>{
+      if(e.target.result?.id!==a.device_id)return tx.abort();
+      const device=reserveSequence(meta,e.target.result),operation_id=payload.acoes.at(-1).id;
+      meta.put({key,operation_id});
+      ops.add({operation_id,modo_rua:true,status:'pendente',device_id:a.device_id,
+       actor_id:a.actor_id,environment_id:a.environment_id,type:'modo_rua.atendimento',schema_version:1,
+       aggregate_id:payload.id,payload,created_at,sequence:device.sequence,fingerprint});
+      done();
+     };
+    };
+   };
+  };
+ });
+}
 export async function save(form,config){
  const repo=await repository(),record=await current(repo),a=await repo.get('metadata',ACTIVE);
  if(!record||!a||config.carga_id!==a.carga_id)throw Error('A carga mudou. Preserve os dados e reabra o pedido.');
@@ -41,6 +79,11 @@ export async function save(form,config){
   return {...i,produto_id:p.id,produto_nome:p.nome,unidade,quantidade,preco_unitario,valor_total,referencia_apresentacao,observacao:String(i.observacao||'')};
  });
  payload.total=(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
+ // A revisão altera os itens, sem iniciar outra visita nem transferi-la a outro cliente.
+ if(config.version){
+  const original=config.payload?.piloto;
+  if(original&&String(original.cliente)===payload.cliente_id)payload.piloto=original;
+ }else if(form.get('piloto'))payload.piloto=JSON.parse(form.get('piloto'));
  const fingerprint=await hash(payload),now=operationTime(a);
  let failure;
  const result=await repo.transaction(['metadata','snapshots','operations','history'],true,(tx,done)=>{

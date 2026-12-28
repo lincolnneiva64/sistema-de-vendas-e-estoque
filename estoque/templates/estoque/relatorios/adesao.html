@@ -1,0 +1,36 @@
+{% load comercial %}
+<section id="adesao">
+<div class="uso-topo"><h2>Utilização das ferramentas de venda</h2>
+<a href="{% querystring detalhe=None operador=None periodo=None %}">Recolher</a></div>
+{% with n=adesao.total %}
+{% if adesao.nomes or adesao.operador %}
+<div class="atalhos11"><b>Operador selecionado</b>
+<a {% if not adesao.operador %}aria-current="true"{% endif %} href="{% querystring operador=None %}#adesao">Todos</a>
+{% for nome in adesao.nomes %}<a {% if adesao.operador == nome %}aria-current="true"{% endif %} href="{% querystring operador=nome %}#adesao">{{ nome }}</a>{% endfor %}</div>
+{% endif %}
+{% if adesao.base %}
+<p><b>{{ adesao.base }} atendimento{{ adesao.base|pluralize:"s" }} com informação de utilização</b> · O mesmo atendimento pode aparecer em várias linhas.</p>
+{% if n.legado or n.falha or geral.incompletos %}<p class="limite11">{% if n.legado %}Sem histórico de utilização em {{ n.legado }} atendimento{{ n.legado|pluralize:"s" }}. {% endif %}{% if n.falha %}Falha ao carregar recomendações em {{ n.falha }}. {% endif %}{% if geral.incompletos %}Há valores em conferência.{% endif %}</p>{% endif %}
+<div class="uso-grade"><div>
+<h3>Durante o atendimento</h3>
+{% for texto,q,taxa in adesao.linhas %}<div class="uso-linha"><span>{{ texto }}</span><strong>{{ q }}</strong><span>{{ taxa }}</span></div>{% endfor %}
+</div><div>
+<h3>Resultado comercial</h3>
+{% if n.geral_trabalhados %}
+<div class="uso-linha valores"><b>Produtos</b><b>Geral</b><b>Após lembrete</b></div>
+{% for nome,geral,apos in adesao.resultado %}<div class="uso-linha valores"><span>{{ nome }}</span>{% if forloop.counter == 5 %}<b>{{ geral|reais }}</b><b>{{ apos|reais }}</b>{% else %}<b>{{ geral }}</b><b>{{ apos }}</b>{% endif %}</div>{% endfor %}
+{% else %}<p>Nenhum produto recomendado foi trabalhado nesta seleção.</p>{% endif %}
+</div></div>
+<details id="evolucao-uso" {% if request.GET.periodo %}open{% endif %}><summary>Evolução do uso das ferramentas</summary>
+<div class="atalhos11">{% for chave,nome in frequencias %}<a href="{% querystring periodo=chave %}#evolucao-uso" {% if request.GET.periodo|default:'semanas' == chave %}aria-current="true"{% endif %}>{{ nome }}</a>{% endfor %}</div>
+<p>Atendimentos em que o operador trabalhou produtos</p><div class="uso-linha valores"><b>Início do período</b><b>Por iniciativa própria</b><b>Após lembrete</b></div>
+{% for dia,c in adesao.periodos %}<div class="uso-linha valores"><span>{{ dia|date:"d/m/Y" }}</span><b>{{ c.espontanea }}</b><b>{{ c.apos }}</b></div>{% endfor %}</details>
+<details><summary>Como interpretar os indicadores</summary>
+<p>Os percentuais de atendimento usam os {{ adesao.base }} atendimentos com registro na seleção. Só contamos disponibilidade confirmada por uma lista ou pelo aviso. Sem consulta e com o lembrete desligado, a disponibilidade pode ser desconhecida.</p>
+<p>Lembrete ativado em {{ n.habilitado }} · Lembrete desativado em {{ n.desabilitado }} · Sem opções em {{ n.vazio }} · Finalizou diretamente pelo aviso em {{ n.direto }}.</p>
+<p>Consultas sem produtos trabalhados também incluem listas vazias ou indisponíveis. Trabalhar um produto significa adicionar ou dispensar uma recomendação. Dispensar sugere recusa. Fechar o lembrete não significa recusar um produto. A tela não registra ofertas feitas apenas de viva voz.</p>
+<p>Aceitação compara produtos aceitos com trabalhados. Conversão compara faturados com trabalhados. Um traço indica que não há base para calcular a taxa. O valor após lembrete já faz parte do geral e não prova que o aviso causou a venda.</p>
+<p>A conta do atendimento define a atribuição no relatório geral. O operador foi selecionado na tela e filtra apenas esta seção. A configuração registrada é a da tela ou carga em uso naquele momento. Registros antigos sem informação ficam fora destes indicadores.</p></details>
+{% else %}<p>{% if n.legado %}Os atendimentos deste período ainda não tinham registro de utilização.{% else %}Nenhum atendimento com registro de utilização{% if adesao.operador %} para {{ adesao.operador }}{% endif %} nesta seleção.{% endif %}</p>{% endif %}
+{% endwith %}
+</section>

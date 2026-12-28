@@ -40,6 +40,12 @@ class DadosContasMixin:
 
 
 class TotaisContasPagarTests(DadosContasMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        from django.contrib.auth import get_user_model
+        self.operador_teste = get_user_model().objects.create_superuser('operador-autorizado')
+        self.client.force_login(self.operador_teste)
+
     def conferir(self, resposta, quantidade, original, pago, juros, aberto):
         self.assertEqual(resposta.status_code, 200)
         total = resposta.context["totais_resultados"]

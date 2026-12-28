@@ -13,7 +13,7 @@ from estoque.services.vendas import ErroGravarVenda, criar_ou_atualizar_venda
 SALE_OPERATION_TYPE = "criar_venda"
 CALCULATED_FIELDS = {"total", "subtotal", "estoque", "custo", "saldo", "valor_total"}
 SALE_REQUIRED = {"schema_version", "data_venda", "tipo_pagamento", "operador", "itens"}
-SALE_OPTIONAL = {"cliente_id", "data_vencimento", "origem_recebimento", "revisao"}
+SALE_OPTIONAL = {"piloto", "cliente_id", "data_vencimento", "origem_recebimento", "revisao"}
 ITEM_REQUIRED = {"produto_id", "quantidade", "unidade", "preco_unitario"}
 
 

@@ -789,6 +789,7 @@ class FuncionarioForm(forms.ModelForm):
             "pode_receber_checklist",
             "pode_operar_sistema",
             "pode_operar_caixa",
+            "lembrete_comercial",
             "observacoes",
             "ativo",
         ]

@@ -145,6 +145,8 @@ class FisicoTests(TestCase):
         from estoque.services.vendas import criar_ou_atualizar_venda
         p = self.novo(2)
         pedido = Pedido.objects.create(data_pedido=timezone.localdate(), total=30)
+        from estoque.models import ItemPedido
+        ItemPedido.objects.create(pedido=pedido, produto=p, quantidade=2, unidade="KG", preco_unitario=15, valor_total=30)
         resultado = criar_ou_atualizar_venda(usuario=self.user, dados=dict(
             pedido_id=pedido.pk, data_venda=timezone.localdate().isoformat(),
             tipo_pagamento='À vista', operador=self.user.get_username(), total='30.00',

@@ -1,7 +1,7 @@
 import {repository,current,ACTIVE,isPending,announce,unloadedKey} from './rua-store.js';
 import {commandOf,hash} from './core.js';
 import {key as orderKey} from './rua-pedidos.js';
-const types=new Set(['modo_rua.lista','modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega']);
+const types=new Set(['modo_rua.atendimento','modo_rua.lista','modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega']);
 const same=(o,a)=>o.actor_id===a.actor_id&&o.device_id===a.device_id&&o.environment_id===a.environment_id;
 async function freeze(repo,op,a){
  if(op.type==='modo_rua.lista'&&await hash(op.payload)!==op.fingerprint)throw Error('Lista local divergente. Confira os dados salvos.');
@@ -63,7 +63,8 @@ export async function unload(progress=()=>{},expectedActor=''){
     if(response.ok&&result.status==='confirmada'&&result.operation_id===op.operation_id&&result.hash===command.payload_hash&&Number.isInteger(result.record_id)&&result.record_id>0){await acknowledge(repo,op,result,a);summary.confirmadas++;if(op.type==='modo_rua.lista'){
       summary.listas.push(result.record_id);
       summary.por_tipo.listas=summary.listas.length;
-    }else summary.por_tipo[{'modo_rua.pedido':'pedidos','modo_rua.recebimento':'recebimentos','modo_rua.checklist_entrega':'checklists'}[op.type]]++;}
+    }else if(op.type==='modo_rua.atendimento')summary.por_tipo.atendimentos=(summary.por_tipo.atendimentos||0)+1;
+    else summary.por_tipo[{'modo_rua.pedido':'pedidos','modo_rua.recebimento':'recebimentos','modo_rua.checklist_entrega':'checklists'}[op.type]]++;}
     else{
      const text=result.erro||result.mensagem||'Resposta sem confirmação inequívoca. Registro preservado.';
      summary.conflitos.push(op.type.replace('modo_rua.','')+' '+op.operation_id.slice(0,8)+': '+text);

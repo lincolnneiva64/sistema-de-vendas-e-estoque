@@ -15003,6 +15003,9 @@ def fornecedor_editar(request, pk):
 
 
 def funcionarios(request):
+    if not request.user.is_superuser:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
     termo = request.GET.get("q", "").strip()
     funcionario_selecionado = None
     funcionarios_url = reverse("estoque:funcionarios")
@@ -27527,7 +27530,7 @@ def _operadores_pedido_queryset():
     return Funcionario.objects.filter(
         ativo=True,
         pode_operar_sistema=True,
-    ).only("id", "nome").order_by("nome")
+    ).only("id", "nome", "lembrete_comercial").order_by("nome")
 
 
 def _validar_dados_pedido_post(request):
@@ -27830,6 +27833,7 @@ def pedido_criar(request):
                 )
 
                 # Criar itens do pedido
+                itens_gravados = []
                 for item in itens:
                     try:
                         produto_id = int(item.get("produto_id", 0))
@@ -27844,7 +27848,7 @@ def pedido_criar(request):
                         estoque_no_momento = int(produto.quantidade or 0)
                         observacao_item = item.get("observacao", "").strip()
 
-                        ItemPedido.objects.create(
+                        item_gravado = ItemPedido.objects.create(
                             pedido=pedido,
                             produto=produto,
                             quantidade=quantidade,
@@ -27854,9 +27858,12 @@ def pedido_criar(request):
                             estoque_no_momento=estoque_no_momento,
                             observacao=observacao_item or None,
                         )
+                        itens_gravados.append(item_gravado)
                     except Exception as e:
                         logger.exception(f"Erro ao criar item do pedido: {e}")
                         continue
+                from .piloto import vincular
+                vincular(request.user, pedido, request.POST.get("piloto"), itens=itens_gravados)
 
             redirect_url = (
                 f"{reverse('estoque:vendas')}?pedido_id={pedido.id}"
@@ -28097,6 +28104,7 @@ def pedido_encerrar_pendencia(request, pk):
             messages.warning(request, 'Selecione um saldo pendente deste pedido.')
             return redirect(destino)
         saldos.registrar(pedido, request.user, 'Encerrar', motivo=motivo,
+                         perda_comercial=request.POST.get('perda_comercial')=='sim',
                          encerrados=saldos.fotografia(finalizar), antes=saldos.fotografia(itens))
         nomes = dict(Produto.objects.filter(pk__in=[i.produto_id for i in finalizar]).values_list('id','nome'))
         PendenciaPedidoEncerrada.objects.bulk_create([

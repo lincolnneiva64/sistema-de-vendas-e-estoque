@@ -19,7 +19,7 @@ from .views import environment_id
 
 from .rua_listas import salvar as _lista
 
-TIPOS={'modo_rua.lista':('estoque.view_produto',),'modo_rua.pedido':('estoque.add_pedido',),
+TIPOS={'modo_rua.atendimento':('estoque.add_pedido','estoque.view_cliente','estoque.view_produto'),'modo_rua.lista':('estoque.view_produto',),'modo_rua.pedido':('estoque.add_pedido',),
        'modo_rua.recebimento':('estoque.add_recebimentocontareceber','estoque.change_contareceber','estoque.view_cliente','estoque.view_contareceber'),
        'modo_rua.checklist_entrega':('estoque.view_entregarota','estoque.change_entregachecklistitem')}
 PEDIDOS_TESTE={'8f7dfaea-8783-41b0-8482-8a750ccd6242','409b66fc-4431-4f43-a3c6-3a055d7d6ac2'}
@@ -78,7 +78,7 @@ def processar(cmd,user):
     try:
         with transaction.atomic():
             deps=_dependencies(cmd,user)
-            result={'modo_rua.lista':_lista,'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
+            result={'modo_rua.atendimento':_atendimento,'modo_rua.lista':_lista,'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
     except (Conflito,ValueError,ValidationError,ObjectDoesNotExist) as exc:
         result={'status':'conflito','erro':str(exc),'mensagem':str(exc)}
     else:result={**result,'status':'confirmada'}
@@ -86,6 +86,18 @@ def processar(cmd,user):
     op.status=result['status'];op.resultado=_normal(result);op.erro=result.get('erro','');op.concluido_em=timezone.now()
     op.save(update_fields=['status','resultado','erro','concluido_em'])
     return op.resultado,200 if op.status=='confirmada' else 409
+
+def _atendimento(cmd,user,deps):
+    from estoque.piloto import registrar
+    from django.db import IntegrityError
+    try:
+        if cmd['aggregate_id'] != cmd['payload']['id']:
+            raise ValueError()
+        a = registrar(user,cmd['payload'],rua=True)
+        return dict(record_id=a.cliente_id, atendimento=str(a.pk), mensagem='Atendimento registrado.')
+    except (ValueError,TypeError,ArithmeticError,KeyError,AttributeError,IntegrityError):
+        raise Conflito('Confira os dados do atendimento.')
+
 
 def _pedido(cmd,user,deps):
     from estoque import views as v
@@ -124,6 +136,8 @@ def _pedido(cmd,user,deps):
     v._salvar_itens_pedido(order,items,produtos_carregados=products,preservar_totais=True)
     order.save(update_fields=['total','atualizado_em'])
     if order.itens.count()!=len(items):raise Conflito('Um item não foi aceito; pedido inteiro preservado para revisão.')
+    from estoque.piloto import vincular
+    vincular(user,order,p.get('piloto'),rua=True)
     return dict(record_id=order.pk,mensagem=f'Pedido #{order.pk} confirmado.',total=str(order.total))
 
 def _recebimento(cmd,user,deps):

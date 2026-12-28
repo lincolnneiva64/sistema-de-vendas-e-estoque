@@ -193,11 +193,11 @@ window.criarOportunidadesComerciais = function (operacao) {
     function cancelar(){versao++;controle?.abort();controle=null;}
     function fechar(){cancelar();painel.close();document.body.classList.remove('sugestoes-venda-abertas');operacao.botao.focus({preventScroll:true});}
     function contextoValido(){return chave===identidade();}
-    function restantes(){const presentes=new Set(itens().map(i=>String(i.id)));return dados.filter(s=>!dispensados.has(String(s.produto_id))&&!presentes.has(String(s.produto_id)));}
+    function restantes(){const tratados=window.piloto?.estado();const presentes=new Set(itens().map(i=>String(i.id)));return dados.filter(s=>!tratados?.has(+s.produto_id)&&!dispensados.has(String(s.produto_id))&&!presentes.has(String(s.produto_id)));}
     function atualizarResumo(){
         const atuais=itens();let quantidade=0,valor=0;
         for(const [id,ref] of incluidos){const item=atuais.find(i=>String(i.id)===id&&i.ref===ref);if(item){quantidade++;valor+=num(item.total);}}
-        resumo.textContent=`${restantes().length} restantes · ${quantidade} incluídas · ${dispensados.size} dispensadas · Valor adicional: ${moeda(valor)}`;
+        resumo.textContent=`${restantes().length} restantes · ${quantidade} incluídas · ${dispensados.size} dispensadas · Valor incluído: ${moeda(valor)}`;
     }
     function destacar(id){foco=String(id);grupos.querySelectorAll('article').forEach(c=>c.classList.toggle('oc-foco',c.dataset.produtoId===foco));}
     function mostrarFoco(card){
@@ -210,8 +210,12 @@ window.criarOportunidadesComerciais = function (operacao) {
     }
     const caminho=s=>s.caminho_comercial?.length?s.caminho_comercial:[s.categoria];
     const chaveGrupo=s=>JSON.stringify(caminho(s));
+    const fonte=s=>caminho(s)[0]==='Produtos em destaque'?'Destaques':'Oportunidades';
+    document.addEventListener('piloto-sugestao',()=>{if(painel.open)renderizar()});
+    document.addEventListener('piloto-corrigido',e=>{dispensados.delete(String(e.detail));renderizar()});
     function abrirCaminho(s){const partes=caminho(s);partes.forEach((_,n)=>abertos.set(JSON.stringify(partes.slice(0,n+1)),true));}
     function avancar(categoria,id){
+        const topo=grupos.querySelector('article[data-produto-id="'+id+'"]')?.getBoundingClientRect().top;
         const antes=restantes(),indice=antes.findIndex(s=>String(s.produto_id)===id),origem=antes[indice];
         return () => {
             const depois=restantes(),grupoOrigem=origem?chaveGrupo(origem):null;
@@ -221,16 +225,18 @@ window.criarOportunidadesComerciais = function (operacao) {
                     if(!depois.some(s=>prefixo.every((p,i)=>caminho(s)[i]===p)))abertos.set(JSON.stringify(prefixo),false);
                 });
             }
-            const seguintes=antes.slice(indice+1).filter(s=>depois.some(d=>d.produto_id===s.produto_id));
+            const disponiveis=new Set(depois.map(s=>s.produto_id));
+            const seguintes=antes.slice(indice+1).filter(s=>disponiveis.has(s.produto_id));
             const alvoSeguinte=seguintes.find(s=>chaveGrupo(s)===grupoOrigem)||depois.find(s=>chaveGrupo(s)===grupoOrigem)||seguintes[0]||depois[0];
-            if(alvoSeguinte)abrirCaminho(alvoSeguinte);
+            if(alvoSeguinte&&chaveGrupo(alvoSeguinte)===grupoOrigem)abrirCaminho(alvoSeguinte);
             foco=String(alvoSeguinte?.produto_id ?? '');
             renderizar();
             const alvo=grupos.querySelector(`article[data-produto-id="${foco}"]`);
-            if(alvo){alvo.querySelector('input').focus({preventScroll:true});mostrarFoco(alvo);}
+            if(alvo&&alvo.getClientRects().length){alvo.tabIndex=-1;alvo.focus({preventScroll:true});if(topo!=null&&grupoOrigem===chaveGrupo(alvoSeguinte))painel.scrollTop+=alvo.getBoundingClientRect().top-topo;else mostrarFoco(alvo);}
         };
     }
-    function dispensar(s){const id=String(s.produto_id),seguir=avancar(s.categoria,id);dispensados.add(id);status.textContent=`${s.produto}: oportunidade dispensada nesta abordagem.`;seguir();}
+    function dispensar(s,recusa=false){const id=String(s.produto_id),seguir=avancar(s.categoria,id);if(recusa)window.piloto?.recusar(s,quantidades.get(id)||s.quantidade,fonte(s));
+        dispensados.add(id);if(recusa)document.dispatchEvent(new Event('piloto-tratado'));status.textContent=`${s.produto}: oportunidade dispensada nesta abordagem.`;seguir();}
     function renderizar(){
         if(!painel.open||!contextoValido())return;
         ultimaTabela=assinaturaTabela();
@@ -252,7 +258,15 @@ window.criarOportunidadesComerciais = function (operacao) {
                     const sondagem=nome==='Sacos para lixo'&&lista.some(s=>chaveGrupo(s)===categoria&&s.sondagem_comercial);
                     texto('summary',`${nome}${sondagem?' · sondagem comercial':''} — ${quantidade} ${quantidade===1?'produto':'produtos'}`,grupo);
                     const atual=grupo;
-                    grupo.addEventListener('toggle',()=>{if(atual.isConnected)abertos.set(key,atual.open);});
+                    grupo.addEventListener('toggle',()=>{
+                        if(!atual.isConnected)return;
+                        const aberto=abertos.get(key);abertos.set(key,atual.open);
+                        if(atual.open&&!aberto&&window.piloto){
+                            const origem=partes[0]==='Produtos em destaque'?'Destaques':'Oportunidades';
+                            if(origem==='Destaques'&&n===0)window.piloto.abrir(origem);
+                            window.piloto.classe(origem,prefixo.join(' › '));
+                        }
+                    });
                     pai.append(grupo);nos.set(key,grupo);
                 }
                 pai=grupo;
@@ -278,19 +292,21 @@ window.criarOportunidadesComerciais = function (operacao) {
                     for(const op of opcoes)seletor.add(new Option(op.unidade,op.unidade));
                     seletor.value=s.unidade;q.append(seletor);
                 }
-                const acoes=texto('div','',linha,'oc-acoes'),remover=botao('× Remover',acoes),incluir=botao('✓ Incluir',acoes);
+                const acoes=texto('div','',linha,'oc-acoes'),remover=botao('× Remover',acoes),incluir=botao('✓ Adicionar',acoes);
                 remover.dataset.dispensar=id;incluir.dataset.incluir=id;
                 const subtotal=texto('p','',card,'oc-subtotal');
                 const aviso=texto('p','',card,'oc-aviso');aviso.setAttribute('aria-live','polite');
+                const detalhes=texto('details','',card,'oc-detalhes');
+                texto('summary',preferenciasAtivas?'Preços, apresentação e preferências':'Preços e apresentação',detalhes);
                 if(preferenciasAtivas){
-                    const prefs=texto('div','',card,'oc-pref-acoes');
+                    const prefs=texto('div','',detalhes,'oc-pref-acoes');
                     for(const [rotulo,acao,atributo] of [['Suspender oferta','suspender','suspender'],['Não oferecer mais','nao_oferecer','naoOferecer']]){
                         const b=botao(rotulo,prefs);b.dataset[atributo]=id;b.disabled=!podeGerenciarPreferencias;
                         if(!podeGerenciarPreferencias)b.title='Sem permissão para registrar preferências';
                         b.onclick=()=>decidirPreferencia(s,acao);
                     }
                 }
-                const detalhes=texto('details','',card,'oc-detalhes');texto('summary','Preços e apresentação',detalhes);
+
                 if(s.relacao_embalagem)texto('strong',s.relacao_embalagem,texto('p','',detalhes));
                 (s.precos_exibicao||[]).forEach(linha=>{
                     const [principal,...complementos]=linha.split(' · ');
@@ -324,7 +340,7 @@ window.criarOportunidadesComerciais = function (operacao) {
                     if(!valor)return dispensar(s);
                     input.value=String(valor).replace('.',',');destacar(id);validar();
                 });
-                remover.addEventListener('click',()=>{if(contextoValido())dispensar(s);});
+                remover.addEventListener('click',()=>{if(contextoValido())dispensar(s,true);});
                 incluir.addEventListener('click',()=>{
                     if(!contextoValido()||incluir.disabled)return;
                     if(itens().some(i=>String(i.id)===id)){renderizar();return;}
@@ -332,7 +348,13 @@ window.criarOportunidadesComerciais = function (operacao) {
                     const seguir=avancar(categoria,id),resultado=operacao.adicionar(s,input.value.replace(',','.'));
                     if(typeof resultado==='string'||!resultado){aviso.textContent=typeof resultado==='string'?resultado:'Não foi possível incluir. Confira os dados da operação.';return;}
                     const item=itens().find(i=>String(i.id)===id);if(!item){aviso.textContent='Inclusão não confirmada na operação.';return;}
+                    window.piloto?.incluir(s,input.value,fonte(s));
+                    document.dispatchEvent(new Event('piloto-tratado'));
                     incluidos.set(id,item.ref);status.textContent=`${s.produto} — ${input.value} ${s.unidade} incluído na operação em elaboração.`;seguir();
+                    if(window.piloto){
+                        window.scrollTo({left:posicao.x,top:posicao.y,behavior:'instant'});
+                        return;
+                    }
                     const atividade=interacao;
                     const podeVisualizar=()=>painel.open&&contextoValido()&&atividade===interacao&&painel.contains(document.activeElement);
                     operacao.mostrarItem?.(item.ref,()=>{
@@ -351,7 +373,8 @@ window.criarOportunidadesComerciais = function (operacao) {
         revisaoPreferencias++;acessoPreferencias.hidden=true;
         areaPreferencias.hidden=true;grupos.hidden=false;status.classList.remove('oc-sucesso');
         cancelar();const ctx=operacao.contexto();chave=identidade();dados=[];grupos.replaceChildren();resumo.textContent='';
-        if(clienteEstado!==String(ctx.cliente)){dispensados.clear();incluidos.clear();quantidades.clear();unidades.clear();abertos.clear();limites.clear();clienteEstado=String(ctx.cliente);}
+        const visita=window.piloto?.pacote()?.id||'';
+        if(clienteEstado!==String(ctx.cliente)+visita){dispensados.clear();incluidos.clear();quantidades.clear();unidades.clear();abertos.clear();limites.clear();clienteEstado=String(ctx.cliente)+visita;}
         if(!ctx.cliente||!ctx.pagamento){status.textContent='Selecione cliente e condição de pagamento.';return;}
         const atual=versao,abort=new AbortController();controle=abort;
         const prazo=setTimeout(()=>abort.abort(),12000);
@@ -368,7 +391,10 @@ window.criarOportunidadesComerciais = function (operacao) {
             preferenciasAtivas=!!json.preferencias_habilitadas;podeGerenciarPreferencias=!!json.preferencias_pode_gerenciar;
             versoesPreferencias=json.preferencias_versoes||{};urlPreferencias=json.preferencias_url||'';
             acessoPreferencias.hidden=!json.preferencias_pode_consultar;
-            dados=json.sugestoes||[];foco=null;status.textContent='Selecione produtos diferentes para oferecer ao cliente.';renderizar();
+            const ordem=s=>({'Produtos em destaque':0,'Sacos e sacolas':1}[caminho(s)[0]]??2);
+            dados=json.sugestoes.sort((a,b)=>ordem(a)-ordem(b));
+            for(const origem of ['Oportunidades','Destaques'])window.piloto?.lista(origem,dados.filter(s=>fonte(s)===origem));
+            foco=null;status.textContent='Selecione produtos diferentes para oferecer ao cliente.';renderizar();
         }catch(e){if(atual===versao&&painel.open){
             status.textContent=e.name==='AbortError'?'O carregamento excedeu o tempo de espera. Tente atualizar; a operação foi preservada.':
                 e.message==='sessao'?'A sessão precisa ser verificada. Entre novamente no sistema para consultar oportunidades.':
@@ -391,5 +417,5 @@ window.criarOportunidadesComerciais = function (operacao) {
         cancelar();revisaoPreferencias++;areaPreferencias.hidden=true;grupos.hidden=false;acessoPreferencias.hidden=true;
         dados=[];grupos.replaceChildren();resumo.textContent='';status.textContent='Cliente alterado. Abra as oportunidades para o cliente selecionado.';
     }));
-    return {abrir(){if(!painel.open){abertos.clear();painel.show();}document.body.classList.add('sugestoes-venda-abertas');carregar();},fechar};
+    return {abrir(){if(!painel.open){window.piloto?.abrir('Oportunidades');abertos.clear();painel.show();}document.body.classList.add('sugestoes-venda-abertas');carregar();},fechar};
 };

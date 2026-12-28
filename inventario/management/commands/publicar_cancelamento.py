@@ -33,16 +33,31 @@ CORRECAO = ('locacoes', '0019_correcao_pagamento_direto')
 AUTHORIZED = frozenset((RECOLHIMENTO, COMPROVANTE, CORRECAO, CANCELAMENTO, COMPRA, PRECISAO, COLETA, FISICO, *RASTREABILIDADE))
 
 
+COMERCIAL = {('estoque', '0147_atendimento_acaocomercial'): '6b85bbfc21b8377fbe8d79c2dfd0b70e0a44f3413a3bf0eb6f3998222d1cfe0f', ('estoque', '0148_funcionario_lembrete_comercial'): 'f7b6348e6501036f6d6884648463d177d656eb4de21215f00264ab42038850b2'}
+
+
+def verificar_comercial():
+    from django.db.migrations.executor import MigrationExecutor
+    if MigrationExecutor(connection).migration_plan(MigrationExecutor(connection).loader.graph.leaf_nodes()):
+        raise CommandError('Restaram migrations após a atualização comercial.')
+    with connection.cursor() as cursor:
+        for tabela in ('estoque_atendimento', 'estoque_acaocomercial'):
+            cursor.execute('SELECT id FROM '+tabela+' LIMIT 0')
+        cursor.execute('SELECT lembrete_comercial FROM estoque_funcionario LIMIT 0')
+
+
 class Command(BaseCommand):
     help = 'Valida todas as pendências e aplica somente inventario.0008–0012, locacoes.0017–0019 e estoque.0135–0137 autorizadas.'
     requires_system_checks = []
 
     def add_arguments(self, parser):
+        parser.add_argument('--aplicar-comercial', action='store_true', help='Somente 0147 e 0148, mediante autorização.')
         parser.add_argument('--plan', action='store_true', help='Valida e mostra o plano, sem gravar no banco.')
         parser.add_argument('--aplicar-estoque-fisico', action='store_true',
             help='Execução explícita da 0139 revisada; exige autorização operacional específica.')
 
     def handle(self, *args, **options):
+        self.comercial = options.get('aplicar_comercial', False)
         if connection.vendor != 'postgresql':
             raise CommandError('Publicação recusada: PostgreSQL é obrigatório.')
         # A refused preflight cannot create schema, records or permissions.
@@ -69,6 +84,12 @@ class Command(BaseCommand):
                 return
             if any((m.app_label,m.name)==FISICO for m,_ in plan) and not options['aplicar_estoque_fisico']:
                 raise CommandError('Migration 0139 exige autorização específica e --aplicar-estoque-fisico. Nenhuma migration executada.')
+            if self.comercial:
+                executor.migrate([list(COMERCIAL)[-1]], plan=plan)
+                verificar_comercial()
+                create_permissions(apps.get_app_config('estoque'), verbosity=0, interactive=False)
+                self.verify_schema()
+                return
             # The final stock target includes exactly the checked 0135 -> 0136 -> 0137 chain.
             targets = [CORRECAO, TARGET, COLETA]
             if any((m.app_label,m.name)==FISICO for m,_ in plan):
@@ -101,6 +122,20 @@ class Command(BaseCommand):
         self.stdout.write('Plano completo de migrations pendentes:')
         for migration, backwards in plan:
             self.stdout.write(f'  {"REVERTER" if backwards else "APLICAR"} {migration.app_label}.{migration.name}')
+        if getattr(self, 'comercial', False):
+            from pathlib import Path
+            for key, expected in COMERCIAL.items():
+                source = Path(inspect.getfile(type(executor.loader.disk_migrations[key])))
+                if hashlib.sha256(source.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != expected:
+                    raise CommandError('Definição comercial divergente.')
+            if plan:
+                steps = [(m.app_label, m.name) for m, back in plan if not back]
+                if (len(steps) != len(plan) or steps != list(COMERCIAL)[-len(plan):]
+                        or ('estoque','0146_entregarota_substituida') not in executor.loader.applied_migrations):
+                    raise CommandError('Plano comercial inesperado.')
+                self.verify_schema()
+                return plan
+            verificar_comercial()
         if any(backwards or (migration.app_label, migration.name) not in AUTHORIZED
                for migration, backwards in plan):
             raise CommandError('Publicação bloqueada: migrations inesperadas. Nenhuma migration foi executada.')

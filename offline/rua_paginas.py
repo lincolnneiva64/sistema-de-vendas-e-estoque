@@ -180,7 +180,13 @@ def preparar_paginas(data,user,produtos,comum,environment):
         inicio_render=perf_counter()
         with connection.execute_wrapper(no_sql):
             if template not in templates:templates[template]=get_template(template)
-            html=templates[template].render(dict(common,request=request,**context))
+            # RequestFactory cria uma requisição isolada, sem cookies da sessão.
+            # Descartar o token sintético inclusive nas interpolações em scripts.
+            from django.middleware.csrf import get_token
+            efemero=get_token(request)
+            contexto_offline=dict(common,request=request,**context)
+            contexto_offline['csrf_token']=efemero
+            html=templates[template].render(contexto_offline).replace(efemero,'')
         tempos_paginas['render_ms']+=(perf_counter()-inicio_render)*1000
         inicio_adaptacao=perf_counter()
         html=re.sub(r'<input\b[^>]*name=[\"\']csrfmiddlewaretoken[\"\'][^>]*>','',html,flags=re.I)

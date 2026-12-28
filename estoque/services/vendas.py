@@ -935,7 +935,7 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                 total=total_venda.quantize(Decimal("0.01")),
             )
 
-            ItemVenda.objects.bulk_create([
+            itens_gravados = ItemVenda.objects.bulk_create([
                 ItemVenda(
                     venda=venda,
                     produto=item["produto"],
@@ -994,6 +994,9 @@ def criar_ou_atualizar_venda(*, usuario, dados):
                         canal="sistema",
                         usuario=venda.operador,
                     )
+            else:
+                from estoque.piloto import vincular
+                vincular(usuario, venda, dados.get("piloto"), itens=itens_gravados)
     except ValueError as exc:
         raise ErroGravarVenda(str(exc))
 

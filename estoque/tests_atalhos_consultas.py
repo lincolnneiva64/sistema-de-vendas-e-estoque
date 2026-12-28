@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from offline.browser_support import Chrome
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "a4379c97477b3f29a17398e04f7dc4755ffdbf96"
+BASE = "832fc15f382f25d9854b956da44481688fb75b47"
 BROWSER = os.environ.get("OFFLINE_TEST_CHROME", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 PAGES = ("locacoes/lista.html", "estoque/compras_listas_fornecedor.html")
 BOOTSTRAP = Path(os.environ.get("ATALHOS_TEST_BOOTSTRAP_CSS", str(Path(gettempdir()) / "atalhos-bootstrap-5.3.3.css")))

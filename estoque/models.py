@@ -614,6 +614,7 @@ class Cliente(models.Model):
 
 
 class Funcionario(models.Model):
+    lembrete_comercial = models.BooleanField(default=False, db_default=False)
     nome = models.CharField(max_length=140)
     telefone_whatsapp = models.CharField(max_length=30, blank=True, null=True)
     telefone_whatsapp_normalizado = models.CharField(max_length=20, blank=True, null=True)
@@ -3427,3 +3428,5 @@ class EntregaChecklistItem(models.Model):
 
 
 from .models_fisico import EstoqueFisicoIndivisivel, EventoEstoqueFisico  # noqa: E402,F401
+
+from .piloto_models import Atendimento, AcaoComercial

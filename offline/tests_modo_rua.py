@@ -890,12 +890,35 @@ class ModoRuaIntegracaoBrowserTests(Fixtures,StaticLiveServerTestCase):
                 tab.evaluate('document.getElementById("observacao").value="Sem internet";document.getElementById("btn-salvar").click();true')
                 tab.wait('JSON.parse(document.getElementById("rua-pedido")?.textContent||"{}").version===3',timeout=20)
                 values=tab.evaluate('''(async()=>{const s=await import('/static/offline/rua-store.js');const r=await s.repository();return (await r.all('operations')).filter(o=>o.modo_rua)})()''')
-                self.assertEqual(len(values),3)
-                self.assertEqual(sorted(v['version'] for v in values),[2,2,3])
+                pedidos=[v for v in values if v['type']=='modo_rua.pedido']
+                visitas=[v for v in values if v['type']=='modo_rua.atendimento']
+                self.assertEqual(len(values),6)
+                self.assertEqual(len(pedidos),3)
+                self.assertEqual(sorted(v['version'] for v in pedidos),[2,2,3])
+                self.assertEqual(len({v['aggregate_id'] for v in visitas}),3)
+                self.assertEqual({v['aggregate_id'] for v in visitas},{v['payload']['piloto']['id'] for v in pedidos})
                 self.assertTrue(all(v['status']=='pendente' for v in values))
                 self.assertFalse([r for r in REQUISICOES_RUA if r[0]=='POST'])
                 self.assertFalse([r for r in REQUISICOES_RUA if r[1].startswith(('/pedidos/','/clientes/'))])
                 self.assertEqual(before,{cls.__name__:list(cls.objects.order_by('pk').values()) for cls in (m.Pedido,m.ItemPedido,m.Venda,m.MovimentoFinanceiro,m.EntregaChecklistItem)})
+                # A precisão de 1,235 acima é uma prova de persistência. Para a descarga
+                # usar uma quantidade inteira permitida pela apresentação UN da fixture.
+                for op in pedidos:
+                    self.navegar(tab,'/pedidos/local/'+op['aggregate_id']+'/editar/')
+                    tab.wait("!!document.querySelector('[data-campo-item=quantidade]')")
+                    tab.evaluate('document.querySelector("[data-campo-item=quantidade]").value="2";document.getElementById("btn-salvar").click();true')
+                    tab.wait('JSON.parse(document.getElementById("rua-pedido")?.textContent||"{}").version==='+str(op['version']+1),timeout=20)
+                # Reconexão somente depois das verificações de ausência de envio offline.
+                tab.call('Network.emulateNetworkConditions',dict(offline=False,latency=0,downloadThroughput=-1,uploadThroughput=-1))
+                tab.call('Network.setCookie',dict(name='sessionid',value=self.client.cookies['sessionid'].value,url=self.live_server_url))
+                tab.call('Page.navigate',dict(url=self.live_server_url+'/modo-rua/'))
+                tab.wait("document.getElementById('rua-count-pending')?.textContent==='6'")
+                resultado=tab.evaluate("(async()=>await (await import('/static/offline/rua-descarga.js')).unload())()")
+                self.assertEqual(resultado['confirmadas'],6,resultado)
+                self.assertEqual(m.Atendimento.objects.filter(rua=True,pedido__isnull=False).count(),3)
+                self.assertEqual(m.Atendimento.objects.count(),3)
+                self.assertEqual(m.Pedido.objects.count(),len(before['Pedido'])+3)
+                self.assertEqual(m.ItemPedido.objects.filter(pedido_id__in=m.Atendimento.objects.values('pedido_id'),quantidade=2).count(),3)
             finally:chrome.stop()
 
     def test_retencao_sem_links_para_checklists_excluidos_no_navegador_offline(self):

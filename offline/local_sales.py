@@ -109,7 +109,7 @@ def validate_payload(payload):
     if not isinstance(payload, dict) or set(payload) != {"schema_version", "dados", "expected_revision"} or payload["schema_version"] != 1:
         raise ValidationError("Formato local invalido.")
     data = payload["dados"]
-    allowed = {"venda_id", "ajuste_separacao_id", "pedido_id", "cliente_id", "data_venda", "data_vencimento", "tipo_pagamento", "operador", "total", "itens", "next", "origem_recebimento", "pendencia_entrega"}
+    allowed = {"piloto", "venda_id", "ajuste_separacao_id", "pedido_id", "cliente_id", "data_venda", "data_vencimento", "tipo_pagamento", "operador", "total", "itens", "next", "origem_recebimento", "pendencia_entrega"}
     if not isinstance(data, dict) or set(data) - allowed:
         raise ValidationError("Campos de venda invalidos.")
     if not isinstance(data.get("operador"), str) or not data["operador"].strip() or len(data["operador"]) > 140:

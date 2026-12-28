@@ -52,6 +52,9 @@ class PickupDeliveryGuardTests(LinkFixture, TestCase):
                     self.assertEqual(self.snapshot(), before)
 
     def test_endpoints_and_both_link_issuers_reject_inconsistent_task(self):
+        from django.contrib.auth import get_user_model
+        self.operador_teste = get_user_model().objects.create_superuser('operador-autorizado')
+        self.client.force_login(self.operador_teste)
         form = self.client.get(self.url)
         data = {**self.payload, 'confirmacao_token': form.context['confirmacao_token']}
         for state in ('reservada', 'saiu_para_entrega'):
@@ -83,6 +86,9 @@ class PickupDeliveryGuardTests(LinkFixture, TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_valid_administrative_resolution_preserves_physical_and_financial_data(self):
+        from django.contrib.auth import get_user_model
+        self.operador_teste = get_user_model().objects.create_superuser('operador-autorizado')
+        self.client.force_login(self.operador_teste)
         before = self.snapshot()
         response = self.client.post(reverse('locacoes:resolver_tarefa_operacional', args=[self.task.pk]),
                                     {'resultado': 'recolhimento_realizado'})

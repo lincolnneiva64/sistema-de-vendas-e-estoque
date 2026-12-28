@@ -18,6 +18,9 @@ from .models import EventoLocacao, ItemLocacao, Locacao, PagamentoLocacao
 class GravacaoSeguraTests(TestCase):
     def setUp(self):
         formulario.FormularioErrosTests.setUp(self)
+        from django.contrib.auth import get_user_model
+        self.operador_teste = get_user_model().objects.create_superuser('operador-autorizado')
+        self.client.force_login(self.operador_teste)
         self.operador = Funcionario.objects.create(nome="Operador fictício", ativo=True, pode_operar_caixa=True)
     dados_nova_locacao = formulario.FormularioErrosTests.dados_nova_locacao
 
@@ -194,7 +197,9 @@ class PagamentosSimultaneosTests(TransactionTestCase):
             close_old_connections()
             try:
                 barreira.wait(timeout=10)
-                resposta = Client().post(reverse("locacoes:registrar_pagamento", args=[locacao.pk]), dados)
+                cliente = Client()
+                cliente.force_login(self.operador_teste)
+                resposta = cliente.post(reverse("locacoes:registrar_pagamento", args=[locacao.pk]), dados)
                 return resposta.status_code, resposta.get("Location")
             finally:
                 connections.close_all()

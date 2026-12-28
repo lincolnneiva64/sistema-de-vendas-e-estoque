@@ -11,7 +11,11 @@ from . import views_produtos_destaque
 
 app_name = "estoque"
 
+from . import piloto, piloto_relatorio
 urlpatterns = [
+    path('atendimento/vincular/', piloto.vincular_procura, name='piloto_vincular'),
+    path('atendimento/sincronizar/', piloto.sincronizar, name='piloto_sinc'),
+    path('relatorios/atendimentos/', piloto_relatorio.consulta, name='piloto_consulta'),
     path('administracao/produtos-em-destaque/', views_produtos_destaque.administrar, name='produtos_destaque'),
     path('clientes/<int:cliente_id>/preferencias-comerciais/', views_preferencias_comerciais.preferencias, name='preferencias_comerciais'),
     path('administracao/associacoes-comerciais/', views_associacoes_comerciais.administrar, name='associacoes_comerciais'),

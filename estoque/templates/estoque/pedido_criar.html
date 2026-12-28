@@ -2169,7 +2169,7 @@
                         <select id="operador" name="operador">
                             <option value="">Sem operador</option>
                             {% for funcionario in operadores_pedido %}
-                                <option value="{{ funcionario.id }}" {% if pedido_modo_edicao and pedido.operador == funcionario.nome %}selected{% endif %}>{{ funcionario.nome }}</option>
+                                <option value="{{ funcionario.id }}" data-lembrete="{{ funcionario.lembrete_comercial|yesno:'1,0' }}" {% if pedido_modo_edicao and pedido.operador == funcionario.nome %}selected{% endif %}>{{ funcionario.nome }}</option>
                             {% endfor %}
                             {% if pedido_modo_edicao and pedido.operador and not operador_atual_habilitado %}
                                 <option value="{{ pedido.operador }}" selected>{{ pedido.operador }} (operador atual)</option>
@@ -2196,14 +2196,14 @@
                     <div class="sugestoes-modo-controles" aria-label="Modo de lancamento do pedido">
                         <button type="button" class="btn-sugestoes-modo ativo" id="btn-sugestoes-usar">Sugestões de produtos</button>
                         <button type="button" class="btn-sugestoes-modo" id="btn-oportunidades-cliente" style="background:#783EB0;color:#fff;border-color:#783EB0" aria-haspopup="dialog">Oportunidades comerciais</button>
-                        <button type="button" class="btn-sugestoes-modo" id="btn-sugestoes-sem">Pedido sem sugestao</button>
+
                     </div>
                     <div class="sugestoes-lista-controles">
                         <label for="sugestoes-condicao">Preços para</label>
                         <select id="sugestoes-condicao" aria-label="Condição dos preços sugeridos">
                             <option value="vista">À vista</option><option value="prazo">A prazo</option>
                         </select>
-                        <button type="button" class="btn-sugestoes-limpar" id="btn-sugestoes-limpar">Limpar sugestoes</button>
+                        <button type="button" class="btn-sugestoes-limpar" id="btn-sugestoes-limpar">Recolher sugestões</button>
                         <button type="button" class="btn-sugestoes-toggle" id="btn-sugestoes-toggle" style="display: none;">Ver mais sugestoes</button>
                     </div>
                 </div>
@@ -2430,7 +2430,7 @@
         const categoriaOportunidades=document.getElementById('categoria-oportunidades-pedido');
         const familiaOportunidades=document.getElementById('familia-oportunidades-pedido');
         const contagemOportunidades=document.getElementById('contagem-oportunidades-pedido');
-        const btnSugestoesSem = document.getElementById("btn-sugestoes-sem");
+
         const btnSugestoesLimpar = document.getElementById("btn-sugestoes-limpar");
         const produtoBusca = document.getElementById("produto-busca");
         const produtoSugestoes = document.getElementById("produto-sugestoes");
@@ -2466,7 +2466,7 @@
         let sugestoesAbort = null;
         sugestoesCondicao.addEventListener("change", carregarSugestoesCliente);
         let sugestoesClienteExpandida = false;
-        let sugestoesClienteAtivas = true;
+        let sugestoesClienteAtivas = false;
         let modoOportunidades=false,totalOportunidades=0,janelaOportunidades='';
         let manterTelaNasSugestoes = false;
         let operadorPedidoConfirmado = false;
@@ -2631,7 +2631,13 @@
         function renderizarSugestoesCliente() {
             sugestoesClienteTbody.innerHTML = "";
             const incluidos = new Set(itens.map(item => String(item.produto_id)));
-            const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id)));
+            const tratados=window.piloto?.estado();
+            const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id))&&!tratados?.has(+s.produto_id));
+            if(sugestoesClienteAtivas&&!modoOportunidades&&sugestoesClienteLista.length){
+                const antes=sugestoesClienteLista.filter(s=>incluidos.has(String(s.produto_id))&&!tratados?.has(+s.produto_id)).length;
+                contagemOportunidades.hidden=false;
+                contagemOportunidades.textContent=pendentes.length+' para oferecer · '+antes+' já no pedido';
+            }
             const sugestoesVisiveis = modoOportunidades || sugestoesClienteExpandida
                 ? pendentes : pendentes.slice(0, limiteSugestoesCliente);
 
@@ -2693,18 +2699,20 @@
             document.getElementById('filtros-oportunidades-pedido').style.display=modoOportunidades?'flex':'none';
             document.getElementById('filtros-oportunidades-pedido').hidden=!modoOportunidades;
             contagemOportunidades.hidden=!modoOportunidades;
-            btnSugestoesSem.classList.toggle("ativo", !sugestoesClienteAtivas);
+            btnSugestoesLimpar.style.display=sugestoesClienteAtivas?'inline-flex':'none';
+            if(!sugestoesClienteAtivas)sugestoesClienteVazio.style.display='none';
         }
 
         function limparSugestoesClienteVisualmente(mensagem) {
             if (sugestoesAbort) sugestoesAbort.abort();
             sugestoesClienteRequisicao += 1;
             sugestoesClienteLista = [];
+            contagemOportunidades.hidden=true;
             sugestoesClienteExpandida = false;
             sugestoesClienteTbody.innerHTML = "";
             sugestoesClienteWrap.style.display = "none";
             btnSugestoesToggle.style.display = "none";
-            sugestoesClienteVazio.style.display = "block";
+            sugestoesClienteVazio.style.display = sugestoesClienteAtivas ? "block" : "none";
             sugestoesClienteVazio.textContent = mensagem;
         }
 
@@ -2779,6 +2787,7 @@
                         preencher(categoriaOportunidades,(data.categorias||[]).map(c=>({id:c,nome:c})));
                         preencher(familiaOportunidades,data.familias||[]);
                     }
+                    if(!modoOportunidades)window.piloto?.lista('Sugestões',data.sugestoes||[]);
                     mostrarSugestoesCliente(expandir && !data.reiniciado?[...anteriores,...(data.sugestoes||[])]:data.sugestoes||[]);
                 })
                 .catch((erro) => {
@@ -2856,6 +2865,17 @@
         function removerSugestaoClientePorProdutoId(produtoId) {
             const index = indiceSugestaoPorProdutoId(produtoId);
             if (index === -1) return;
+            if(window.piloto){
+                const linha=sugestoesClienteTbody.querySelector('[data-sugestao-produto-id="'+produtoId+'"]');
+                const posicao=linha?.getBoundingClientRect().top;
+                const indice=linha?.sectionRowIndex;
+                if(!itens.some(i=>String(i.produto_id)===String(produtoId)))
+                    window.piloto.recusar(sugestoesClienteLista[index],linha?.querySelector('input')?.value,'Sugestões');
+                renderizarSugestoesCliente();
+                const proxima=sugestoesClienteTbody.rows[indice];
+                if(proxima&&posicao!=null)manterPosicaoComercial(proxima,posicao);
+                return;
+            }
             sugestoesClienteLista.splice(index, 1);
             if (!sugestoesClienteLista.length) {
                 mostrarSugestoesCliente([], "Nenhuma sugestao encontrada para este cliente ainda.");
@@ -2876,7 +2896,26 @@
             inputQtd.value = String(proximaQuantidade);
         }
 
+        function manterPosicaoComercial(linha,topo) {
+            const ajustar=()=>{
+                if (!linha.isConnected) return;
+                const delta=linha.getBoundingClientRect().top-topo;
+                if (Math.abs(delta)>1) window.scrollBy({top:delta,behavior:"instant"});
+            };
+            ajustar();
+            requestAnimationFrame(ajustar);
+        }
+
+        let geracaoRolagem = 0;
+        function interromperRolagemItem(){
+            geracaoRolagem++;
+            window.scrollTo({top:window.scrollY,behavior:"instant"});
+        }
+        for(const alvo of [btnSugestoesUsar,btnOportunidadesCliente,formPedido]){
+            alvo.addEventListener(alvo===formPedido?'submit':'click',interromperRolagemItem,true);
+        }
         function mostrarItemPedidoAdicionado(index, opcoes = {}) {
+            const geracao=++geracaoRolagem;
             if (opcoes.rolar === false) return;
             manterTelaNasSugestoes = false;
             atualizarEspacoRodape();
@@ -2886,6 +2925,7 @@
                 linhaDestacada.classList.add('item-recem-incluido');
             }
             const rolarParaItem = () => {
+                if(geracao!==geracaoRolagem)return;
                 if(opcoes.podeVisualizar&&!opcoes.podeVisualizar())return;
                 const linha = tbodyItens.querySelector(`[data-index="${index}"]`);
                 if(opcoes.painel && linha){
@@ -2929,12 +2969,13 @@
             if (opcoes.retornarLancamento === false && !opcoes.retornarAoPainel && !opcoes.destacar) return;
             window.setTimeout(() => {
                 linhaDestacada?.classList.remove('item-recem-incluido');
+                if(geracao!==geracaoRolagem)return;
                 if(opcoes.retornarAoPainel){opcoes.retornarAoPainel();return;}
                 if(opcoes.retornarLancamento===false)return;
                 manterTelaNasSugestoes = false;
                 manterLancamentoVisivel();
                 window.setTimeout(() => {
-                    produtoBusca.focus({ preventScroll: true });
+                    if(geracao===geracaoRolagem)produtoBusca.focus({ preventScroll: true });
                 }, 250);
             }, 4000);
         }
@@ -2995,12 +3036,12 @@
 
             const indexAdicionado = itens.length - 1;
             atualizarTabela();
-            removerSugestaoClientePorProdutoId(produtoIdReal);
+            if(!window.piloto)removerSugestaoClientePorProdutoId(produtoIdReal);
             const estoque = sugestao.estoque === null ? NaN : numeroDaSugestao(sugestao.estoque);
             mostrarMensagem("sucesso", Number.isFinite(estoque) && quantidade <= estoque
                 ? "Sugestão adicionada ao pedido."
                 : "Sugestão adicionada. Confirme o estoque para a entrega futura.");
-            if(!sugestaoDireta)mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
+            if(!sugestaoDireta&&!window.piloto)mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
             return itens[indexAdicionado];
         }
 
@@ -3660,6 +3701,7 @@
 
             const indexAdicionado = itens.length - 1;
             atualizarTabela();
+            window.piloto?.iniciar();
             prepararProximoProduto(produto);
             mostrarMensagem("sucesso", "Item adicionado ao pedido.");
             manterLancamentoVisivel();
@@ -3670,6 +3712,7 @@
             const item = itens[index];
             if (!item) return;
 
+            window.piloto?.retirar(itens[index].produto_id);
             itens.splice(index, 1);
             remocaoPendente = null;
             window.clearTimeout(timerRemocaoPendente);
@@ -3771,6 +3814,7 @@
                 if (index === remocaoPendente) tr.classList.add("linha-remocao-pendente");
                 if (index === itemDuplicadoIndex) tr.classList.add("linha-duplicada");
                 tr.dataset.index = index;
+                tr.dataset.visitaItem=item.produto_id;
                 tr.dataset.itemLabel = `Item ${index + 1}`;
                 tr.innerHTML = `
                     <td class="itens-col-produto" data-label="Produto">
@@ -3976,6 +4020,9 @@
         });
 
         btnSugestoesUsar.addEventListener("click", () => {
+            if(!clientePedido.value)return mostrarMensagem('erro','Selecione o cliente primeiro.');
+            if(sugestoesClienteAtivas)return marcarPedidoSemSugestao();
+            window.piloto?.abrir('Sugestões');
             modoOportunidades=false;
             sugestoesClienteAtivas = true;
             atualizarModoSugestoesCliente();
@@ -3988,7 +4035,7 @@
             if(carregandoOportunidadesPedido)return;
             carregandoOportunidadesPedido=true;
             const chaveAbertura=JSON.stringify([clientePedido.value,sugestoesCondicao.value]),script=document.createElement('script');
-            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261207-apresentacoes";
+            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261228-adesao";
             script.onload=()=>{
                 carregandoOportunidadesPedido=false;
                 painelOportunidadesPedido=window.criarOportunidadesComerciais({
@@ -4020,39 +4067,9 @@
             focarSemSelecionar(produtoBusca);
         }
 
-        function limparSugestoesCarregadas() {
-            limparSugestoesClienteVisualmente("Sugestoes limpas. Continue lancando os produtos manualmente.");
-            focarSemSelecionar(produtoBusca);
-        }
-
-        btnSugestoesSem.addEventListener("click", () => {
-            if (sugestoesClienteLista.length) {
-                mostrarConfirmacaoGenerica({
-                    titulo: "Ocultar sugest\u00f5es?",
-                    mensagem: "As sugest\u00f5es carregadas ser\u00e3o ocultadas, mas os itens j\u00e1 lan\u00e7ados no pedido ser\u00e3o preservados.",
-                    textoCancelar: "Continuar editando",
-                    textoConfirmar: "Ocultar sugest\u00f5es",
-                    aoConfirmar: marcarPedidoSemSugestao
-                });
-                return;
-            }
-            marcarPedidoSemSugestao();
-        });
-
-        btnSugestoesLimpar.addEventListener("click", () => {
-            if (sugestoesClienteLista.length) {
-                mostrarConfirmacaoGenerica({
-                    titulo: "Limpar sugest\u00f5es?",
-                    mensagem: "As sugest\u00f5es carregadas ser\u00e3o removidas, mas os itens j\u00e1 lan\u00e7ados no pedido ser\u00e3o preservados.",
-                    textoCancelar: "Continuar editando",
-                    textoConfirmar: "Limpar sugest\u00f5es",
-                    aoConfirmar: limparSugestoesCarregadas
-                });
-                return;
-            }
-            limparSugestoesCarregadas();
-        });
-
+        btnSugestoesLimpar.addEventListener('click',marcarPedidoSemSugestao);
+        document.addEventListener('piloto-corrigido',()=>{if(sugestoesClienteAtivas)renderizarSugestoesCliente()});
+        document.addEventListener('piloto-tratado',()=>{if(sugestoesClienteAtivas)renderizarSugestoesCliente()});
 
         sugestoesClienteTbody.addEventListener("click", (event) => {
             const btnRemoverSugestao = event.target.closest("[data-suggestion-remove], .btn-sugestao-remover");
@@ -4141,13 +4158,22 @@
 
             const btnAdicionar = event.target.closest("[data-suggestion-add]");
             if (!btnAdicionar) return;
-            adicionarSugestaoAoPedido(cardSugestao.dataset.sugestaoProdutoId, btnAdicionar);
+            const idPiloto=cardSugestao.dataset.sugestaoProdutoId;
+            const qPiloto=cardSugestao.querySelector('input')?.value;
+            const posicao=cardSugestao.getBoundingClientRect().top,indice=cardSugestao.sectionRowIndex;
+            const incluidoPiloto=adicionarSugestaoAoPedido(idPiloto,btnAdicionar);
+            if(incluidoPiloto&&window.piloto){
+                window.piloto.incluir(incluidoPiloto,qPiloto,'Sugestões');
+                renderizarSugestoesCliente();
+                const proxima=sugestoesClienteTbody.rows[indice];
+                if(proxima)manterPosicaoComercial(proxima,posicao);
+            }
         });
 
         clientePedido.addEventListener("change", () => {
             operadorPedidoConfirmado = false;
             manterTelaNasSugestoes = false;
-            sugestoesClienteAtivas = true;
+            sugestoesClienteAtivas = false;
             atualizarModoSugestoesCliente();
             if (clientePedido.value) {
                 clientePedido.classList.remove("campo-invalido");
@@ -4566,7 +4592,7 @@
             return Boolean(btnSalvarVenda && botaoAcionado === btnSalvarVenda);
         }
 
-        function enviarPedido(botaoAcionado, opcoes = {}) {
+        async function enviarPedido(botaoAcionado, opcoes = {}) {
             if (salvamentoEmAndamento) return;
             limparMensagem();
 
@@ -4618,7 +4644,12 @@
                 proximaAcao.value = "";
             }
 
+            if (window.piloto && !await window.piloto.confirmar()) return;
+            if (salvamentoEmAndamento) return;
+            proximaAcao.value = enviarParaVenda ? "enviar_venda" : "";
             const formData = new FormData(formPedido);
+            const visita = window.piloto?.pacote();
+            if(visita) formData.set('piloto',JSON.stringify(visita));
             {% if versao_saldo %}if (!ruaPedido) formData.set('versao_saldo', '{{ versao_saldo|escapejs }}');{% endif %}
             salvamentoEmAndamento = true;
             prepararBotoesSalvamento(botaoAcionado);
@@ -4636,6 +4667,7 @@
             .then((response) => response.json())
             .then((data) => {
                 if (data.sucesso) {
+                    window.piloto?.encerrar(visita);
                     mostrarMensagem("sucesso", data.mensagem || (pedidoModoEdicao ? "Pedido atualizado com sucesso." : "Pedido criado com sucesso."));
                     window.location.href = data.redirect_url;
                     return;
@@ -4744,5 +4776,6 @@
 
 {% include "estoque/includes/atalho_despesa_global.html" %}
 {% include "estoque/includes/rua_contexto.html" %}
+{% if user.is_authenticated and not pedido_modo_edicao %}{% include 'estoque/includes/piloto.html' %}{% endif %}
 </body>
 </html>

@@ -1,0 +1,35 @@
+{% load comercial %}
+<section id="visita">
+<h2>{{ a.cliente.nome }} · {{ a.hora|date:"d/m/Y H:i" }}</h2>
+{% if not a.fim or a.resultado == 'Cancelado' %}<p class="aviso">Atendimento fora do desempenho consolidado.</p>{% endif %}
+{% if a.valores.retomadas %}<p>Atendimento retomado · {{ a.valores.retomadas }} vez(es)</p>{% endif %}
+<p>Conta de acesso e responsável no relatório <b>{{ a.responsavel }}</b><br>
+Operador selecionado no atendimento <b>{{ a.operador_visita|default:"Não registrado" }}</b>
+{% if a.pedido_id and not a.notas %}<br>Sem faturamento registrado{% endif %}</p>
+<p>{{ a.canal }} · {{ a.rua|yesno:"Modo Rua,Online" }} · {{ a.resultado }} {{ a.motivo }} {{ a.observacao }} {% if a.retorno %}Retornar {{ a.retorno|date:"d/m/Y" }}{% endif %}</p>
+{% if a.pedido_id %}<a href="{% url 'estoque:pedido_detalhe' a.pedido_id %}">Pedido #{{ a.pedido_id }}</a>{% endif %}
+{% if a.venda_id %}<a href="{% url 'estoque:venda_detalhe' a.venda_id %}">Venda #{{ a.venda_id }} · {{ a.venda.operador }} {{ a.venda.cancelada|yesno:"cancelada," }}</a>{% endif %}
+{% for v in a.notas %}<a href="{% url 'estoque:venda_detalhe' v.pk %}">Venda #{{ v.pk }} · {{ v.data_venda|date:"d/m/Y" }} · Operador da nota {{ v.operador|default:"Responsável não informado" }} {{ v.cancelada|yesno:"cancelada," }}</a> {% endfor %}
+{% for id,nome,status in a.ajustes %}<p class="aviso">Nota #{{ id }} · {{ nome }} · {{ status }}</p>{% endfor %}
+{% if a.autoria or a.conferencias %}<details><summary>Responsáveis registrados nas notas</summary>
+{% for nota,tipo,nome,quando in a.autoria %}<p>Venda #{{ nota }} · {% if tipo == 'venda_gravada' %}Gravação{% else %}Edição{% endif %} · Conta {{ nome|default:"não informado" }} · {{ quando|date:"d/m/Y H:i" }}</p>{% endfor %}
+{% for nota,nome in a.conferencias %}<p>Venda #{{ nota }} · Conta que atualizou o saldo do pedido · {{ nome|default:"não informada" }}</p>{% endfor %}</details>{% endif %}
+{% if a.valores.incompletos %}<p class="aviso">Atribuição pendente de conferência. A nota não permite confirmar todas as origens ou quantidades.</p>{% endif %}
+<p><b>Faturamento {{ geral.faturado|reais }}</b> · Espontâneo {{ geral.faturado_espontaneo|reais }} · Ferramentas {{ geral.faturado_ferramentas|reais }}</p>
+{% for r in a.ferramentas %}<details><summary><b class="cor{{ forloop.counter }}">{{ r.nome }}</b> · {{ r.estado|claro }} {% if r.aberturas %}· {{ r.trabalhados }} trabalhados · {{ r.aceitos }} aceitos · {{ r.recusas }} recusas presumidas{% endif %}
+{% for o,p,pp,v,pv in geral.origens %}{% if o == r.nome %} · {{ v|reais }} faturados{% endif %}{% endfor %}</summary>
+<p>{{ r.carregados|default_if_none:"Sem dados" }} carregados · {{ r.aberturas }} abertura(s) · {{ r.elegiveis|default_if_none:"Sem dados" }} disponíveis · {{ r.retirados }} retirados · Cobertura {{ r.cobertura|claro }} · Aceitação {{ r.aceitacao|claro }} · {{ r.vendidos }} faturados</p>
+{{ r.classes|join:", " }}
+{% if r.lista %}<details><summary>Sem tratamento · {{ r.lista|length }}</summary>{{ r.lista|join:", " }}</details>{% endif %}</details>{% endfor %}
+{% if a.base != None %}<p>Valor antes da primeira abertura · {{ a.base|reais }}</p>{% endif %}
+{% for pk,ev in a.ofertas.items %}{% if ev.tipo == 'Aceitou' and a.resultado == 'Sem compra' or ev.tipo == 'Desistiu' %}<p>{{ ev.nome|default:"Produto aceito" }} · {% if ev.tipo == 'Desistiu' or a.motivo == 'Cliente desistiu após aceitar' %}Desistência posterior{% else %}Aceito sem pedido · desistência não confirmada{% endif %}</p>{% endif %}{% endfor %}
+<p class="nota">Uma oferta verbal pode ter ocorrido sem registro. Recusa presumida não confirma perda.</p>
+<details><summary>Produtos, quantidades e resultados</summary>
+{% for l in a.detalhes %}<details><summary>{{ l.nome }} · {{ l.origem }} · {{ l.valor|reais }}</summary>{% if l.avulsa %}Venda #{{ l.nota }} · {{ l.quantidade|qtd }} {{ l.unidade }} a {{ l.preco|reais }} · Sem vínculo comprovado com a linha inicial.{% else %}{% if l.oferta %}Preço ofertado {{ l.oferta|reais }} · {% endif %}{% if l.inicial %}Antes da abertura {{ l.inicial.qtd|qtd }} {{ l.inicial.unidade }} a {{ l.inicial.preco|reais }} · {% endif %}Preço registrado inicialmente {{ l.preco|reais }} · Quantidade registrada {{ l.original|qtd }} {{ l.unidade }}{% if l.adicional %} · Quantidade além da oferta {{ l.adicional|qtd }}{% endif %}{% if l.ajuste_preco %} · Redução frente ao preço registrado {{ l.ajuste_preco|reais }}{% endif %}{% if l.aceita and l.atendida != None %} · Da aceitação foram faturados {{ l.atendida|qtd }} de {{ l.aceita|qtd }} {% if l.parcial %}(parcial){% elif l.pendencia %}(pedido pendente){% elif not l.atendida %}(sem faturamento confirmado){% else %}(integral){% endif %}{% endif %}
+{% for nota,q,valor,preco,un in l.documentos %}<p>Venda #{{ nota }} · {{ q|qtd }} {{ l.unidade }} · Preço atual {{ preco|reais }}/{{ un }} · {{ valor|reais }}</p>{% endfor %} · Aceitos {{ l.aceita|qtd }} {{ l.unidade }} · Faturados {{ l.quantidade|qtd }} {{ l.unidade }} · Ferramentas {{ l.associada|reais }}{% endif %}</details>{% endfor %}
+{% for l in a.demandas %}<details><summary>{{ l.nome }} · {{ l.tipo|default:"Pedido" }} {{ l.motivo }} {% if l.revisao %}· Aguardando confirmação{% endif %}</summary>
+{{ l.unidade }} · Solicitado {{ l.solicitada|qtd }} · Faturado {{ l.faturada|qtd }} · Pendente {{ l.pendente|qtd }} · Perda {{ l.perdida|qtd }}</details>{% endfor %}
+{% for ac in a.movimentos %}{% if ac.dados.tipo == "Recusou" or ac.dados.tipo == "Retirado" %}<details><summary>{{ ac.produto.nome }} · {{ ac.dados.tipo|claro }}</summary>{{ ac.dados.origem }} · Quantidade {{ ac.dados.qtd|qtd }} {{ ac.dados.unidade }} · Preço {{ ac.dados.preco|reais }}</details>{% endif %}{% endfor %}</details>
+{% include 'estoque/relatorios/historico.html' %}
+<details><summary>Detalhes técnicos</summary>{{ a.pk }}{% for l in a.demandas %}{% if l.id %}<p>{{ l.nome }} · Linha {{ l.id }}</p>{% endif %}{% endfor %}</details>
+</section>

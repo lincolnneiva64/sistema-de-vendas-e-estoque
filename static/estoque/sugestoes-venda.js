@@ -132,12 +132,19 @@ window.criarSugestoesVenda = function (venda) {
         if (!janela.open || !conferirContexto()) return;
         const linhas = Array.from(venda.tabela.children);
         lista.replaceChildren();
-        const exibidas = Math.min(limite, resposta.length);
-        const total=modo==='oportunidades'?totalOportunidades:resposta.length;
+        const tratados=window.piloto?.estado();
+        const presentes=new Set(linhas.map(r=>+r.dataset.produtoId));
+        const trabalho=tratados?resposta.filter(s=>!tratados.has(+s.produto_id)&&!presentes.has(+s.produto_id)):resposta;
+        const exibidas = Math.min(limite, trabalho.length);
+        const total=modo==='oportunidades'?totalOportunidades:trabalho.length;
         contagem.textContent = `Exibindo ${exibidas} de ${total} ${modo==='oportunidades'?'oportunidades':'sugestões'}`;
         mais.forEach(b => { b.hidden = total <= exibidas; b.textContent = modo==='oportunidades'?`Ver mais oportunidades (${total-exibidas})`:`Ver mais (${total - exibidas})`; });
         if (!resposta.length) status.textContent = modo==='oportunidades'?'Nenhuma oportunidade disponível nesta seleção. Produtos recentes não são oportunidades.':'Nenhuma sugestão disponível para este cliente.';
-        for (const s of resposta.slice(0, limite)) {
+        if(tratados){
+            const naNota=resposta.filter(s=>presentes.has(+s.produto_id)&&!tratados.has(+s.produto_id)).length;
+            contagem.textContent=total+' para oferecer · '+naNota+' já na nota';
+        }
+        for (const s of trabalho.slice(0, limite)) {
             const chaveProduto = String(s.produto_id);
             const linha = linhas.find(r => String(r.dataset.produtoId) === chaveProduto);
             const propria = Boolean(linha && linhasAdicionadas.get(chaveProduto) === linha);
@@ -246,6 +253,17 @@ window.criarSugestoesVenda = function (venda) {
             const adicionar = texto('button', 'Adicionar à venda', acoes);
             adicionar.type = 'button';
             adicionar.className = 'sugestoes-venda-adicionar';
+            if(window.piloto){
+                adicionar.textContent='Adicionar';
+                const remover=texto('button','Remover',acoes);
+                remover.type='button';remover.className='recusarSugestao';
+                remover.onclick=()=>{
+                    if(!conferirContexto()||venda.contexto().incluidos.map(String).includes(chaveProduto))return;
+                    lembrarPosicao(card);
+                    window.piloto.recusar(s,input.value,'Sugestões');
+                    agendarRender();
+                };
+            }
             const aviso = texto('p', '', card);
             aviso.className = 'sugestao-aviso';
             function validar() {
@@ -287,15 +305,23 @@ window.criarSugestoesVenda = function (venda) {
                 const resultado = venda.adicionar(s, input.value.replace(',', '.'));
                 if (typeof resultado === 'string') { aviso.textContent = resultado; input.focus({preventScroll:true}); return; }
                 if (!resultado || resultado.parentElement !== venda.tabela) return;
+                if(window.piloto)lembrarPosicao(card);
                 linhasAdicionadas.set(chaveProduto, resultado);
-                status.textContent = `${s.produto} adicionado à nota.`;
+                window.piloto?.incluir(s,input.value,'Sugestões');
+                status.textContent = `Adicionado à nota · ${s.produto}`;
                 focarAposInclusao = true;
                 agendarRender();
             });
             validar();
             lista.appendChild(card);
         }
+        window.piloto?.atualizar();
     }
+    let posicao=null;
+    function lembrarPosicao(card){
+        posicao={indice:Array.from(lista.children).indexOf(card),topo:card.getBoundingClientRect().top};
+    }
+    document.addEventListener('piloto-corrigido',()=>agendarRender());
     function agendarRender(produtoFoco = null) {
         if (produtoFoco) focoAposRender = produtoFoco;
         if (renderAgendado) return;
@@ -304,7 +330,13 @@ window.criarSugestoesVenda = function (venda) {
             renderAgendado = false;
             if (!janela.open) return;
             renderizar();
-            if (focoAposRender) {
+            if(posicao){
+                const prox=lista.children[posicao.indice];
+                if(prox)janela.scrollTop+=prox.getBoundingClientRect().top-posicao.topo;
+                if(prox)prox.tabIndex=-1;
+                (prox||janela.querySelector('[data-fechar]')).focus({preventScroll:true});
+                posicao=null;focarAposInclusao=false;
+            }else if (focoAposRender) {
                 lista.querySelector(`[data-sugestao-produto-id="${focoAposRender}"] input:not(:disabled)`)?.focus({preventScroll:true});
                 focoAposRender = null;
             } else if (focarAposInclusao) {
@@ -349,6 +381,7 @@ window.criarSugestoesVenda = function (venda) {
             if (versao !== revisao || !janela.open || !conferirContexto()) return;
             const novas=Array.isArray(dados.sugestoes)?dados.sugestoes:[];
             resposta = expandir && !dados.reiniciado ? [...resposta,...novas.filter(s=>!resposta.some(a=>a.produto_id===s.produto_id))] : novas;
+            window.piloto?.lista(modo==='oportunidades'?'Oportunidades':'Sugestões',resposta);
             if (modo==='oportunidades') {
                 totalOportunidades=dados.total||0;janelaOportunidades=dados.janela||'';limite=resposta.length;
                 const preencher=(select,opcoes)=>{const valor=select.value,rotulo=select.selectedOptions[0]?.text||valor;if(valor&&!opcoes.some(o=>o.id===valor))opcoes.push({id:valor,nome:rotulo});select.replaceChildren(new Option('Todas',''),...opcoes.map(o=>new Option(o.nome,o.id)));select.value=valor;};
@@ -382,7 +415,7 @@ window.criarSugestoesVenda = function (venda) {
     categoria.addEventListener('change',()=>{familia.value='';carregar();});
     familia.addEventListener('change',()=>carregar());
     function posicionarNovas(indice) {
-        const novoCard=lista.children[indice];if(!novoCard)return;
+        const novoCard=Array.from(lista.children).slice(indice).find(c=>!c.hasAttribute('data-tratado'));if(!novoCard)return;
         const titulo=novoCard.querySelector('h3');titulo.tabIndex=-1;titulo.focus({preventScroll:true});
         janela.scrollTop+=novoCard.getBoundingClientRect().top-janela.querySelector('header').getBoundingClientRect().bottom-10;
     }
@@ -402,5 +435,5 @@ window.criarSugestoesVenda = function (venda) {
     new MutationObserver(() => { if (janela.open && resposta.length) agendarRender(); })
         .observe(venda.tabela, {childList:true, subtree:true, characterData:true, attributes:true,
             attributeFilter:['data-produto-id','data-quantidade','data-unidade','data-preco-unitario','data-valor-total']});
-    return {fechar() {if(janela.open)fechar();},abrir() { if (!janela.open) janela.show(); document.body.classList.add('sugestoes-venda-abertas'); carregar(); }};
+    return {fechar() {if(janela.open)fechar();},abrir() { if (!janela.open){window.piloto?.abrir('Sugestões');janela.show();} document.body.classList.add('sugestoes-venda-abertas'); carregar(); }};
 };

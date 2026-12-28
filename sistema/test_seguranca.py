@@ -132,6 +132,12 @@ class SegurancaBackendTests(TestCase):
         r = Client(enforce_csrf_checks=True).post('/vendas/gravar/', '{}', content_type='application/json', secure=True)
         self.assertEqual(r.status_code, 403)
 
+    def test_login_direto_painel(self):
+        page = self.anon.get('/entrar/', secure=True)
+        self.assertContains(page, 'name="next" value=""')
+        r = self.post(self.anon, '/entrar/', dict(username=self.lincoln.username, password=self.senha, next=''))
+        self.assertEqual(r['Location'], '/')
+
     def test_login_nao_redireciona_para_site_externo(self):
         r = self.post(self.anon, '/entrar/', dict(username=self.lincoln.username, password=self.senha, next='https://externo.invalid'))
         self.assertEqual(r.status_code, 302)

@@ -1,0 +1,107 @@
+{% extends 'estoque/relatorios/base.html' %}
+{% load tz comercial static %}
+{% block relatorio %}
+{% timezone "America/Belem" %}
+<link rel="stylesheet" href="{% static 'estoque/comercial.css' %}?v=11">
+<div class="comercial">
+<h1>Atendimentos comerciais</h1>
+{% for m in messages %}<p role="status">{{ m }}</p>{% endfor %}
+<form class="piloto-grid">
+<div class="campos">
+<label>Data inicial{{ form.inicio }}</label><label>Data final{{ form.fim }}</label>
+<label>Conta do atendimento{{ form.vendedor }}</label><button>Consultar</button>
+<a class="limpar11" href="{{ request.path }}">Limpar</a>
+</div>
+<datalist id="nomes">{% for n in nomes %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="produtos">{% for n in produtos %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="classes">{% for n,c in classes %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="equipe">{% for n in equipe %}<option value="{{ n }}">{% endfor %}</datalist>
+<datalist id="canais">{% for n in canais %}<option value="{{ n }}">{% endfor %}</datalist>
+<div class="atalhos11">{% for nome,de,ate in periodos %}<a {% if atalho == nome %}aria-current="true"{% endif %} href="{% querystring inicio=de|date:'Y-m-d' fim=ate|date:'Y-m-d' visita=None pg=None pagina=None %}">{{ nome }}</a>{% endfor %}</div>
+<details {% if form.errors or request.GET.detalhe == "filtros" %}open{% endif %}><summary>Filtros avançados {% if ativos %}<b class="ativo">{{ ativos }} em uso</b>{% endif %}</summary>
+<div class="campos">{% for field in form %}{% if forloop.counter > 3 %}<label>{{ field.label }}{{ field }}</label>{% endif %}{% endfor %}</div>
+{% if painel %}<a href="{% querystring detalhe='filtros' %}">Consultar nomes de produtos e classes do período</a>{% endif %}</details>{{ form.errors }}
+ {% if adesao %}<input type="hidden" name="detalhe" value="adesao">{% endif %}
+{% if adesao.operador %}<input type="hidden" name="operador" value="{{ adesao.operador }}">{% endif %}
+</form>
+{% if intervalo %}<div class="periodo11">{% if atalho %}{{ atalho }} · {% endif %}{{ intervalo.0|date:"d/m/Y" }}{% if intervalo.0 != intervalo.1 %} a {{ intervalo.1|date:"d/m/Y" }}{% endif %}<span>Consulta às {{ corte|date:"H:i:s" }}</span></div>{% endif %}
+<div role="status" id="consulta11" hidden>Consultando...</div>
+{% if adesao %}{% include 'estoque/relatorios/adesao.html' %}
+{% elif not form.errors %}<a class="linha" href="{% querystring detalhe='adesao' %}#adesao">▸ Utilização das ferramentas de venda</a>{% endif %}
+{% if pessoa or visita %}<p><a href="{% querystring pessoa=None conta=None visita=None pagina=None pg=None %}">Empresa</a>
+{% if pessoa %} / <a href="{% querystring conta=None visita=None pg=None %}">{{ pessoa }}</a>{% endif %}
+{% if conta %} / <a href="{% querystring visita=None %}">{% if visita %}{{ primeiro.cliente.nome }}{% else %}{{ primeiro.nome }}{% endif %}</a>{% endif %}</p>{% endif %}
+{% if registros %}
+{% if geral.incompletos or form.origem.value or geral.itens != geral.com_custo %}<p class="aviso">Resultado parcial. Há valores ou custos pendentes de conferência. Confira os documentos e os filtros antes de comparar.</p>{% endif %}
+{% if visita %}
+{% include 'estoque/relatorios/visita.html' with a=primeiro %}
+{% elif conta %}
+<section id="cliente"><h2>{{ primeiro.nome }} · {{ visitas.paginator.count }} atendimento(s)</h2>
+{% for a in visitas %}<a class="linha visita-link" href="{% querystring visita=a.pk %}"><b>{{ a.hora|date:"d/m/Y H:i" }} ›</b><span>{{ a.resultado }} {{ a.motivo }}</span><strong>{{ a.valores.faturado|reais }}</strong></a>{% endfor %}
+{% if visitas.has_previous %}<a href="{% querystring pg=visitas.previous_page_number %}">Anterior</a>{% endif %}
+Página {{ visitas.number }} de {{ visitas.paginator.num_pages }}
+{% if visitas.has_next %}<a href="{% querystring pg=visitas.next_page_number %}">Próxima</a>{% endif %}</section>
+{% else %}
+{% if pessoa %}<h2 id="vendedor">{{ pessoa }}</h2>{% endif %}
+<div class="ef numeros">
+<div>Faturamento total<strong>{{ geral.faturado|reais }}</strong></div>
+<div>Faturamento pelas ferramentas<strong>{{ geral.faturado_ferramentas|reais }}</strong></div>
+{% if pessoa %}
+<div>Espontâneo<strong>{{ geral.faturado_espontaneo|reais }}</strong></div><div>Ticket médio por venda<strong>{{ geral.ticket|reais }}</strong></div>
+<div>Clientes atendidos<strong>{{ geral.clientes }}</strong></div><div>Visitas concluídas<strong>{{ geral.visitas }}</strong></div>
+<div>Com faturamento<strong>{{ geral.compras }}</strong></div><div>Sem compra declarada<strong>{{ geral.sem_compra }}</strong></div>
+{% else %}
+<div>Participação das ferramentas<strong>{{ geral.faturado_participacao|claro }}</strong></div><div>Taxa de aceitação<strong>{{ geral.aceitacao|claro }}</strong></div>
+{% endif %}</div>
+{% if not pessoa %}
+<table><thead><tr><th>Conta do atendimento</th><th>Faturamento</th><th>Ferramentas</th><th>Participação</th></tr></thead>
+<tbody>{% for nome,g in vendedores %}<tr><td><a class="vendedor" href="{% querystring pessoa=nome %}">{{ nome }} ›</a></td><td data-label="Faturamento">{{ g.faturado|reais }}</td><td data-label="Ferramentas">{{ g.faturado_ferramentas|reais }}</td><td data-label="Participação">{{ g.faturado_participacao|claro }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td>Total</td><td data-label="Faturamento">{{ geral.faturado|reais }}</td><td data-label="Ferramentas">{{ geral.faturado_ferramentas|reais }}</td><td data-label="Participação">{{ geral.faturado_participacao|claro }}</td></tr></tfoot></table>
+{% else %}
+<details {% if request.GET.pagina %}open{% endif %}><summary>Clientes atendidos e demais contatos</summary>
+<table><thead><tr><th>Cliente</th><th>Último contato</th><th>Visitas</th><th>Faturamento</th><th>Ferramentas</th><th>Participação</th></tr></thead>
+<tbody>{% for nome,pk,ultima,g in clientes %}<tr><td><a class="conta" href="{% querystring conta=pk|stringformat:'s' %}">{{ nome }} ›</a></td><td data-label="Último">{{ ultima|date:"d/m/Y" }}</td><td data-label="Visitas">{{ g.visitas }}<br><small>Média {{ g.media }} · Com uso {{ g.media_uso }}</small></td><td data-label="Faturamento">{{ g.faturado|reais }}</td><td data-label="Ferramentas">{{ g.faturado_ferramentas|reais }}</td><td data-label="Participação">{{ g.faturado_participacao|claro }}</td></tr>{% endfor %}</tbody></table>
+{% if clientes.has_previous %}<a href="{% querystring pagina=clientes.previous_page_number %}">Anterior</a>{% endif %}
+Página {{ clientes.number }} de {{ clientes.paginator.num_pages }}
+{% if clientes.has_next %}<a href="{% querystring pagina=clientes.next_page_number %}">Próxima</a>{% endif %}</details>
+{% endif %}
+{% if painel or adesao %}
+<a class="linha" href="{% querystring detalhe='ferramentas' %}#ferramentas">▸ Efetividade das ferramentas</a>
+<a class="linha" href="{% querystring detalhe='indicadores' %}#indicadores">▸ Mais indicadores e evolução</a>
+{% else %}
+{% include 'estoque/relatorios/efetividade.html' %}
+{% endif %}
+{% endif %}
+<p class="nota">Início da visita em Belém · Atualizado em {{ corte|date:"d/m/Y H:i" }}. Inclui faturamento posterior. Confira descargas pendentes e estornos ou devoluções sem ajuste na nota.</p>
+{% elif not form.errors and not adesao %}<p>Nenhum atendimento nesta seleção.</p>{% endif %}
+</div>
+<script>
+(()=>{
+ const raiz=document.querySelector('.comercial'),status=document.getElementById('consulta11');
+ let ocupado=false, timer;
+ function liberar(){
+   ocupado=false; clearTimeout(timer); status.hidden=true;
+   raiz.removeAttribute('aria-busy');
+   raiz.querySelectorAll('.consultando11').forEach(el=>el.classList.remove('consultando11'));
+ }
+ function iniciar(e,alvo){
+   if(ocupado){e.preventDefault();return}
+   ocupado=true;status.hidden=false;raiz.setAttribute('aria-busy','true');
+   alvo?.classList.add('consultando11');
+   timer=setTimeout(liberar,30000);
+ }
+ raiz.addEventListener('submit',e=>{if(e.target.matches('.piloto-grid'))iniciar(e,e.submitter||e.target.querySelector('button'))});
+ raiz.addEventListener('click',e=>{
+   const a=e.target.closest('a[href]');
+   if(!a||e.defaultPrevented||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey||a.target||a.download)return;
+   if(a.pathname===location.pathname&&a.search===location.search&&a.hash){
+     if(ocupado)e.preventDefault();
+     return;
+   }
+   iniciar(e,a);
+ });
+ for(const ev of ['pageshow','offline','error'])window.addEventListener(ev,liberar);
+ window.navigation?.addEventListener('navigateerror',liberar);
+})();
+</script>
+{% endtimezone %}{% endblock %}

@@ -84,11 +84,13 @@ def notas(pedido):
     return m.Venda.objects.filter(pk__in=origens, cancelada=False, cliente_id=pedido.cliente_id)
 
 
-def faturado(pedido, itens):
+def faturado(pedido, itens, vinculos=None):
     totais = defaultdict(Decimal)
     unidades = defaultdict(set)
+    linhas = defaultdict(list)
     for i in itens:
         unidades[i.produto_id].add(chave(i))
+        linhas[chave(i)].append(i.pk)
     for i in m.ItemVenda.objects.filter(venda__in=notas(pedido)).select_related('produto'):
         k = chave(i)
         qt = i.quantidade
@@ -104,6 +106,10 @@ def faturado(pedido, itens):
             if qt != qt.quantize(MILESIMAL):
                 raise ValueError(f'Use a unidade original do pedido para {p.nome}.')
             k = next(iter(destinos))
+        if vinculos is not None:
+            # Mesmo conjunto de notas e mesma conversão da conciliação oficial.
+            vinculos.append(dict(venda=i.venda_id,item=i.pk,linha=linhas[k][0] if len(linhas[k])==1 else None,
+                                 quantidade=str(qt),original=str(i.quantidade),unidade=i.unidade))
         totais[k] += qt
     return totais
 
@@ -146,7 +152,8 @@ def reconciliar(estado, venda, usuario):
     if not estado:
         return
     pedido, itens, referencia, antes = estado
-    totais = faturado(pedido, itens)
+    vinculos = []
+    totais = faturado(pedido, itens, vinculos)
     restantes = totais.copy()
     saldo = []
     for i in itens:
@@ -167,7 +174,7 @@ def reconciliar(estado, venda, usuario):
     pedido.status = 'parcial' if pendente else 'convertido_em_venda'
     pedido.save(update_fields=['status','total','atualizado_em'])
     registrar(pedido, usuario, 'Faturamento', venda=venda.pk, referencia=referencia,
-              antes=antes, faturado=dict(totais), pendente=saldo)
+              antes=antes, faturado=dict(totais), pendente=saldo, vinculos=vinculos)
     return [(i, q) for i, q in zip(itens, saldo) if q]
 
 

@@ -2049,7 +2049,7 @@ td:first-child {
             </select>
             <select id="operadorVenda" title="Operador">
     {% for operador in operadores_venda %}
-        <option value="{{ operador.nome }}" data-operador-id="{{ operador.id }}" {% if forloop.first %}selected{% endif %}>{{ operador.nome }}</option>
+        <option value="{{ operador.nome }}" data-operador-id="{{ operador.id }}" data-lembrete="{{ operador.lembrete_comercial|yesno:'1,0' }}" {% if forloop.first %}selected{% endif %}>{{ operador.nome }}</option>
     {% empty %}
         <option value="">Operador</option>
     {% endfor %}
@@ -6250,6 +6250,7 @@ function coletarDadosVenda() {
         next: vendaEdicaoRetornoUrl || "",
         ...(vendaEdicaoVenda?.pendencia_entrega ? {pendencia_entrega:vendaEdicaoVenda.pendencia_entrega} : {}),
         pedido_id: pedidoImportadoVenda?.id || null,
+        ...(!pedidoImportadoVenda && !vendaEdicaoVenda && window.piloto?.pacote() ? {piloto:window.piloto.pacote()} : {}),
         cliente_id: clienteId.value || null,
         data_venda: dataVenda.value,
         data_vencimento: vencimentoVenda.value || null,
@@ -6636,10 +6637,11 @@ function adicionarItemVendaAtual() {
 
     const novaLinha = criarLinhaItemVenda(item);
     tabelaBody.appendChild(novaLinha);
+    if(!vendaEdicaoVenda&&!pedidoImportadoVenda)window.piloto?.iniciar();
     ultimoProdutoLancadoVenda = produtoNome;
     atualizarTotalGeral();
 
-    if (typeof scrollLinhaDentroDaLista === "function") {
+    if (!origemSugestao && typeof scrollLinhaDentroDaLista === "function") {
         scrollLinhaDentroDaLista(novaLinha, "smooth");
     }
 
@@ -6681,7 +6683,7 @@ btnOportunidadesComerciaisVenda.addEventListener('click',()=>{
     if(carregandoOportunidadesVenda)return;
     carregandoOportunidadesVenda=true;
     const chaveAbertura=JSON.stringify([clienteId.value,tipoVenda.value]),script=document.createElement('script');
-    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261207-apresentacoes";
+    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261228-adesao";
     script.onload=()=>{
         carregandoOportunidadesVenda=false;
         painelOportunidadesVenda=window.criarOportunidadesComerciais({
@@ -6713,7 +6715,7 @@ btnSugestoesProdutosVenda.addEventListener('click', () => {
     carregandoJanelaSugestoesVenda = true;
     const clienteAbertura = clienteId.value, pagamentoAbertura = tipoVenda.value;
     const script = document.createElement('script');
-    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=motor-comercial-acabamento-20261206";
+    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=motor-comercial-20261228";
     script.onload = () => {
         carregandoJanelaSugestoesVenda = false;
         janelaSugestoesVenda = window.criarSugestoesVenda({
@@ -6919,6 +6921,12 @@ async function gravarVendaAtual(dadosVendaConfirmados) {
         return;
     }
 
+    if (!pedidoImportadoVenda && !vendaEdicaoVenda && !dadosVendaConfirmados &&
+        !tipoPagamentoConsumoProprioVenda(dadosVenda.tipo_pagamento) && window.piloto) {
+        if (!await window.piloto.confirmar()) return;
+        if (window.piloto.pacote()) dadosVenda.piloto = window.piloto.pacote();
+    }
+
     if (
         !dadosVendaConfirmados
         && pagamentoVendaAVista()
@@ -6983,6 +6991,7 @@ async function gravarVendaAtual(dadosVendaConfirmados) {
         vendaGravadaId = retorno.venda_id;
         vendaGravadaUrl = retorno.visualizar_url || "";
         vendaSalvaComSucesso = true;
+        window.piloto?.encerrar(dadosVenda.piloto);
         vendaConfirmadaNestaMontagem = !vendaEdicaoVenda?.id;
         try {
             if (!envioProtegido) {
@@ -7424,6 +7433,7 @@ btnLimparItens.addEventListener("click", async () => {
     const confirmou = await confirmarAcaoVenda("Deseja limpar todos os itens desta venda?");
     if (!confirmou) return;
 
+    if(window.piloto)for(const linha of tabelaBody.rows)window.piloto.retirar(linha.dataset.produtoId);
     limparItensVenda();
     mostrarToastVenda("Itens da venda removidos.");
     focarProximoCampo(produtoBusca);
@@ -7770,7 +7780,8 @@ unidade.addEventListener("keydown", (e) => {
 }
 function retirarLinhaItemVenda(linha, focar = true) {
     if (!linha || linha.parentElement !== tabelaBody || vendaEdicaoBloqueada) return false;
-    ultimoItemRemovido = {html: linha.outerHTML, index: Array.from(tabelaBody.children).indexOf(linha)};
+    ultimoItemRemovido = {html: linha.outerHTML, visita:window.piloto?.pacote()?.id, index: Array.from(tabelaBody.children).indexOf(linha)};
+    window.piloto?.retirar(linha.dataset.produtoId);
     linha.remove();
     if (linha === linhaSelecionada) {
         limparEstadoEdicaoItemVenda();
@@ -7805,6 +7816,10 @@ if (e.ctrlKey && e.key.toLowerCase() === "z") {
         temp.innerHTML = ultimoItemRemovido.html;
 
         const linhaRestaurada = temp.firstElementChild;
+        linhaRestaurada.querySelector('.origemVisita')?.remove();
+        if(ultimoItemRemovido.visita&&ultimoItemRemovido.visita===window.piloto?.pacote()?.id){
+            window.piloto.restaurar(linhaRestaurada.dataset.produtoId)
+        }
         const linhasAtuais = tabelaBody.children;
         const indexOriginal = ultimoItemRemovido.index;
 
@@ -9593,5 +9608,6 @@ const operador = buscarCampoOperadorVenda();
 </style>
 {% if not offline_suspended %}<script src="{% static 'estoque/vendas-rascunhos-mobile.js' %}" defer></script>{% endif %}
 {% include 'estoque/includes/calculadora.html' with atalho_calculadora='vendas' %}
+{% if user.is_authenticated and not pedido_modo_edicao %}{% include 'estoque/includes/piloto.html' %}{% endif %}
 </body>
 </html>

@@ -1,0 +1,85 @@
+{% load comercial %}
+{% if not pessoa %}<details id="ferramentas" {% if request.GET.detalhe == "ferramentas" %}open{% endif %}><summary>Efetividade das ferramentas</summary>{% else %}<h2>Efetividade das ferramentas</h2>{% endif %}
+<div class="linha cab"><b>Ferramenta</b><b>Utilização</b><b>Faturamento</b><b>Participação</b></div>
+{% for r in geral.por_ferramenta %}{% if not form.origem.value or form.origem.value == r.nome %}
+<details class="ferr"><summary><span class="linha"><b class="cor{{ forloop.counter }}">{{ r.nome }}</b><span data-label="Utilização">{{ r.utilizacao|claro }}</span><span data-label="Faturamento">{{ r.faturado|reais }}</span><span data-label="Participação">{{ r.participacao|claro }}</span></span></summary>
+<div class="quadros">
+<table><caption>Utilização</caption>
+<tr><td>Visitas aptas</td><td>{{ r.base_uso }}</td></tr>
+<tr><td>Utilizaram</td><td>{{ r.utilizadas }}</td></tr>
+<tr><td>Utilização</td><td>{{ r.utilizacao|claro }}</td></tr>
+<tr><td>Aberturas</td><td>{{ r.aberturas }}</td></tr>
+<tr><td>Média por visita apta</td><td>{{ r.media }}</td></tr>
+<tr><td>Por visita com uso</td><td>{{ r.media_uso }}</td></tr>
+</table>
+<table><caption>Trabalho comercial</caption>
+<tr><td>Disponíveis</td><td>{{ r.elegiveis }}</td></tr>
+<tr><td>Trabalhados</td><td>{{ r.trabalhados }}</td></tr>
+<tr><td>Aceitos</td><td>{{ r.aceitos }}</td></tr>
+<tr><td>Recusas presumidas</td><td>{{ r.recusas }}</td></tr>
+<tr><td>Retirados</td><td>{{ r.retirados }}</td></tr>
+<tr><td>Desistências</td><td>{{ r.desistencias }}</td></tr>
+<tr><td>Sem ação</td><td>{{ r.restantes }}</td></tr>
+</table>
+<table><caption>Efetividade</caption>
+<tr><td>Cobertura geral</td><td>{{ r.cobertura|claro }}</td></tr>
+<tr><td>Cobertura das classes</td><td>{{ r.cobertura_classes|claro }}</td></tr>
+<tr><td>Aceitação</td><td>{{ r.aceitacao|claro }}</td></tr>
+<tr><td>Conversão comercial</td><td>{{ r.conversao|claro }}</td></tr>
+<tr><td>Efetivação dos aceitos</td><td>{{ r.efetivacao|claro }}</td></tr>
+<tr><td>Faturados em parte</td><td>{{ r.parciais }}</td></tr>
+<tr><td>Faturados por inteiro</td><td>{{ r.integrais }}</td></tr>
+</table>
+<table><caption>Resultado financeiro</caption>
+<tr><td>Faturamento</td><td>{{ r.faturado|reais }}</td></tr>
+<tr><td>Participação</td><td>{{ r.participacao|claro }}</td></tr>
+</table></div>
+{% if r.antigos %}<p class="nota">Histórico incompleto por classe. {{ r.antigos }} produtos sem agrupamento registrado ficaram fora da cobertura por classe.</p>{% endif %}
+<details><summary>Como interpretar os números</summary>
+<p>{{ r.utilizadas }} de {{ r.base_uso }} visitas aptas usaram a ferramenta. A média conta produtos diferentes por visita, inclusive visitas com zero ações. A segunda média considera só visitas com abertura.</p>
+<p>Produtos faturados ÷ trabalhados mede a conversão. Produtos faturados ÷ aceitos mede a efetivação. Ambas incluem atendimento parcial, discriminado na tabela. A desistência posterior preserva a aceitação original.</p>
+<p>{{ r.consultas }} consultas distintas a classes registradas por visita. A cobertura geral considera a lista aberta. Nas classes consultadas, {{ r.feitos_classe }} de {{ r.base_classe }} produtos com grupo conhecido foram trabalhados. Considere também o tamanho das listas e o faturamento.</p></details></details>
+{% endif %}{% endfor %}
+{% if not pessoa %}</details>{% endif %}
+{% if not pessoa %}<details id="indicadores" {% if request.GET.detalhe == "indicadores" or request.GET.pag_outros or request.GET.pag_sem or request.GET.pag_perdas or request.GET.pag_recusas or request.GET.pag_procura %}open{% endif %}><summary>Mais indicadores e evolução</summary>{% endif %}
+<details><summary>Esforço comercial e conversão</summary>
+<p>{{ geral.trabalhados }} produtos trabalhados em {{ geral.aptas }} atendimentos aptos · Média {{ geral.media }} por atendimento · {{ geral.media_uso }} por atendimento com uso.</p>
+<p>Cobertura {{ geral.cobertos }} de {{ geral.elegiveis }} ({{ geral.cobertura|claro }}) · Classes consultadas {{ geral.cobertura_classes|claro }} {% if geral.antigos %}(histórico incompleto){% endif %}</p>
+<p>Aceitação {{ geral.aceitacao|claro }} · Conversão comercial {{ geral.conversao|claro }} · Efetivação dos aceitos {{ geral.efetivacao|claro }} · {{ geral.parciais }} parciais · {{ geral.integrais }} integrais · {{ geral.desistencias }} desistências confirmadas</p></details>
+<details><summary>Pedidos, faturamento e margem</summary>
+<p>{{ geral.pedidos }} pedido(s) · {{ geral.notas }} venda(s) · {{ geral.canceladas }} cancelada(s) · Saldo pendente {{ geral.pendente|reais }}</p>
+<table><thead><tr><th>Origem</th><th>Pedidos</th><th>Participação</th><th>Faturamento</th><th>Participação</th></tr></thead>
+<tbody>{% for o,p,pp,v,pv in geral.origens %}<tr><td>{{ o }}</td><td data-label="Pedidos">{{ p|reais }}</td><td data-label="% dos pedidos">{{ pp|claro }}</td><td data-label="Faturamento">{{ v|reais }}</td><td data-label="% faturado">{{ pv|claro }}</td></tr>{% endfor %}</tbody></table>
+<p>Pedidos · {{ geral.pedido|reais }} · Ferramentas {{ geral.pedido_ferramentas|reais }} ({{ geral.pedido_participacao|claro }})</p>
+<p>Ferramentas em relação ao espontâneo total · {{ geral.faturado_ferramentas|reais }} sobre {{ geral.faturado_espontaneo|reais }} · {{ geral.sobre_espontaneo|claro }}</p>
+<p>Antes da primeira abertura, em visitas faturadas com base positiva · {% if geral.bases %}{{ geral.base|reais }} em {{ geral.bases }} atendimento(s){% else %}Sem dados{% endif %}</p>
+<p>Acréscimo sobre o valor inicial nos pedidos · {% if geral.base_pedido %}{{ geral.pedido_acrescimo }} sobre {{ geral.base_pedido|reais }}{% else %}Sem valor inicial para comparação{% endif %}</p>
+<p>No faturamento · {% if geral.base_faturado %}{{ geral.faturado_acrescimo }} · {{ geral.associado|reais }} sobre {{ geral.base_faturado|reais }}{% else %}Sem valor inicial para comparação{% endif %}</p>
+<p>Margem bruta · {% if not geral.itens %}Sem dados{% elif geral.itens == geral.com_custo %}{{ geral.margem|reais }}{% else %}Sem custo disponível para todos os itens{% endif %} · {{ geral.com_custo }} de {{ geral.itens }} itens com custo apurado.</p></details>
+<details {% if request.GET.pag_sem %}open{% endif %}><summary>Sem compra ou sem contato · {{ sem.paginator.count }}</summary><p>Sem compra significa que houve atendimento. Sem contato inclui estabelecimento fechado, responsável ausente e cliente não localizado. Estes últimos ficam fora dos clientes atendidos e das visitas concluídas.</p>{% for a in sem %}<p><a href="{% querystring visita=a.pk %}">{{ a.nome }} · {{ a.hora|date:"d/m/Y" }} ›</a> {{ a.resultado }} · {{ a.motivo }} {% if a.retorno %}Retornar {{ a.retorno|date:"d/m/Y" }}{% endif %}</p>{% empty %}Nenhuma registrada.{% endfor %}{% if sem.has_previous %}<a href="{% querystring pag_sem=sem.previous_page_number %}">Anterior</a>{% endif %}
+{% if sem.has_next %}<a href="{% querystring pag_sem=sem.next_page_number %}">Próxima</a>{% endif %}</details>
+<details {% if request.GET.pag_perdas or request.GET.pag_procura %}open{% endif %}><summary>Vendas perdidas e procura não atendida</summary>
+<p>Perdas confirmadas com preço informado · {{ total|reais }}</p>
+{% for a,l in perdas %}<p><a href="{% querystring visita=a.pk %}">{{ a.nome }} ›</a> {{ l.nome }} · {{ l.tipo }} {{ l.motivo }} {% if l.revisao %}Aguardando confirmação{% endif %} {% if l.perdida %}Perda {{ l.perdida|qtd }} {{ l.unidade }}{% endif %} {% if l.pendente %}Pendente {{ l.pendente|qtd }} {{ l.unidade }}{% endif %}</p>{% empty %}Sem ocorrências.{% endfor %}{% if perdas.has_previous %}<a href="{% querystring pag_perdas=perdas.previous_page_number %}">Anterior</a>{% endif %}
+{% if perdas.has_next %}<a href="{% querystring pag_perdas=perdas.next_page_number %}">Próxima</a>{% endif %}
+<details {% if request.GET.pag_procura %}open{% endif %}><summary>Procura e pedidos por produto</summary>{% for nome,u,n in procura %}<p>{{ nome }} · {{ u }} · {{ n }} cliente(s)</p>{% endfor %}{% if procura.has_previous %}<a href="{% querystring pag_procura=procura.previous_page_number %}">Anterior</a>{% endif %}
+{% if procura.has_next %}<a href="{% querystring pag_procura=procura.next_page_number %}">Próxima</a>{% endif %}</details></details>
+<details {% if request.GET.pag_recusas %}open{% endif %}><summary>Produtos mais recusados</summary>{% for nome,n in recusas %}<p>{{ nome }} · {{ n }} recusa(s) presumida(s)</p>{% empty %}Sem recusas registradas.{% endfor %}{% if recusas.has_previous %}<a href="{% querystring pag_recusas=recusas.previous_page_number %}">Anterior</a>{% endif %}
+{% if recusas.has_next %}<a href="{% querystring pag_recusas=recusas.next_page_number %}">Próxima</a>{% endif %}</details>
+<details><summary>Desempenho por classe</summary>
+<h3>Grupos comerciais das listas abertas</h3>
+{% for chave,c in grupos_classe %}<p><b>{{ chave.0 }} · {{ chave.1 }}</b> · Consultado em {{ c.consultada }} visita(s) · Disponíveis {{ c.disponiveis }} · Trabalhados {{ c.trabalhados }} · Aceitação {{ c.aceitacao|claro }} · {{ c.receita|reais }}</p>{% empty %}Sem listas com grupos registrados.{% endfor %}
+<h3>Categorias do cadastro</h3>{% for nome,c in classes %}<p><b>{{ nome }}</b> · {{ c.valor|reais }} · Ferramentas {{ c.associado|reais }} · {{ c.Aceitou }} aceitos · {{ c.Recusou }} recusas presumidas</p>{% endfor %}</details>
+{% if request.GET.periodo == 'semanas' %}<div id='semanas'>{% include 'estoque/relatorios/piloto_periodo.html' with titulo="Evolução semanal" grupos=semanas %}</div>{% else %}
+<a class='linha semanas' href="{% querystring detalhe='indicadores' periodo='semanas' %}#semanas">▸ Evolução semanal</a>{% endif %}
+{% if request.GET.periodo == 'meses' %}<div id='meses'>{% include 'estoque/relatorios/piloto_periodo.html' with titulo="Evolução mensal" grupos=meses tipo="meses" %}</div>{% else %}
+<a class='linha meses' href="{% querystring detalhe='indicadores' periodo='meses' %}#meses">▸ Evolução mensal</a>{% endif %}
+<details {% if request.GET.pag_outros %}open{% endif %}><summary>Em andamento e cancelados · {{ outros.paginator.count }}</summary>
+{% for a in outros %}<p><a href="{% querystring visita=a.pk %}">{{ a.nome }} · {{ a.responsavel }} · {{ a.hora|date:"d/m/Y H:i" }} ›</a> {{ a.resultado }}</p>{% empty %}Nenhum.{% endfor %}
+{% if outros.has_previous %}<a href="{% querystring pag_outros=outros.previous_page_number %}">Anterior</a>{% endif %}
+{% if outros.has_next %}<a href="{% querystring pag_outros=outros.next_page_number %}">Próxima</a>{% endif %}</details>
+<details><summary>Contagens e critérios de cálculo</summary>
+{% for k,v in indicadores.items %}<span>{{ k|claro }} · <b>{{ v|claro }}</b> &nbsp; </span>{% endfor %}
+<p>Para as médias, visitas concluídas com registro disponível são consideradas aptas mesmo sem abertura, exceto quando se sabe que não havia produtos. A cobertura não mede sozinha o desempenho.</p><p>Utilização conta uma abertura por visita concluída com contato e registro disponível. Exclui listas comprovadamente vazias. Cobertura compara os produtos trabalhados com os disponíveis. Aceitação e conversão usam os trabalhados como base, incluindo retiradas.</p>
+<p>Adicionar e remover indicam decisões presumidas. A falta de interação não exclui uma oferta verbal. Uma recusa não confirma perda. A participação indica associação, sem comprovar receita adicional. O ticket usa vendas ativas. Pedidos sem faturamento não entram na receita.</p></details>
+{% if not pessoa %}</details>{% endif %}

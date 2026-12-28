@@ -78,6 +78,8 @@ ESCRITA = {
 
 
 def requisitos(request, module, name):
+    if module == 'estoque.piloto' and name == 'sincronizar':
+        return ('estoque.view_cliente','estoque.view_produto')
     if module == 'offline.views' and name in {'online_sale', 'online_sale_result'}:
         return ('estoque.add_venda', 'estoque.view_cliente', 'estoque.view_produto')
     if module == 'estoque.views':

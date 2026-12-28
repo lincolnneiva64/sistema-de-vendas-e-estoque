@@ -99,6 +99,8 @@
     padding: 9px 11px; background: #fff; color: #172033; font-weight: 500;
     outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
+  .funcionarios-field #id_lembrete_comercial { flex:0 0 21px;width:21px;height:21px;accent-color:#19614b;cursor:pointer }
+  #id_lembrete_comercial:focus-visible { outline:3px solid #235b98;outline-offset:2px }
   .funcionarios-field textarea { min-height: 82px; resize: vertical; }
   .funcionarios-boolean {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
@@ -329,6 +331,12 @@
           </div>
 
           <div class="funcionarios-field">
+            <strong>Lembrete comercial</strong>
+            <label style="display:flex;gap:10px;align-items:center;cursor:pointer">
+              {{ form.lembrete_comercial }} Ativar lembrete para utilização das ferramentas comerciais
+            </label>
+          </div>
+          <div class="funcionarios-field">
             <label for="{{ form.observacoes.id_for_label }}">Observacoes</label>
             {{ form.observacoes }}
             {% if form.observacoes.errors %}<div class="funcionarios-error">{{ form.observacoes.errors|join:", " }}</div>{% endif %}
@@ -501,6 +509,14 @@
       }
     });
 
+    if (formFuncionario && btnSalvar && formFuncionario.elements.funcionario_id) {
+      const valores=()=>JSON.stringify([...new FormData(formFuncionario)].filter(([k])=>k!=="csrfmiddlewaretoken"));
+      const inicio=valores();
+      const conferir=()=>{btnSalvar.disabled=formFuncionario.dataset.enviando==="1" || valores()===inicio};
+      formFuncionario.addEventListener("change",conferir);
+      formFuncionario.addEventListener("input",conferir);
+      conferir();
+    }
     formFuncionario?.addEventListener("submit", function (event) {
       if (formFuncionario.dataset.enviando === "1") {
         event.preventDefault();

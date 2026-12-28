@@ -438,7 +438,7 @@ if (document.getElementById('layout-vendas')) {
                 if (!local && !bridge.eligible) throw Error('Use o fluxo normal de edição ou pedido.');
                 const id = crypto.randomUUID();
                 const payload = local ? {schema_version:1, dados:structuredClone(data), expected_revision:local.revision} : {
-                    schema_version:1, ...(data.cliente_id ? {cliente_id:String(data.cliente_id)} : {}), data_venda:data.data_venda,
+                    schema_version:1, ...(data.piloto ? {piloto:data.piloto}:{}), ...(data.cliente_id ? {cliente_id:String(data.cliente_id)} : {}), data_venda:data.data_venda,
                     tipo_pagamento:data.tipo_pagamento, operador:data.operador,
                     itens:data.itens.map(item => Object.fromEntries(['produto_id','quantidade','unidade','preco_unitario'].map(k => [k,String(item[k])]))),
                     ...(data.data_vencimento ? {data_vencimento:data.data_vencimento} : {}),

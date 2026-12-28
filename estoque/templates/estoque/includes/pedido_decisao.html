@@ -17,6 +17,7 @@
         <label>Saldo a encerrar<select required name="item" style="width:100%;padding:10px;margin:6px 0"><option value="">Escolha o saldo</option>
         {% for i in pedido.itens_alerta %}<option value="{{ i.pk }}">{{ i.produto.nome }} · {{ i.quantidade|floatformat:"-3" }} {{ i.unidade }}</option>{% endfor %}
         <option value="todos">Todo o saldo restante</option></select></label>
+        <label><input type="checkbox" name="perda_comercial" value="sim"> Perda comercial confirmada pelo cliente</label>
         <label>Motivo<input name="motivo" required maxlength="500" style="box-sizing:border-box;width:100%;padding:10px;margin:6px 0"></label>
         <label style="display:block;margin:8px 0"><input type="checkbox" name="confirmar" value="sim" required> Confirmo o encerramento sem atendimento.</label>
         <button class="btn btn-encerrar-pendencia">Confirmar encerramento</button>
