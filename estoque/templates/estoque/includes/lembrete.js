@@ -9,27 +9,40 @@ function contextoLembrete(){
  return {funcionario:op.dataset.operadorId||op.value,vendedor:op.textContent.trim(),
    ativo:op.dataset.lembrete==='1',cond,cliente:cliente.value};
 }
-function disponibilidade(c){
+function disponibilidade(c,finalizando=false){
  const chave=JSON.stringify([c.cliente,c.cond,pacote()?.id]);
- if(sondagem?.chave===chave && Date.now()-sondagem.inicio<30000)return sondagem.resultado;
+ if(sondagem?.chave!==chave || Date.now()-sondagem.inicio>=30000)
+  sondagem={chave,inicio:Date.now(),listas:[],consultas:[]};
+ const atual=sondagem;
  async function consultar(outras){
+  const controle=new AbortController();
+  const limite=setTimeout(()=>controle.abort(),outras?12000:3000);
   try{
    const url=new URL(pedido?"{% url 'estoque:pedido_criar' %}":"{% url 'estoque:vendas' %}",location.origin);
    url.search=new URLSearchParams(pedido?{sugestoes_cliente_id:c.cliente,condicao:c.cond}:
     {sugestoes_produtos:'1',cliente_id:c.cliente,tipo_pagamento:c.cond});
-   if(outras){url.searchParams.set('oportunidades','1');url.searchParams.set('completo','1')}
-   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(3000),
+   if(outras){
+    url.searchParams.set('oportunidades','1');
+    url.searchParams.set('completo','1');
+    url.searchParams.set('sondagem','1');
+   }
+   const r=await fetch(url,{cache:'no-store',signal:controle.signal,
     headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
    if(!r.ok||r.redirected)return null;
-   const {sugestoes}=await r.json();
+   const {sugestoes,disponiveis}=await r.json();
+   if(outras && Array.isArray(disponiveis))return disponiveis;
+   // O Modo Rua e as cargas anteriores retornam a lista completa.
    // Guardar somente identificadores para o aviso. Ao abrir a ferramenta, consultar de novo.
    return sugestoes.filter(s=>s.pode_adicionar!==false && Number(decimal(s.estoque))>0 && Number(decimal(s.preco_valor??s.preco_unitario))>0)
     .map(s=>Number(s.produto_id)).filter(Boolean);
-  }catch{return null}
+  }catch{return null}finally{clearTimeout(limite)}
  }
- const resultado=Promise.all([consultar(false),consultar(true)]);
- sondagem={chave,inicio:Date.now(),resultado};
- return resultado;
+ for(const i of [0,1]){
+  if(atual.consultas[i] && !(finalizando && atual.listas[i]===null))continue;
+  atual.listas[i]=undefined;
+  atual.consultas[i]=consultar(i===1).then(ids=>atual.listas[i]=ids);
+ }
+ return atual;
 }
 function antecipar(){
  const c=contextoLembrete();
@@ -52,20 +65,45 @@ async function confirmar(){
    JSON.stringify(linhas())===JSON.stringify(itens);
  try{
   aviso('Conferindo recomendações…');
-  const pendente=disponibilidade(c);
-  const listas=await Promise.race([pendente,new Promise(r=>setTimeout(()=>r([null,null]),650))]);
-  if(!igual()||pacote().acoes.length!==p.acoes.length){aviso('Atendimento alterado. Confira antes de finalizar.');return false}
+  const {listas,consultas}=disponibilidade(c,true);
   const incluidos=new Set(itens.map(i=>i.produto));
-  const [s,o]=listas.map(ids=>ids?.some(id=>!incluidos.has(id)));
+  const disponivel=ids=>ids?.some(id=>!incluidos.has(id));
+  const completas=Promise.all(consultas);
+  // Dar uma breve margem para exibir as duas opções juntas. Uma ferramenta
+  // lenta pode terminar com o diálogo aberto, sem bloquear a finalização.
+  const esperar=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  await Promise.race([completas,esperar(400)]);
+  if(!listas.some(disponivel) && listas.includes(undefined)){
+   const primeira=new Promise(resolve=>{
+    for(const consulta of consultas)consulta.then(ids=>{if(disponivel(ids))resolve()});
+   });
+   await Promise.race([completas,primeira,esperar(2600)]);
+  }
+  if(!igual()||pacote().acoes.length!==p.acoes.length){aviso('Atendimento alterado. Confira antes de finalizar.');return false}
+  const [s,o]=listas.map(disponivel);
   if(!s&&!o){
-   registrar({...evento,estado:listas.includes(null)?'falha':'vazio'});
+   registrar({...evento,estado:listas.some(ids=>ids==null)?'falha':'vazio'});
    return true;
   }
-  const [bs,bo]=lembrete.querySelectorAll('button');
-  bs.hidden=!s;bo.hidden=!o;
+  const botoes=lembrete.querySelectorAll('button');
+  function mostrar(i){
+   const b=botoes[i],ids=listas[i];
+   b.disabled=ids===undefined;
+   b.hidden=!b.disabled&&!disponivel(ids);
+   b.textContent=b.disabled?(i?'Conferindo oportunidades…':'Conferindo sugestões…'):b.dataset.rotulo;
+  }
+  for(const i of [0,1]){
+   botoes[i].dataset.rotulo ||= botoes[i].textContent;
+   mostrar(i);
+  }
   lembrete.returnValue='';
   lembrete.showModal();
   registrar({...evento,estado:'exibido',sugestoes:!!s,oportunidades:!!o});
+  completas.then(()=>{
+   if(lembrete.open && igual() && sondagem?.listas===listas){
+    for(const i of [0,1])if(botoes[i].disabled)mostrar(i);
+   }
+  });
   const escolha=await new Promise(resolve=>{
    lembrete.onclose=()=>resolve(lembrete.returnValue);
    lembrete.onclick=e=>{if(e.target.matches('button')&&lembrete.open)lembrete.close(e.target.value)};

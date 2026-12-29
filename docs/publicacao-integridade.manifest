@@ -1,11 +1,22 @@
 {
-  "published_commit": "b202cb753a3905274b965fd7d077aedb9fc09c3f",
+  "published_commit": "37e3e63e8900ee9595621c44346a5900b826af48",
   "reviewed_changes": {
-    "estoque/templates/estoque/includes/lancamento_manual.html": "2b3a70714bd7bddb898f34bc85b9cdb36e66baa8843444b3e17f94aa3c6eda18",
-    "estoque/templates/estoque/pedido_criar.html": "fe8f139f40f0ceb2428405fca1c6eade658e6a7b13d26e5847137ffd74446428",
-    "estoque/templates/estoque/vendas_layout_teste.html": "cb849ed40831950f1262d17e9c63e02b3ce654b2202e7c1f8399ecfd39088f3d",
-    "estoque/tests.py": "2a47fee6c998fd69c864c531e29c6c65358e96025a263dd2e62a4fba0899ab9c",
-    "estoque/tests_lancamento_manual.py": "002caed650ed7499694de5914cb036b9235a1f88b9427074ea61d706456967ae",
-    "estoque/tests_vendas_avisos_edicao_mobile.py": "83f6b60dcf767df4ce7519233541572a4efd1e3a6ef92a2c29f38bb4b150f54e"
+    "estoque/adesao.py": "d3ae8c5b4ba552f4069e21a39cda754136e9d584ad1fb41428ae6ba44da0de5f",
+    "estoque/piloto_relatorio.py": "0775d8be8bbcf5cb45ebc09d327fb90ec135c3215d8fa35e3a476d2f1aa8ed86",
+    "estoque/services/recomendacoes_clientes.py": "51be0016f031c9bbf7f583b87172e6c5d5303fdc7a2da894c956c5ab6bd294fd",
+    "estoque/services/saldos_pedido.py": "455789ec2ee8da13e4c58af4ff47753dd50ac17fb2e92605a2cf0e0133aeb3ca",
+    "estoque/templates/estoque/includes/lancamento_manual.html": "8f33204cb75b531e59a11d077e0599e4d4e508931cfeeabc74915c9a60402249",
+    "estoque/templates/estoque/includes/lembrete.js": "864d1fb5ecb08128c4f388413472b141687bd58ce726ae1ff8108e2924adfde1",
+    "estoque/templates/estoque/includes/pedido_decisao.html": "bd66177b46957f1a7e29a6ddef3c33272d3eb207a89c34565b0e7eba159b2d51",
+    "estoque/templates/estoque/includes/piloto.html": "6180a3965b479bd01fc1d291dd1b56d7b97fbf1ab49aaf98ac2b7cdb4e6e4efd",
+    "estoque/templates/estoque/pedido_criar.html": "5182fafb5ea76edaf7185344228921c093c08a2f46f6bc7c3a7f115dd7df223e",
+    "estoque/templates/estoque/pedido_detalhe.html": "08118d8643651e5071fcf8d72c655d1b39948408b31b644341df532068e5e5dd",
+    "estoque/templates/estoque/pedidos_lista.html": "73330a5f1ba26babf1daf169062a9b224a36a6db2819e05c55499759f1708b09",
+    "estoque/templates/estoque/relatorios/adesao.html": "c18b25e57f6fc0ce877814c30467df8aba2d0a4396eeb967df9cde9fcab63f3c",
+    "estoque/templates/estoque/vendas_layout_teste.html": "12e71ac743bf7cf66adedb690fc815c481ebad7e871bb6414e90b7f35e73ecdd",
+    "estoque/tests_lembrete.py": "073f090651d240a8466b2ee20166a7fd98a3d4a3aa3b8cc435d84931f0326406",
+    "estoque/tests_refinamento_comercial.py": "7beafcb69310b6cdf62c1332aa2943da76d32fecd6448f62883ef467f5a25615",
+    "estoque/tests_saldos_pedido.py": "683efa99e38e291f0b11edc52a3fb802689ef1b75e428bcb89374c1c6c82d49d",
+    "estoque/views.py": "7b6a1c1c2aed4dc67fc786cd231e2c3994d6b98af9c7026220d6f0196b58e0fa"
   }
 }

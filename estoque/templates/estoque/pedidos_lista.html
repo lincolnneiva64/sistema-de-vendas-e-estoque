@@ -1205,7 +1205,7 @@
                                     {% else %}
                                         <em>Não informado</em>
                                     {% endif %}
-                                {% if pedido.itens_alerta %}{% include 'estoque/includes/pedido_saldo.html' %}{% endif %}
+                                {% if pedido.revisavel and pedido.itens_alerta %}{% include 'estoque/includes/pedido_saldo.html' %}{% endif %}
                                 </td>
                                 <td class="pedido-localidade col-localidade" data-label="Rota/Bairro/Cidade">
                                     {% if pedido.cliente %}
@@ -1246,8 +1246,8 @@
                                         </form>
                                       {% endif %}
                                     {% endif %}
-                                    {% if pedido.itens_alerta %}
-                                        <a href="{% url 'estoque:pedido_detalhe' pedido.id %}#decisao-pedido" class="link-pedido btn-encerrar-pendencia-lista">Revisar saldo</a>
+                                    {% if pedido.revisavel and pedido.itens_alerta %}
+                                        <a href="{% url 'estoque:pedido_detalhe' pedido.id %}?revisar_saldo=1#decisao-pedido" class="link-pedido btn-encerrar-pendencia-lista">Revisar saldo</a>
                                     {% endif %}
                                   </div>
                                 </td>

@@ -135,6 +135,42 @@ class Saldos(Cenario, TestCase):
         self.assertFalse(m.MovimentoFinanceiro.objects.exists())
         self.assertEqual(m.Produto.objects.get(pk=a.produto_id).quantidade,12)
 
+    def test_revisao_somente_quando_pertinente(self):
+        item = self.item('Farinha', 5, 3)
+        url = reverse('estoque:pedido_detalhe', args=[self.p.pk])
+        fila = reverse('estoque:pedidos')
+        for dias, status, permitido in [(0,'aberto',False),(7,'aberto',False),
+                                          (8,'aberto',True),(0,'parcial',True)]:
+            self.p.data_pedido = sp.hoje()-timedelta(days=dias)
+            self.p.status = status
+            self.p.save()
+            detalhe = self.client.get(url)
+            self.assertEqual('Revisar saldo' in detalhe.content.decode(),permitido)
+            self.assertEqual('Revisar saldo' in self.client.get(fila).content.decode(),permitido)
+            self.assertNotContains(detalhe, 'Disponível agora')
+            revisao = self.client.get(url, {'revisar_saldo':1})
+            self.assertEqual('Disponível agora' in revisao.content.decode(),permitido)
+            self.assertContains(revisao,'<table',count=1)
+        item.produto.quantidade = 0
+        item.produto.save()
+        self.assertContains(self.client.get(url, {'revisar_saldo':1}),'Sem saldo livre')
+
+    def test_revisao_recalcula_fila_e_conversao_confere_estoque(self):
+        item = self.item('Café', 10, 10)
+        url = reverse('estoque:pedido_detalhe',args=[self.p.pk])
+        self.assertNotContains(self.client.get(url),'saldo-atual')
+        item.produto.quantidade = D('4')
+        item.produto.save()
+        revisao = self.client.get(url, {'revisar_saldo':1})
+        self.assertContains(revisao,'Parcial · 4 UN')
+        item.produto.quantidade = D('2')
+        item.produto.save()
+        venda = self.vender((item,10))
+        self.assertEqual(venda.itens.get().quantidade,2)
+        item.refresh_from_db()
+        self.assertEqual(item.quantidade,8)
+        self.assertContains(self.client.get(url, {'revisar_saldo':1}),'Sem saldo livre')
+
     def test_fila_e_revisao(self):
         a = self.item('Macarrão',10,12)
         outro = m.Pedido.objects.create(cliente=self.c, data_pedido=sp.hoje())
@@ -169,27 +205,44 @@ class Interface(Cenario, StaticLiveServerTestCase):
                     tab.call('Network.setCookie',dict(name='sessionid',value=self.client.cookies['sessionid'].value,url=self.live_server_url))
                     for pagina, url in [('fila',reverse('estoque:pedidos')), ('detalhe',reverse('estoque:pedido_detalhe',args=[self.p.pk]))]:
                         tab.call('Page.navigate',dict(url=self.live_server_url+url))
-                        tab.wait("document.readyState==='complete' && !!document.querySelector('.saldo-comercial')")
-                        tab.evaluate("document.querySelector('.saldo-comercial details').open=true;true")
                         if pagina=='detalhe':
-                            tab.evaluate("document.querySelector('#encerrar-saldo summary').click();true")
+                            from .tests_lembrete import foto
+                            tab.wait("document.readyState==='complete' && !!document.querySelector('#itens-pedido')")
+                            self.assertFalse(tab.evaluate("!!document.querySelector('#decisao-pedido')"))
+                            foto(tab,'pedido-limpo-'+str(largura))
+                            tab.evaluate("""document.querySelector('a[href*="revisar_saldo=1"]').click();true""")
+                            tab.wait("document.readyState==='complete' && !!document.querySelector('#decisao-pedido')?.offsetHeight")
+                            self.assertEqual(tab.evaluate("document.querySelectorAll('table').length"),1)
+                            self.assertEqual(tab.evaluate("document.querySelectorAll('.saldo-atual').length"),2)
+                            self.assertTrue(tab.evaluate("document.body.innerText.includes('Parcial · 5 UN') && document.body.innerText.includes('Integral')"))
+                            self.assertTrue(tab.evaluate("document.documentElement.scrollWidth<=innerWidth+1"))
+                        else:
+                            tab.wait("document.readyState==='complete' && !!document.querySelector('.saldo-comercial details')")
+                            tab.evaluate("document.querySelector('.saldo-comercial details').open=true;true")
                         tab.evaluate("window.scrollTo({top:document.querySelector('.saldo-comercial').getBoundingClientRect().top+scrollY-50,behavior:'instant'});true")
                         self.assertTrue(tab.evaluate("document.querySelector('.saldo-comercial').getBoundingClientRect().right<=innerWidth+1"))
                         if os.environ.get('PEDIDOS_FOTOS'):
                             d = Path(os.environ['PEDIDOS_FOTOS'])
                             d.mkdir(exist_ok=True)
                             (d/f'{pagina}-{largura}.png').write_bytes(base64.b64decode(tab.call('Page.captureScreenshot',dict(format='png'))['data']))
+                    tab.evaluate("document.querySelector('#encerrar-saldo summary').click();true")
+                    tab.wait("!!document.querySelector('.saldo-escolha input').offsetHeight")
+                    tab.evaluate("document.querySelector('.saldo-escolha input').click();true")
+                    self.assertTrue(tab.evaluate("""new FormData(document.querySelector('#form-encerrar-saldo')).get('item')
+                        ===document.querySelector('.saldo-escolha input').value"""))
+                    self.assertTrue(tab.evaluate("document.documentElement.scrollWidth<=innerWidth+1"))
                     if largura == 390:
                         continue
-                    tab.evaluate("""const f=document.querySelector('#decisao-pedido form');
+                    tab.evaluate("""const f=document.querySelector('#itens-pedido form');
                         f.closest('details').open=true;f.revisao.value=f.revisao.min;
                         f.querySelector('button').click();true""")
                     tab.wait("document.body.innerText.includes('Revisão agendada para')")
                     tab.evaluate("""const f2=document.querySelector('#encerrar-saldo form');
-                        f2.closest('details').open=true;f2.querySelector('select').selectedIndex=1;
+                        f2.closest('details').open=true;document.querySelector('.saldo-escolha input').click();
                         f2.motivo.value='Decisão comercial';f2.confirmar.checked=true;
                         f2.querySelector('button').click();true""")
                     tab.wait("document.body.innerText.includes('Decisão comercial')")
+                    self.assertEqual(tab.evaluate("document.querySelectorAll('table').length"),1)
                 self.assertEqual(self.p.pendencias_encerradas.count(),1)
             finally:
                 chrome.stop()

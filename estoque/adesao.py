@@ -19,6 +19,10 @@ def projetar_adesao(a, origem):
     abriu = any(r['aberturas'] for r in ferramentas)
     n = Counter(habilitado=int(marco['ativo']), desabilitado=int(not marco['ativo']),
                 avisos=int(aviso))
+    if ((not abriu and estado == 'falha') or
+        (abriu and all(r['estado']=='Indisponível' for r in ferramentas if r['aberturas']))):
+        n['falha'] = 1
+        return marco['vendedor'], n
     n['consultou_apos' if aviso else 'iniciativa'] = int(abriu)
     n['sem_consulta'] = int(not abriu)
     if not abriu:
@@ -41,8 +45,6 @@ def projetar_adesao(a, origem):
                 feitos.add(e['produto'])
         if feitos:
             n['apos' if aviso else 'espontanea'] += 1
-        elif all(r['estado']=='Indisponível' for r in ferramentas if r['aberturas']):
-            n['falha'] += 1
         elif not any(r['elegiveis'] for r in ferramentas):
             n['vazio'] += 1
         else:
@@ -87,9 +89,10 @@ def consolidar_adesao(registros, operador, mensal):
             periodos[chave].update(c)
     from .efetividade import percentual
     base = total['habilitado'] + total['desabilitado']
+    avaliados = base - total['falha']
     def taxa(n, d):
         return percentual(n, d) if d else '—'
-    linhas = [(texto, total[k], taxa(total[k], base)) for k,texto in (
+    linhas = [(texto, total[k], taxa(total[k], base if k=='avisos' else avaliados)) for k,texto in (
         ('elegiveis','Havia produtos para oferecer'),
         ('iniciativa','Consultou por iniciativa própria'),
         ('avisos','Recebeu o lembrete'),
@@ -102,6 +105,6 @@ def consolidar_adesao(registros, operador, mensal):
         return (t, a, total[prefixo+'recusas'], f, total[prefixo+'receita'], taxa(a,t), taxa(f,t))
     rotulos = ('Produtos trabalhados','Produtos aceitos','Recusas presumidas','Produtos faturados',
                'Valor faturado associado','Taxa de aceitação','Conversão em faturamento')
-    return dict(total=total, base=base, linhas=linhas, nomes=sorted(nomes), operador=operador,
+    return dict(total=total, base=base, avaliados=avaliados, linhas=linhas, nomes=sorted(nomes), operador=operador,
                 resultado=list(zip(rotulos,resultado('geral_'),resultado(''))),
                 periodos=sorted(periodos.items()), equipe=sorted(equipe.items()))

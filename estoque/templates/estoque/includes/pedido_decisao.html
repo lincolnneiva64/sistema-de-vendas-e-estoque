@@ -1,22 +1,19 @@
-<div id="decisao-pedido" style="background:white;border:1px solid #ddd;border-radius:12px;padding:14px;margin:12px 0;color:#243444">
-  {% include 'estoque/includes/pedido_saldo.html' with detalhe=True %}
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <details style="flex:1 1 230px;min-width:0">
       <summary class="btn btn-voltar" style="cursor:pointer">Manter pendente</summary>
       <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Salvando…'">
-        {% csrf_token %}<input type="hidden" name="versao" value="{{ pedido.atualizado_em.isoformat }}"><input type="hidden" name="acao" value="manter">
+        {% csrf_token %}<input type="hidden" name="revisar_saldo" value="1"><input type="hidden" name="versao" value="{{ pedido.atualizado_em.isoformat }}"><input type="hidden" name="acao" value="manter">
         <label>Nova revisão <input type="date" name="revisao" required min="{{ amanha|date:'Y-m-d' }}" style="padding:9px;margin:8px 0"></label>
         <button class="btn btn-voltar">Agendar revisão</button>
       </form>
     </details>
     <details style="flex:1 1 230px;min-width:0" id="encerrar-saldo">
       <summary class="btn btn-encerrar-pendencia" style="cursor:pointer">Encerrar Pend&ecirc;ncia</summary>
-      <form method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Encerrando…'">
-        {% csrf_token %}<input type="hidden" name="versao" value="{{ pedido.atualizado_em.isoformat }}"><input type="hidden" name="acao" value="encerrar">
+      <form id="form-encerrar-saldo" method="post" action="{% url 'estoque:pedido_encerrar_pendencia' pedido.id %}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Encerrando…'">
+        {% csrf_token %}<input type="hidden" name="revisar_saldo" value="1"><input type="hidden" name="versao" value="{{ pedido.atualizado_em.isoformat }}"><input type="hidden" name="acao" value="encerrar">
         {% if voltar_proxima_cobranca_url %}<input type="hidden" name="next" value="{{ voltar_proxima_cobranca_url }}">{% endif %}
-        <label>Saldo a encerrar<select required name="item" style="width:100%;padding:10px;margin:6px 0"><option value="">Escolha o saldo</option>
-        {% for i in pedido.itens_alerta %}<option value="{{ i.pk }}">{{ i.produto.nome }} · {{ i.quantidade|floatformat:"-3" }} {{ i.unidade }}</option>{% endfor %}
-        <option value="todos">Todo o saldo restante</option></select></label>
+        <p>Marque o produto na tabela ou escolha todo o saldo.</p>
+        <label><input type="radio" name="item" required value="todos"> Todo o saldo restante</label><br>
         <label><input type="checkbox" name="perda_comercial" value="sim"> Perda comercial confirmada pelo cliente</label>
         <label>Motivo<input name="motivo" required maxlength="500" style="box-sizing:border-box;width:100%;padding:10px;margin:6px 0"></label>
         <label style="display:block;margin:8px 0"><input type="checkbox" name="confirmar" value="sim" required> Confirmo o encerramento sem atendimento.</label>
@@ -24,4 +21,3 @@
       </form>
     </details>
   </div>
-</div>

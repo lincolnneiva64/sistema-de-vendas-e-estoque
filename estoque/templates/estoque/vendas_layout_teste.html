@@ -1477,7 +1477,9 @@ select {
     background: rgba(255, 255, 255, 0.18);
 }
 .msg-edicao {
-    display: inline-block;
+    position: absolute;
+    right: 0;
+    z-index: 1;
     margin: 0 0 12px 12px;
     background: #fef3c7;
     color: #92400e;
@@ -2313,7 +2315,7 @@ td:first-child {
         box-shadow: none;
     }
     #quantidade, #custoVenda, #preco { text-align: right; }
-    #msgEdicao:not(.visivel) { display: none !important; }
+    #msgEdicao { display: none; }
     .custo-venda-wrap, .preco-venda-wrap {
         display: flex;
         flex-direction: column;
@@ -2696,9 +2698,9 @@ td:first-child {
     </div>
 </div>
 
-        <div id="msgEdicao" class="msg-edicao">Modo edição ativado</div>
         <div class="titulo-lancamento-venda">
             <span>Lan&#231;amento de item</span>
+            <div id="msgEdicao" class="msg-edicao">Modo edição ativado</div>
             {% include "estoque/includes/lancamento_manual.html" %}
         </div>
         <div class="linha">
@@ -6646,6 +6648,7 @@ function adicionarItemVendaAtual() {
     if(!vendaEdicaoVenda&&!pedidoImportadoVenda)window.piloto?.iniciar();
     ultimoProdutoLancadoVenda = produtoNome;
     atualizarTotalGeral();
+    if (origemSugestao) confirmarRecomendacao(item, "à venda");
 
     if (!origemSugestao && !manualMobile && typeof scrollLinhaDentroDaLista === "function") {
         scrollLinhaDentroDaLista(novaLinha, "smooth");

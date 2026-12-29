@@ -535,15 +535,14 @@
                 </form>
             {% endif %}
             {% if pode_encerrar_pendencia %}
-                <a class="btn btn-encerrar-pendencia" href="#decisao-pedido">Revisar saldo</a>
+                {% if revisando_saldo %}
+                    <a class="btn btn-voltar" href="{{ detalhe_self_url }}#itens-pedido">Voltar ao pedido</a>
+                {% else %}
+                    <a class="btn btn-encerrar-pendencia" href="{{ revisar_saldo_url }}">Revisar saldo</a>
+                {% endif %}
             {% endif %}
         </div>
         
-        {% if pode_encerrar_pendencia %}{% include 'estoque/includes/pedido_decisao.html' %}{% endif %}
-        <div class="aviso">
-            <strong>ℹ️ Informação:</strong> Este é um pedido (intenção de venda futura). Não afeta estoque nem cria financeiro.
-        </div>
-
         {% if pedido_editado %}
             <div class="aviso">
                 <strong>Pedido atualizado com sucesso.</strong>
@@ -637,8 +636,24 @@
             {% endif %}
         </div>
         
-        <div class="card">
-            <div class="card-titulo">{{ titulo_itens }}</div>
+        <div class="card" id="itens-pedido">
+            {% if revisando_saldo %}
+                <style>
+                    #decisao-pedido { scroll-margin-top:12px; line-height:1.5; color:#234539; margin-bottom:12px }
+                    #itens-pedido .saldo-escolha { display:block; padding:8px 0; cursor:pointer; color:#822d18 }
+                    #itens-pedido:not(:has(#encerrar-saldo[open])) .saldo-escolha { display:none }
+                    #itens-pedido:has(#encerrar-saldo[open]) tr:has(.saldo-escolha input:checked) { background:#fff4e5 }
+                    #itens-pedido .saldo-integral { color:#116342 }
+                    #itens-pedido .saldo-parcial { color:#854600 }
+                </style>
+                <div id="decisao-pedido" class="saldo-comercial">
+                    <div class="card-titulo">Revisão de saldo</div>
+                    {% if pedido.revisao %}<strong>{% if pedido.revisar_hoje %}Revisão pendente desde{% else %}Revisão agendada para{% endif %} {{ pedido.revisao|date:"d/m/Y" }}</strong><br>{% endif %}
+                    <small>Disponibilidade por ordem de data e número do pedido, sem reserva.</small>
+                </div>
+            {% else %}
+                <div class="card-titulo">{{ titulo_itens }}</div>
+            {% endif %}
             
             {% if itens_exibidos %}
                 <table class="tabela">
@@ -649,7 +664,7 @@
                             <th>Unidade</th>
                             <th>Preço Unit.</th>
                             <th>Total</th>
-                            <th>Estoque no registro</th>
+                            <th>{% if revisando_saldo %}Disponível agora{% else %}Estoque no registro{% endif %}</th>
                             <th>Observação</th>
                         </tr>
                     </thead>
@@ -672,17 +687,30 @@
                                 <td data-label="Unidade">{{ item.unidade|default:"-" }}</td>
                                 <td data-label="Preco unit.">R$ {{ item.preco_unitario|floatformat:"2" }}</td>
                                 <td data-label="Total"><strong>R$ {{ item.valor_total|floatformat:"2" }}</strong></td>
+                                {% if revisando_saldo %}
+                                <td data-label="Disponível agora" class="saldo-atual">
+                                    {% if item.disponivel == None %}Estoque a conferir
+                                    {% elif item.disponivel == item.quantidade %}<strong class="saldo-integral">Integral</strong>
+                                    {% elif item.disponivel %}<strong class="saldo-parcial">Parcial · {{ item.disponivel|floatformat:"-3" }} {{ item.unidade }}</strong>
+                                    {% else %}Sem saldo livre{% endif %}
+                                    <label class="saldo-escolha"><input type="radio" name="item" form="form-encerrar-saldo" value="{{ item.pk }}" aria-label="Encerrar saldo de {{ item.produto.nome }}"> Encerrar este item</label>
+                                </td>
+                                {% else %}
                                 <td data-label="Estoque no registro">
                                     <span {% if item.estoque_no_momento <= 0 %}class="estoque-zero"{% endif %}>
                                         {{ item.estoque_no_momento|default_if_none:"—" }}
                                     </span>
                                 </td>
+                                {% endif %}
                                 <td data-label="Observacao">{{ item.observacao|default:"-" }}</td>
                             </tr>
                         {% endfor %}
                     </tbody>
                 </table>
                 
+                {% if revisando_saldo %}
+                    {% include 'estoque/includes/pedido_decisao.html' %}
+                {% endif %}
                 <div class="resumo">
                     <div class="resumo-linha">
                         <span>Quantidade Total de Itens:</span>
@@ -728,28 +756,12 @@
         {% if pendencias_encerradas %}
             <div class="card">
                 <div class="card-titulo">Pend&ecirc;ncias Encerradas</div>
-                <table class="tabela">
-                    <thead>
-                        <tr>
-                            <th>Produto</th>
-                            <th>Quantidade</th>
-                            <th>Unidade</th>
-                            <th>Total</th>
-                            <th>Data</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for pendencia in pendencias_encerradas %}
-                            <tr>
-                                <td data-label="Produto">{{ pendencia.produto_nome }}{% if pendencia.motivo %}<br><small>{{ pendencia.motivo }}</small>{% endif %}</td>
-                                <td data-label="Quantidade">{{ pendencia.quantidade_formatada }}</td>
-                                <td data-label="Unidade">{{ pendencia.unidade|default:"-" }}</td>
-                                <td data-label="Total">R$ {{ pendencia.valor_total|floatformat:"2" }}</td>
-                                <td data-label="Data">{% instante_registro pendencia.criado_em %}</td>
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                <ul>
+                    {% for pendencia in pendencias_encerradas %}
+                        <li>{{ pendencia.produto_nome }} · {{ pendencia.quantidade_formatada }} {{ pendencia.unidade|default:"-" }} · R$ {{ pendencia.valor_total|floatformat:"2" }} · {% instante_registro pendencia.criado_em %}
+                            {% if pendencia.motivo %}<br><small>{{ pendencia.motivo }}</small>{% endif %}</li>
+                    {% endfor %}
+                </ul>
             </div>
         {% endif %}
         
@@ -783,7 +795,11 @@
                 </form>
             {% endif %}
             {% if pode_encerrar_pendencia %}
-                <a class="btn btn-encerrar-pendencia" href="#decisao-pedido">Revisar saldo</a>
+                {% if revisando_saldo %}
+                    <a class="btn btn-voltar" href="{{ detalhe_self_url }}#itens-pedido">Voltar ao pedido</a>
+                {% else %}
+                    <a class="btn btn-encerrar-pendencia" href="{{ revisar_saldo_url }}">Revisar saldo</a>
+                {% endif %}
             {% endif %}
         </div>
     </div>

@@ -7,7 +7,7 @@
 .titulo-lancamento-venda {
     display: flex;
     align-items: center;
-    min-height: 64px;
+    min-height: 44px;
     color: #143963;
     font: 700 16px system-ui, sans-serif;
 }
@@ -15,13 +15,13 @@
     margin-top: 0 !important;
 }
 @media (max-width: 980px) {
-    .titulo-lancamento-venda { min-height: 70px; }
+    .titulo-lancamento-venda { min-height: 60px; }
 }
 .titulo-lancamento-venda:has(#aviso-lancamento:not([hidden])) > span,
 .lancamento-card > .pedido-card-title:has(#aviso-lancamento:not([hidden])) > span:first-child {
     visibility: hidden;
 }
-#aviso-lancamento {
+#aviso-lancamento, .aviso-recomendacao {
     position: absolute;
     z-index: 9999;
     pointer-events: none;
@@ -38,7 +38,8 @@
     overflow-wrap: anywhere;
 }
 @media (min-width: 981px) {
-    .titulo-lancamento-venda #aviso-lancamento { bottom: 17px; }
+    .titulo-lancamento-venda #aviso-lancamento { bottom: 3px; }
+    .bloco-lancamento:has(#estoquePreview:not(:empty)) #aviso-lancamento { left: 34%; }
 }
 @media (max-width: 980px) {
     .lancamento-card #aviso-lancamento { bottom: -14px; }
@@ -46,8 +47,31 @@
         visibility: hidden;
     }
 }
+.aviso-recomendacao {
+    position: fixed;
+    width: min(440px, calc(100% - 24px));
+    left: 50%;
+    transform: translateX(-50%);
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
+    z-index: 1000001;
+    text-align: center;
+}
 </style>
 <script>
+function confirmarRecomendacao(item, destino) {
+    const caixa = document.querySelector('dialog.sugestoes-venda[open], dialog.oportunidades-painel[open]') || document.body;
+    const aviso = confirmarRecomendacao.aviso ||= document.createElement('div');
+    aviso.className = 'aviso-recomendacao';
+    aviso.setAttribute('role', 'status');
+    const moeda = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
+    const qtd = Number(item.quantidade).toLocaleString('pt-BR', {maximumFractionDigits:3});
+    aviso.textContent = '✓ ' + item.produto_nome + ' adicionado ' + destino + ' · ' + qtd + ' ' +
+        item.unidade + ' × ' + moeda.format(item.preco_unitario) + ' = ' + moeda.format(item.valor_total);
+    caixa.appendChild(aviso);
+    clearTimeout(confirmarRecomendacao.timer);
+    confirmarRecomendacao.timer = setTimeout(() => aviso.remove(), 2100);
+}
 const confirmarLancamento = (() => {
     const aviso = document.getElementById('aviso-lancamento');
     const moeda = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});

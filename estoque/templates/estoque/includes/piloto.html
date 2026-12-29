@@ -8,7 +8,13 @@
 #motivosVisita{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #visitaDlg button:disabled{opacity:.5}
 #visitaDlg .salvarVisita{background:#14604e;color:white;width:100%}
-#visitaBar small{color:#465b68}
+#visitaBar summary{cursor:pointer;padding:6px 0;color:#405d72;font-weight:600}
+#visitaBar details[open] summary{margin-bottom:4px}
+#visitaBar details:not([open]) button{display:none}
+/* Não reposicionar o pedido atrás do painel quando o resumo ou o estado da fila muda de altura. */
+html:has(.oportunidades-painel[open]){overflow-anchor:none}
+button[data-aba="tratados"]{cursor:pointer;border:1px solid #b6c9d7;background:white;color:#174363;border-radius:8px;padding:6px 9px;font:600 13px system-ui;min-height:36px}
+button[data-aba="tratados"][hidden]{display:none!important}
 .origemVisita{margin-left:5px;padding:2px 5px;font-size:11px;border:0;border-radius:4px;background:#eef3f7;color:#445a71;cursor:pointer}
 .origemVisita[data-oferta]{background:#dcf4e9;color:#11543a}
 .sugestoes-venda .recusarSugestao{color:#912032;border-color:#dbb6bc;background:white}
@@ -24,9 +30,10 @@
 </style>
 {% include 'estoque/includes/lembrete.html' %}
 <div id="visitaBar">
-<button type="button" data-aba="sem">SEM PEDIDO</button>
+<details><summary>Outras ações do atendimento</summary>
+<button type="button" data-aba="sem">Sem pedido</button>
 <button type="button" data-aba="falta">Registrar falta</button>
-<button type="button" data-aba="tratados">Ver tratados</button>
+</details>
 <span role="status"></span>
 </div>
 <dialog id="visitaDlg">
@@ -51,7 +58,6 @@
 </section>
 <section id="tratados"></section>
 <p role="status"></p>
-<small>Adicionar e remover nas recomendações registram aceitação e recusa presumidas. Desfazer altera apenas a informação comercial.</small>
 </dialog>
 <script>
 (()=>{
@@ -60,7 +66,6 @@ const usuario='{{ user.pk|escapejs }}', rua=!!window.ModoRua?.ativo, uuid=()=>cr
 const referencia=$('btn-sugestoes-usar')||$('btnSugestoesProdutosVenda');
 if(!referencia||!cliente||(rua&&JSON.parse($('rua-pedido')?.textContent||'null')?.version)||['editar','pedido_id'].some(k=>new URLSearchParams(location.search).has(k))){bar.remove();return}
 (referencia.closest('.barra-acoes-venda')||referencia.parentElement).after(bar);
-bar.insertAdjacentHTML('beforeend','<small>Nas recomendações, adicionar indica aceitação e remover indica recusa presumida.</small>');
 const aviso=txt=>{bar.querySelector('span').textContent=dlg.querySelector('[role=status]').textContent=txt};
 const prefixo='piloto2712:'+usuario+':'+(rua?'rua':'web')+':', chave=c=>prefixo+c;
 const ler=c=>JSON.parse(localStorage.getItem(chave(c))||'null');
@@ -143,12 +148,13 @@ function estado(){
  }
  return mapa
 }
-function tratados(){
+function tratados(origem){
  const sec=$('tratados');sec.replaceChildren();
  for(const [produto,e] of estado()){
+  if(e.origem!==origem && !(origem==='Oportunidades' && e.origem==='Destaques'))continue;
   const l=document.createElement('p');l.textContent=(e.nome||'Produto '+produto)+' · '+e.tipo+' · '+e.origem+' ';sec.append(l);
   const trocar=tipo=>{
-   registrar({...e,tipo});tratados();
+   registrar({...e,tipo});tratados(origem);
    document.dispatchEvent(new CustomEvent('piloto-corrigido',{detail:produto}))
   };
   botao(l,'Desfazer',()=>trocar('Desfazer'));
@@ -160,7 +166,7 @@ function tratados(){
  }
  if(!sec.children.length)sec.textContent='Nenhum produto tratado.';
 }
-bar.querySelectorAll('[data-aba]').forEach(b=>b.onclick=()=>{
+function abrirAcao(b){
  if(!cliente.value)return aviso('Selecione o cliente.');
  clienteDlg=cliente.value;
  $('viaVisita').value=pacote()?.canal||'Não informado';
@@ -187,9 +193,23 @@ bar.querySelectorAll('[data-aba]').forEach(b=>b.onclick=()=>{
   lista.onchange=()=>{$('situacaoFalta').disabled=!!lista.value};
   lista.onchange();
  }
- if(b.dataset.aba==='tratados')tratados();
+ if(b.dataset.aba==='tratados')tratados(b.dataset.origem);
+ else bar.querySelector('details').open=false;
  dlg.showModal()
-});
+}
+bar.querySelectorAll('[data-aba]').forEach(b=>b.onclick=()=>abrirAcao(b));
+function controleTratados(pai,origem){
+ if(!pai||pai.querySelector('[data-aba=tratados]'))return;
+ const b=botao(pai,'Ver tratados',abrirAcao);
+ b.dataset.aba='tratados';
+ b.dataset.origem=origem;
+ return b
+}
+const recolher=$('btn-sugestoes-limpar');
+if(recolher){
+ const b=controleTratados(recolher.parentElement,'Sugestões');
+ b.hidden=recolher.style.display!=='inline-flex';
+}
 function atualizar(){
  const map=estado();
  for(const tr of document.querySelectorAll('tr[data-visita-item],#tabelaProdutos tr[data-produto-id]')){
@@ -242,6 +262,8 @@ function linhas(){
 const inicioPagina=Date.now(),retomadas=new Set();
 function abrir(origem){
  if(!cliente.value)return;
+ if(origem==='Oportunidades')controleTratados($('oc-titulo')?.parentElement,origem);
+ if(origem==='Sugestões'&&!recolher)controleTratados(document.querySelector('.sugestoes-venda-controles'),origem);
  const base=linhas().filter(l=>l.produto>0);
  const p=pacote(),ultima=p?.acoes.at(-1);
  if(p&&!retomadas.has(p.id)&&ultima?.quando&&Date.parse(ultima.quando)<inicioPagina){

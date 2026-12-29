@@ -307,7 +307,8 @@ def _apresentacoes_oportunidade(produto, apresentacao, condicao, contexto, perfi
 
 
 def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='venda', produtos_incluidos=(),
-                                   hoje=None, limite=6, inicio=0, janela='', categoria='', familia='', completo=False, preparacao=None):
+                                   hoje=None, limite=6, inicio=0, janela='', categoria='', familia='', completo=False, preparacao=None,
+                                   sondagem=False):
     """Oportunidades calculadas somente por leitura; máscara obrigatória antes dos filtros e da paginação."""
     from estoque.models import Produto
     from estoque.views import _quantidade_estoque_para_unidade_base,_estoque_disponivel_na_unidade,_custo_produto_para_unidade_venda
@@ -384,6 +385,10 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
                        _apresentacoes_oportunidade(p,a,condicao,contexto,perfis))
         escolhida=next((op for op in apresentacoes if op['pode_adicionar']),None)
         if not escolhida:continue
+        # Mesma elegibilidade da ferramenta, sem montar os cartões e a ordenação.
+        if sondagem:
+            resultado.append(p.pk)
+            continue
         u=escolhida['unidade'];qtd=Decimal(escolhida['quantidade'])
         linha=_serializar(p,a,u,qtd,condicao,contexto,perfis,data=h['ultima'] if h else None,
             frequencia=h['compras'] if h else 0,preparacao=preparacao)
@@ -405,6 +410,8 @@ def _oportunidades_produtos_cliente(cliente_id, *, condicao='vista', contexto='v
                               -int(tipo=='recuperacao'),-prioridade.get(afinidades.get(p.categoria,'sem'),0),
                               -(margem or Decimal(0)),p.nome.casefold(),p.pk)
         resultado.append(linha)
+    if sondagem:
+        return dict(disponiveis=resultado)
     resultado.sort(key=lambda s:s['_prioridade'])
     categorias=sorted({s['categoria'] for s in resultado},key=str.casefold)
     familias_disponiveis=sorted({(s['familia'],s['familia_nome']) for s in resultado if s['familia'] and (not categoria or s['categoria']==categoria)})

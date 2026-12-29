@@ -10,7 +10,8 @@
 {% endif %}
 {% if adesao.base %}
 <p><b>{{ adesao.base }} atendimento{{ adesao.base|pluralize:"s" }} com informação de utilização</b> · O mesmo atendimento pode aparecer em várias linhas.</p>
-{% if n.legado or n.falha or geral.incompletos %}<p class="limite11">{% if n.legado %}Sem histórico de utilização em {{ n.legado }} atendimento{{ n.legado|pluralize:"s" }}. {% endif %}{% if n.falha %}Falha ao carregar recomendações em {{ n.falha }}. {% endif %}{% if geral.incompletos %}Há valores em conferência.{% endif %}</p>{% endif %}
+{% if n.legado or n.falha %}<p class="limite11">{% if n.legado %}Sem histórico de utilização em {{ n.legado }} atendimento{{ n.legado|pluralize:"s" }}. {% endif %}{% if n.falha %}Falha ao carregar recomendações em {{ n.falha }}. Esses atendimentos ficam fora das taxas de utilização.{% endif %}</p>{% endif %}
+{% if geral.incompletos %}<p class="limite11">Há valores em conferência no relatório comercial.</p>{% endif %}
 <div class="uso-grade"><div>
 <h3>Durante o atendimento</h3>
 {% for texto,q,taxa in adesao.linhas %}<div class="uso-linha"><span>{{ texto }}</span><strong>{{ q }}</strong><span>{{ taxa }}</span></div>{% endfor %}
@@ -26,9 +27,9 @@
 <p>Atendimentos em que o operador trabalhou produtos</p><div class="uso-linha valores"><b>Início do período</b><b>Por iniciativa própria</b><b>Após lembrete</b></div>
 {% for dia,c in adesao.periodos %}<div class="uso-linha valores"><span>{{ dia|date:"d/m/Y" }}</span><b>{{ c.espontanea }}</b><b>{{ c.apos }}</b></div>{% endfor %}</details>
 <details><summary>Como interpretar os indicadores</summary>
-<p>Os percentuais de atendimento usam os {{ adesao.base }} atendimentos com registro na seleção. Só contamos disponibilidade confirmada por uma lista ou pelo aviso. Sem consulta e com o lembrete desligado, a disponibilidade pode ser desconhecida.</p>
+<p>As taxas de utilização consideram {{ adesao.avaliados }} atendimentos sem falha técnica. A frequência do lembrete considera todos os {{ adesao.base }} registros. Sem consulta e com o lembrete desligado, a disponibilidade pode ser desconhecida.</p>
 <p>Lembrete ativado em {{ n.habilitado }} · Lembrete desativado em {{ n.desabilitado }} · Sem opções em {{ n.vazio }} · Finalizou diretamente pelo aviso em {{ n.direto }}.</p>
-<p>Consultas sem produtos trabalhados também incluem listas vazias ou indisponíveis. Trabalhar um produto significa adicionar ou dispensar uma recomendação. Dispensar sugere recusa. Fechar o lembrete não significa recusar um produto. A tela não registra ofertas feitas apenas de viva voz.</p>
+<p>Consultas sem produtos trabalhados incluem listas vazias. Trabalhar um produto significa adicionar ou dispensar uma recomendação. Dispensar sugere recusa. Fechar o lembrete não significa recusar um produto. A tela não registra ofertas feitas apenas de viva voz.</p>
 <p>Aceitação compara produtos aceitos com trabalhados. Conversão compara faturados com trabalhados. Um traço indica que não há base para calcular a taxa. O valor após lembrete já faz parte do geral e não prova que o aviso causou a venda.</p>
 <p>A conta do atendimento define a atribuição no relatório geral. O operador foi selecionado na tela e filtra apenas esta seção. A configuração registrada é a da tela ou carga em uso naquele momento. Registros antigos sem informação ficam fora destes indicadores.</p></details>
 {% else %}<p>{% if n.legado %}Os atendimentos deste período ainda não tinham registro de utilização.{% else %}Nenhum atendimento com registro de utilização{% if adesao.operador %} para {{ adesao.operador }}{% endif %} nesta seleção.{% endif %}</p>{% endif %}

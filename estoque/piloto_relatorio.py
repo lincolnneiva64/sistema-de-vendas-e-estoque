@@ -43,6 +43,16 @@ def linhas_pedido(a, eventos):
     fechados = defaultdict(D)
     motivos = {}
     revisao = a.pedido.status=='cancelado'
+    # Uma correção só de cabeçalho conserva todas as linhas originais.
+    # Se houve movimentação de saldo, manter a revisão conservadora.
+    if any(e['acao']=='Editar' for e in eventos):
+        def assinatura(linhas):
+            return Counter(tuple(i.get(k) for k in ('id','produto','unidade','quantidade','preco'))
+                           for i in linhas)
+        original = assinatura(a.linhas)
+        revisao = (revisao or assinatura(saldos.fotografia(atuais.values())) != original or
+                   any(e['acao'] != 'Editar' or assinatura(e.get('antes', [])) != original
+                       for e in eventos))
     faturadas = {}
     for e in eventos:
         if e['acao']=='Encerrar':
@@ -50,8 +60,6 @@ def linhas_pedido(a, eventos):
                 motivos[i['id']]=e['motivo']
                 if e.get('perda_comercial'):
                     fechados[i['id']]+=D(i['quantidade'])
-        if e['acao']=='Editar':
-            revisao=True
         if e['acao']=='Faturamento':
             faturadas={i['id']:D(e['referencia'][str(i['id'])])-D(str(q))
                        for i,q in zip(e['antes'],e['pendente'])}

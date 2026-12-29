@@ -219,7 +219,7 @@ def quantidade_atendivel(produto, unidade, pedido, disponivel):
     return q, q / fator
 
 
-def sinalizar(pedidos):
+def sinalizar(pedidos, *, calcular_fila=True):
     ativos = {p.pk:p for p in pedidos if p.status in ATIVOS}
     if not ativos:
         return
@@ -230,8 +230,11 @@ def sinalizar(pedidos):
         p.revisao = revisoes.get(p.pk)
         p.alerta = status_idade(p.dias_pendentes)
         p.revisar_hoje = bool(p.revisao and p.revisao <= atual)
+        p.revisavel = p.status == m.Pedido.STATUS_PARCIAL or bool(p.revisao) or p.alerta != 'Normal'
         p.itens_alerta = []
         p.tem_disponivel = False
+    if not calcular_fila:
+        return
     # A fila inclui concorrentes fora do filtro de cliente ou da data.
     consulta = m.ItemPedido.objects.filter(quantidade__gt=0, pedido__status__in=ATIVOS)
     produtos = consulta.filter(pedido_id__in=ativos).values('produto_id')

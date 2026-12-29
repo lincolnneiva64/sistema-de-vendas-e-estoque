@@ -27735,6 +27735,7 @@ def _resposta_oportunidades_comerciais(request, cliente_id, condicao, contexto):
         inicio=int(request.GET.get('inicio','0'))
         if not 0<=inicio<=50000:raise ValueError('Página inválida.')
         dados=oportunidades_produtos_cliente(cliente_id,condicao=condicao,contexto=contexto,
+            sondagem=request.GET.get('sondagem') == '1',
             produtos_incluidos=request.GET.getlist('produto_incluido'),inicio=inicio,
             completo=request.GET.get('completo') == '1',
             janela=request.GET.get('janela','')[:64],categoria=request.GET.get('categoria','')[:60],
@@ -28076,6 +28077,8 @@ def pedido_encerrar_pendencia(request, pk):
     with transaction.atomic():
         pedido = get_object_or_404(Pedido.objects.select_for_update(), pk=pk)
         destino = _url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url)
+        if request.POST.get('revisar_saldo') == '1':
+            destino = _url_adicionar_query_params(destino, {'revisar_saldo': '1'}) + '#decisao-pedido'
         if pedido.status not in saldos.ATIVOS or request.POST.get('versao') != pedido.atualizado_em.isoformat():
             messages.warning(request, 'O pedido mudou. Confira o saldo atualizado.')
             return redirect(destino)
@@ -28121,7 +28124,7 @@ def pedido_encerrar_pendencia(request, pk):
     messages.success(request, f"Saldo selecionado do pedido #{pedido.id} encerrado com histórico preservado.")
     if pedido_next_url:
         return redirect(pedido_next_url)
-    return redirect(_url_detalhe_pedido_fluxo(pedido.id))
+    return redirect(destino)
 
 
 def _itens_pendentes_exibicao_pedido_parcial(pedido, itens_pedido):
@@ -28237,7 +28240,16 @@ def pedido_detalhe(request, pk):
     )
     vender_pedido_url = f"{reverse('estoque:vendas')}?{urlencode({'pedido_id': pedido.id})}"
 
-    saldos.sinalizar([pedido])
+    solicitou_revisao = request.GET.get('revisar_saldo') == '1'
+    saldos.sinalizar([pedido], calcular_fila=solicitou_revisao)
+    pode_revisar = tem_saldo_pendente and getattr(pedido, 'revisavel', False)
+    revisando = pode_revisar and solicitou_revisao
+    if revisando:
+        por_item = {i.pk: i.disponivel for i in pedido.itens_alerta}
+        for item in itens_exibidos:
+            livre = por_item.get(item.pk)
+            # Em parciais antigos, a linha original pode superar o saldo exibido.
+            item.disponivel = min(livre, item.quantidade) if livre is not None else None
     return render(request, "estoque/pedido_detalhe.html", {
         "historico_comercial": saldos.historico(pedido),
         "amanha": saldos.hoje()+timedelta(days=1),
@@ -28248,7 +28260,9 @@ def pedido_detalhe(request, pk):
         "rotulo_total": rotulo_total,
         "pode_editar_pedido": pedido.status in [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL],
         "pode_cancelar_pedido": pedido.status in [Pedido.STATUS_ABERTO, Pedido.STATUS_PARCIAL],
-        "pode_encerrar_pendencia": pedido.status in saldos.ATIVOS and tem_saldo_pendente,
+        "pode_encerrar_pendencia": pode_revisar,
+        "revisando_saldo": revisando,
+        "revisar_saldo_url": _url_detalhe_pedido_fluxo(pedido.pk, next_url=pedido_next_url, revisar_saldo=1) + '#decisao-pedido',
         "pendencias_encerradas": pendencias_encerradas,
         "pedido_editado": request.GET.get("pedido_editado") == "1",
         "pedido_cancelado": request.GET.get("pedido_cancelado") == "1",

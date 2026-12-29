@@ -2056,26 +2056,14 @@
         <div class="pedido-topo">
             <div>
                 <h1 class="pedido-title">{% if pedido_modo_edicao %}Editar Pedido #{{ pedido.id }}{% else %}Criar Pedido{% endif %}</h1>
-                <p class="pedido-subtitle{% if not pedido_modo_edicao %} pedido-criar-mobile-oculto{% endif %}">
-                    {% if pedido_modo_edicao and pedido.status == 'parcial' %}
-                        Edite apenas o saldo pendente do pedido parcial. O que ja foi enviado para venda permanece preservado.
-                    {% else %}
-                        Pedido registra uma intencao de venda futura. O estoque abaixo e apenas referencia.
-                    {% endif %}
-                </p>
+                {% if pedido_modo_edicao and pedido.status == 'parcial' %}
+                    <p class="pedido-subtitle">Edite apenas o saldo pendente. Os itens já faturados estão preservados.</p>
+                {% endif %}
             </div>
             <div class="pedido-topo-acoes">
                 <a href="{% url 'estoque:vendas' %}" class="pedido-voltar pedido-vendas-link">Ir para Vendas</a>
                 <a href="{% url 'estoque:pedidos' %}" class="pedido-voltar pedido-consulta-mobile-destaque">Consulta de Pedidos</a>
             </div>
-        </div>
-
-        <div class="pedido-alerta{% if not pedido_modo_edicao %} pedido-criar-mobile-oculto{% endif %}">
-            {% if pedido_modo_edicao %}
-                Editar pedido nao baixa estoque, nao cria conta a receber e nao gera venda automaticamente.
-            {% else %}
-                Pedido nao baixa estoque, nao cria conta a receber e sera salvo inicialmente como ABERTO.
-            {% endif %}
         </div>
 
         {% if messages %}
@@ -2289,9 +2277,9 @@
                         <span class="contexto-label">Unidade sugerida</span>
                         <span class="contexto-valor" id="ctx-unidade">-</span>
                     </div>
-                    <div class="contexto-item" id="ctx-aviso-box">
-                        <span class="contexto-label">Regra do pedido</span>
-                        <span class="contexto-valor" id="ctx-aviso">Nao baixa estoque</span>
+                    <div class="contexto-item" id="ctx-aviso-box" hidden>
+                        <span class="contexto-label">Atenção</span>
+                        <span class="contexto-valor" id="ctx-aviso"></span>
                     </div>
                 </div>
             </section>
@@ -2701,6 +2689,8 @@
             document.getElementById('filtros-oportunidades-pedido').hidden=!modoOportunidades;
             contagemOportunidades.hidden=!modoOportunidades;
             btnSugestoesLimpar.style.display=sugestoesClienteAtivas?'inline-flex':'none';
+            const tratados = btnSugestoesLimpar.parentElement.querySelector('[data-aba=tratados]');
+            if (tratados) tratados.hidden = !sugestoesClienteAtivas;
             if(!sugestoesClienteAtivas)sugestoesClienteVazio.style.display='none';
         }
 
@@ -3039,9 +3029,10 @@
             atualizarTabela();
             if(!window.piloto)removerSugestaoClientePorProdutoId(produtoIdReal);
             const estoque = sugestao.estoque === null ? NaN : numeroDaSugestao(sugestao.estoque);
-            mostrarMensagem("sucesso", Number.isFinite(estoque) && quantidade <= estoque
-                ? "Sugestão adicionada ao pedido."
-                : "Sugestão adicionada. Confirme o estoque para a entrega futura.");
+            confirmarRecomendacao(itens[indexAdicionado], "ao pedido");
+            if (!Number.isFinite(estoque) || quantidade > estoque) {
+                mostrarMensagem("sucesso", "Confirme o estoque para a entrega futura.");
+            }
             if(!sugestaoDireta&&!window.piloto)mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });
             return itens[indexAdicionado];
         }
@@ -3531,6 +3522,7 @@
             const avisoEl = document.getElementById("ctx-aviso");
 
             avisoBox.classList.remove("aviso");
+            avisoBox.hidden = true;
             if (produtoEstoqueBadgeWrap && produtoEstoqueBadge) {
                 produtoEstoqueBadgeWrap.classList.toggle("visivel", Boolean(produto));
                 produtoEstoqueBadge.textContent = produto ? formatarEstoqueItem(produto.estoque) : "0";
@@ -3540,7 +3532,7 @@
                 estoqueEl.textContent = "Selecione";
                 categoriaEl.textContent = "-";
                 unidadeEl.textContent = "-";
-                avisoEl.textContent = "Nao baixa estoque";
+                avisoEl.textContent = "";
                 atualizarUnidadeMobileTexto();
                 return;
             }
@@ -3551,12 +3543,14 @@
 
             if (produto.estoque <= 0) {
                 avisoBox.classList.add("aviso");
-                avisoEl.textContent = "Estoque zerado; pedido pode ser salvo";
+                avisoBox.hidden = false;
+                avisoEl.textContent = "Estoque zerado";
             } else if (produto.estoqueMinimo && produto.estoque <= produto.estoqueMinimo) {
                 avisoBox.classList.add("aviso");
-                avisoEl.textContent = "Estoque baixo; apenas referencia";
+                avisoBox.hidden = false;
+                avisoEl.textContent = "Estoque baixo";
             } else {
-                avisoEl.textContent = "Nao sera baixado";
+                avisoEl.textContent = "";
             }
         }
 

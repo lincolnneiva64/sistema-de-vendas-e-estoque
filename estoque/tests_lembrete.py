@@ -115,9 +115,11 @@ class Telas(StaticLiveServerTestCase):
                 const antes=c.getBoundingClientRect().top, y=scrollY;c.querySelector('%s').click();
                 await new Promise(r=>setTimeout(r,100));
                 return [c.isConnected,Math.abs(cards()[%d].getBoundingClientRect().top-antes),Math.abs(scrollY-y)]})()"""%(idx,botao,idx))
+                if k==0: verificar_aviso(tab,'sugestoes-venda')
                 print('POSICAO',k,d)
                 self.assertFalse(d[0])
                 self.assertLessEqual(max(d[1:]),3)
+            conferir_tratados(tab,'.sugestoes-venda','Sugestões')
             self.assertEqual(tab.evaluate("document.querySelectorAll('#tabelaProdutos tr').length"),6)
             self.assertTrue(tab.evaluate('(async()=>await piloto.confirmar())()'))
             self.assertEqual(tab.evaluate('window.errosJS'),[])
@@ -264,9 +266,11 @@ class Telas(StaticLiveServerTestCase):
               const c=cards()[%d];c.scrollIntoView({block:'center',behavior:'instant'});
               const antes=c.getBoundingClientRect().top;c.querySelector('[data-suggestion-%s]').click();
               await new Promise(r=>setTimeout(r,160));return [c.isConnected,Math.abs(cards()[%d].getBoundingClientRect().top-antes)]})()"""%(idx,acao,idx))
+            if k==0: verificar_aviso(tab,'sugestoes-pedido')
             print('PEDIDO',k,d)
             self.assertFalse(d[0])
             self.assertLessEqual(d[1],3)
+        conferir_tratados(tab,'.sugestoes-lista-controles','Sugestões')
         self.assertEqual(tab.evaluate("document.querySelectorAll('tr[data-visita-item]').length"),6)
         self.assertEqual(tab.evaluate("document.getElementById('resumo-qtd-itens').textContent"),'6')
         self.assertTrue(tab.evaluate("document.getElementById('resumo-total').textContent.includes(',')"))
@@ -304,6 +308,25 @@ def testar_ofertas(t,tab):
     sequencia(t,tab,'.oc-destaques article')
 
 
+def conferir_tratados(tab,painel,origem):
+    seletor = painel+' [data-aba=tratados]'
+    tab.wait(f"!!document.querySelector('{seletor}')?.offsetHeight")
+    tab.evaluate(f"document.querySelector('{seletor}').click();true")
+    tab.wait("document.querySelector('#visitaDlg').open")
+    textos=tab.evaluate("Array.from(document.querySelectorAll('#tratados p'),p=>p.textContent)")
+    assert sum(' · '+origem+' ' in texto for texto in textos)==10, textos
+    assert len(textos)==(20 if origem=='Oportunidades' else 10), textos
+    tab.evaluate("document.querySelector('#fecharVisita').click();true")
+    tab.wait(f"!!document.querySelector('{seletor}').offsetHeight")
+
+
+def verificar_aviso(tab,nome):
+    tab.wait("""Array.from(document.querySelectorAll('.aviso-recomendacao')).some(a=>
+        a.offsetHeight && a.textContent.includes('adicionado') && a.textContent.includes('R$') &&
+        a.getBoundingClientRect().top>=0 && a.getBoundingClientRect().bottom<=innerHeight)""")
+    foto(tab,nome+'-'+str(tab.evaluate('innerWidth')))
+
+
 def sequencia(t,tab,seletor):
     for k in range(10):
         idx=k%3
@@ -314,9 +337,12 @@ def sequencia(t,tab,seletor):
           await new Promise(r=>setTimeout(r,150));const p=cards()[%d];
           return [c.isConnected,p.offsetHeight,Math.abs(p.getBoundingClientRect().top-antes),Math.abs(scrollY-y)]})()"""%(seletor,idx,acao,idx))
         print('OFERTAS',k,resultado)
+        if k==0:
+            verificar_aviso(tab,'oportunidades-'+tab.evaluate("document.querySelector('#btnGravarVenda')?'venda':'pedido'"))
         t.assertFalse(resultado[0])
         t.assertGreater(resultado[1],0)
         t.assertLessEqual(max(resultado[2:]),3)
+    conferir_tratados(tab,'.oportunidades-painel','Destaques' if seletor.startswith('.oc-destaques') else 'Oportunidades')
 
 
 from offline import tests_descarga_rua as rua
@@ -456,6 +482,7 @@ class Adesao(TestCase):
                                      trabalhados=int(tratou),estado='Parcial')],ofertas={},detalhes=[])
             n=projetar_adesao(a,'')[1]
             self.assertEqual(n[chave],1,n)
+            if estado=='falha': self.assertEqual(n['sem_consulta'],0)
             self.assertEqual(n['aceitos'],0)
             self.assertEqual(n['receita'],0)
             a.resultado='Sem compra'
