@@ -10,10 +10,11 @@ if(actor) {
         if(card){
             const descarregado=!carregado&&await lastUnloaded(repo,actor,document.getElementById('offline-global')?.dataset.environment||'');
             if(window.ModoRua)window.ModoRua.ativo=carregado;
-            card.textContent=carregado?'Modo Rua carregado':descarregado?'Modo Rua descarregado':'Modo Rua';
+            const pendente=carregado && atual.painel_pendente;
+            card.textContent=pendente?'Abrindo painel local…':carregado?'Modo Rua carregado':descarregado?'Modo Rua descarregado':'Modo Rua';
             card.classList.toggle('modo-rua-carregado',carregado);
             card.style.backgroundColor=carregado?'#15803d':'';card.style.borderColor=carregado?'#15803d':'';card.style.color=carregado?'#fff':'';
-            card.title=carregado?'Modo Rua carregado neste dispositivo':descarregado?'Última descarga concluída neste dispositivo':'Carregar e acompanhar o Modo Rua';
+            card.title=pendente?'Carga salva. Aguardando o painel local.':carregado?'Modo Rua carregado neste dispositivo':descarregado?'Última descarga concluída neste dispositivo':'Carregar e acompanhar o Modo Rua';
         }
         const badge=document.getElementById('modo-rua-indicador');if(badge)badge.hidden=!carregado;
         return !!card;

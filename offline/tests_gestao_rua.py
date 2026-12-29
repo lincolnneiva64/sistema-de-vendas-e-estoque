@@ -27,6 +27,97 @@ class FalhaNeon:
 class GestaoRuaBrowserTests(prev.Fixtures, StaticLiveServerTestCase):
     open = prev.ModoRuaBrowserTests.open
     loaded = prev.ModoRuaBrowserTests.loaded
+
+    def test_falha_apos_verificacao_reinicia_worker_com_painel_pendente(self):
+        with TemporaryDirectory(prefix='rua-painel-reinicio-') as profile:
+            chrome=Chrome(prev.CHROME,profile).start()
+            try:
+                tab=self.open(chrome)
+                tab.evaluate("""(async()=>{const s=await import('/static/offline/rua-store.js');
+                    await s.workerReady();return true})()""")
+                sw=chrome.worker(self.live_server_url+'/service-worker.js')
+                # O arquivo existe e passa no manifesto. Falha apenas na abertura real.
+                sw.evaluate("""const original=ruaRequest;
+                    ruaRequest=async function(req,url,active){
+                        if(url.pathname==='/static/offline/rua-operacional.js' &&
+                           !req.headers.has('X-Modo-Rua-Preparar'))return Response.error();
+                        return original(req,url,active);
+                    };true""")
+                tab.evaluate("document.querySelector('#rua-load').click();true")
+                tab.wait("location.pathname==='/' && document.body?.innerText.includes('Não foi possível confirmar o painel local')",timeout=60)
+                self.assertFalse(tab.evaluate("!!document.documentElement.dataset.ruaPainel"))
+                self.assertEqual(tab.evaluate("JSON.parse(localStorage.getItem('modo-rua:falha-painel')).etapa"),'inicializacao')
+            finally:
+                chrome.stop()
+            chrome=Chrome(prev.CHROME,profile).start()
+            try:
+                tab=chrome.tab()
+                tab.call('ServiceWorker.enable')
+                tab.call('ServiceWorker.startWorker',{'scopeURL':self.live_server_url+'/'})
+                sw=chrome.worker(self.live_server_url+'/service-worker.js')
+                for target in (tab,sw):
+                    target.call('Network.enable')
+                    target.call('Network.emulateNetworkConditions',dict(offline=True,latency=0,downloadThroughput=0,uploadThroughput=0))
+                tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
+                tab.wait("document.querySelector('#rua-mode')?.textContent.includes('pendente')")
+                tab.evaluate("document.querySelector('#rua-return').click();true")
+                tab.wait("location.pathname==='/' && document.documentElement.dataset.ruaPainel==='confirmado'")
+                self.assertTrue(tab.evaluate("!!window.ModoRua?.ativo"))
+            finally:
+                chrome.stop()
+
+    def test_painel_pendente_falha_leitura_reconstrucao_e_retomada_sem_rede(self):
+        with TemporaryDirectory(prefix='rua-painel-') as profile:
+            chrome = Chrome(prev.CHROME, profile).start()
+            try:
+                tab = self.open(chrome)
+                prev.REQUISICOES_RUA.clear()
+                # Interrompe a confirmação já com a carga salva, antes da navegação.
+                tab.evaluate("""const enviar=ServiceWorker.prototype.postMessage;
+                    ServiceWorker.prototype.postMessage=function(msg,ports){
+                        if(msg.type==='modo-rua-verificar-painel'){
+                            ServiceWorker.prototype.postMessage=enviar;
+                            ports[0].postMessage({active:false});return;
+                        }
+                        return enviar.apply(this,arguments);
+                    };
+                    document.getElementById('rua-load').click();true""")
+                tab.wait("document.querySelector('#rua-status.rua-error') && !document.querySelector('#rua-return').hidden",timeout=60)
+                self.assertIn('pendente',tab.evaluate("document.querySelector('#rua-mode').textContent"))
+                before=tab.evaluate("""(async()=>{
+                    const s=await import('/static/offline/rua-store.js'),r=await s.repository();
+                    const a=await r.get('metadata',s.ACTIVE);
+                    await r.put('operations',{operation_id:crypto.randomUUID(),...a,type:'modo_rua.pedido',modo_rua:true,status:'pendente'});
+                    return [a.carga_id,await r.all('operations')];
+                })()""")
+                sw=chrome.worker(self.live_server_url+'/service-worker.js')
+                for target in (tab,sw):
+                    target.call('Network.enable')
+                    target.call('Network.emulateNetworkConditions',dict(offline=True,latency=0,downloadThroughput=0,uploadThroughput=0))
+                sw.evaluate("""self.matchOriginal=Cache.prototype.match;self.lerOriginal=RuaConteudo.pagina;
+                    Cache.prototype.match=function(key,...opts){
+                        if(key==='/')throw new DOMException('teste','UnknownError');
+                        return matchOriginal.call(this,key,...opts);
+                    };
+                    RuaConteudo.pagina=()=>{throw Error('teste')};true""")
+                tab.evaluate("document.querySelector('#rua-return').click();true")
+                tab.wait("""(async()=>{const s=await import('/static/offline/rua-store.js'),r=await s.repository();
+                    return (await r.get('metadata','modo-rua:diagnostico-painel'))?.etapa==='painel_reconstrucao' &&
+                        (await r.get('metadata',s.ACTIVE)).painel_pendente;})()""")
+                self.assertEqual(tab.evaluate("location.pathname"),'/modo-rua/')
+                sw.evaluate('RuaConteudo.pagina=lerOriginal;true')
+                tab.evaluate("document.querySelector('#rua-return').click();true")
+                tab.wait("location.pathname==='/' && document.documentElement.dataset.ruaPainel==='confirmado'")
+                self.navegar(tab,'/modo-rua/')
+                after=tab.evaluate("""(async()=>{
+                    const s=await import('/static/offline/rua-store.js'),r=await s.repository();
+                    return [(await r.get('metadata',s.ACTIVE)).carga_id,await r.all('operations')];
+                })()""")
+                self.assertEqual(before,after)
+                self.assertEqual(prev.REQUISICOES_RUA.count(('POST','/api/modo-rua/carga/')),1)
+            finally:
+                chrome.stop()
+
     def test_sondagem_conectividade_nao_consulta_banco(self):
         session_before=dict(self.client.session)
         with self.assertNumQueries(0):

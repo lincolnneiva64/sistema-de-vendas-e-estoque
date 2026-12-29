@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import os
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from offline.browser_support import Chrome
 from . import models as m
@@ -88,6 +88,141 @@ class Telas(StaticLiveServerTestCase):
         self.chrome=Chrome('C:/Program Files/Google/Chrome/Application/chrome.exe',perfil).start()
         self.addCleanup(self.chrome.stop)
 
+    def test_pedidos_independentes_e_legado(self):
+        # A mesma conta, cliente e navegador, inclusive com outra aba aberta.
+        primeira=self.pedido()
+        primeira.wait("document.querySelector('#lembreteComercial').open")
+        primeira.evaluate("document.querySelector('#lembreteComercial [value=sugestoes]').click();true")
+        primeira.wait("!!document.querySelector('[data-suggestion-remove]')")
+        primeira.evaluate("""document.querySelector('[data-suggestion-remove]').click();
+            const antigo=structuredClone(piloto.pacote());
+            antigo.inicio=new Date(Date.now()-4*3600000).toISOString();
+            const chaveAntiga='piloto2712:'+antigo.usuario+':web:'+antigo.cliente;
+            localStorage.setItem(chaveAntiga,JSON.stringify(antigo));true""")
+        inicial=primeira.evaluate("piloto.pacote().id")
+        ids={inicial}
+        for n in range(2):
+            tab=self.pedido()
+            tab.wait("document.querySelector('#lembreteComercial').open")
+            ids.add(tab.evaluate("piloto.pacote().id"))
+            self.assertEqual(tab.evaluate("piloto.estado().size"),0)
+            tab.evaluate("document.querySelector('#lembreteComercial [value=seguir]').click();true")
+            tab.wait("location.pathname!='/pedidos/criar/' || document.body.innerText.includes('sucesso')")
+            self.assertEqual(m.Pedido.objects.count(),n+1)
+        venda=self.chrome.tab()
+        self.abrir(venda,1366)
+        self.lancar_manual(venda)
+        ids.add(venda.evaluate('piloto.pacote().id'))
+        self.assertEqual(len(ids),4)
+        self.assertEqual(venda.evaluate('piloto.estado().size'),0)
+        primeira.evaluate("document.querySelector('[data-aba=tratados]').click();true")
+        primeira.wait("document.querySelectorAll('[data-recuperar] [data-suggestion-card]').length===1")
+        self.assertTrue(primeira.evaluate('localStorage.getItem(chaveAntiga)===JSON.stringify(antigo)'))
+        self.assertEqual(primeira.evaluate('piloto.pacote().id'),inicial)
+        self.assertEqual(m.Atendimento.objects.filter(pedido__isnull=False).count(),2)
+        self.assertFalse(m.AcaoComercial.objects.filter(dados__tipo='Sem pedido').exists())
+
+    @override_settings(OFFLINE_SUSPENDED=False)
+    def test_rascunho_comercial_reaberto(self):
+        from offline.tests_sales_drafts_browser import SalesDraftBrowserTests as Draft
+        with TemporaryDirectory(ignore_cleanup_errors=True) as perfil:
+            chrome=Chrome('C:/Program Files/Google/Chrome/Application/chrome.exe',perfil).start()
+            try:
+                tab=Draft.open_sales(self,chrome)
+                Draft.select_customer(self,tab,'Márcio')
+                tab.evaluate("""for(const id of ['operadorVenda','tipoVenda']){
+                    const el=document.getElementById(id);
+                    el.value=Array.from(el.options).find(o=>id==='tipoVenda'?/vista/i.test(o.value):o.value).value;
+                    el.dispatchEvent(new Event('change',{bubbles:true}))
+                }true""")
+                self.lancar_manual(tab)
+                tab.evaluate("document.querySelector('#btnGravarVenda').click();true")
+                tab.wait("document.querySelector('#lembreteComercial').open")
+                tab.evaluate("document.querySelector('#lembreteComercial [value=sugestoes]').click();true")
+                tab.wait("!!document.querySelector('.recusarSugestao')")
+                tab.evaluate("document.querySelector('.recusarSugestao').click();true")
+                tab.wait("piloto.estado().size===1")
+                tab.evaluate('await salesDraftUI.flush();true')
+                antes=tab.evaluate('piloto.pacote()')
+            finally:
+                chrome.stop()
+            chrome=Chrome('C:/Program Files/Google/Chrome/Application/chrome.exe',perfil).start()
+            try:
+                tab=Draft.open_sales(self,chrome)
+                self.assertIsNone(tab.evaluate('piloto.pacote()'))
+                Draft.recover_available_draft(self,tab)
+                self.assertEqual(tab.evaluate('piloto.pacote()'),antes)
+                self.assertTrue(tab.evaluate('await piloto.confirmar()'))
+                tab.evaluate("document.querySelector('#btnSugestoesProdutosVenda').click();true")
+                tab.wait("!!document.querySelector('.recusarSugestao')")
+                tab.evaluate("document.querySelector('[data-aba=tratados]').click();true")
+                tab.wait("document.querySelectorAll('[data-recuperar] article').length===1")
+                self.assertEqual(tab.evaluate("piloto.pacote().acoes.filter(e=>e.tipo==='Adesão').length"),1)
+            finally:
+                chrome.stop()
+
+    def test_nova_venda_na_mesma_aba(self):
+        tab=self.chrome.tab()
+        self.abrir(tab,1366)
+        self.lancar_manual(tab)
+        tab.evaluate("document.getElementById('btnSugestoesProdutosVenda').click();true")
+        tab.wait("!!document.querySelector('.recusarSugestao')")
+        tab.evaluate("""document.querySelector('.recusarSugestao').click();
+            const inicial=piloto.pacote(), primeiro=document.getElementById("clienteId").value;
+            document.querySelector('.sugestoes-venda [data-fechar]').click();true""")
+        self.assertEqual(tab.evaluate('piloto.estado().size'),1)
+        tab.evaluate("""document.getElementById('clienteId').value='%d';
+            piloto.iniciar();true"""%self.cliente2.pk)
+        self.assertTrue(tab.evaluate("piloto.pacote().id!==inicial.id && piloto.estado().size===0"))
+        tab.evaluate("document.getElementById('clienteId').value=primeiro;true")
+        self.assertEqual(tab.evaluate('piloto.estado().size'),1)
+        tab.evaluate("""document.getElementById('btnNovaVenda').click();
+            document.getElementById('btnConfirmarConfirmacaoVenda').click();true""")
+        tab.wait("!document.getElementById('clienteId').value && !document.querySelector('#tabelaProdutos tr')")
+        tab.evaluate("""const busca=document.getElementById('clienteBusca');
+            busca.value='Márcio';busca.dispatchEvent(new Event('input',{bubbles:true}));true""")
+        tab.wait("!!document.querySelector('.cliente-sugestao-item')")
+        tab.evaluate("""document.querySelector('.cliente-sugestao-item').click();
+            const op=document.getElementById('operadorVenda'),tipo=document.getElementById('tipoVenda');
+            op.value=%r;op.dispatchEvent(new Event('change'));
+            tipo.value=Array.from(tipo.options).find(o=>/vista/i.test(o.value)).value;
+            tipo.dispatchEvent(new Event('change'));true"""%self.operador.nome)
+        tab.wait("document.getElementById('clienteId').value===primeiro")
+        self.lancar_manual(tab)
+        self.assertTrue(tab.evaluate("piloto.pacote().id!==inicial.id && piloto.estado().size===0"))
+        tab.evaluate("piloto.encerrar(inicial);document.querySelector('#btnGravarVenda').click();true")
+        tab.wait("document.querySelector('#lembreteComercial').open")
+        self.assertEqual(tab.evaluate("piloto.pacote().acoes.filter(e=>e.tipo==='Adesão').length"),1)
+        self.assertFalse(m.AcaoComercial.objects.filter(dados__tipo='Sem pedido').exists())
+
+    def test_recuperacao_unidade(self):
+        tab=self.chrome.tab()
+        self.abrir(tab,1366)
+        tab.evaluate("document.querySelector('#btnSugestoesProdutosVenda').click();true")
+        tab.wait("!!document.querySelector('.recusarSugestao')")
+        tab.evaluate("for(let i=0;i<5;i++)document.querySelector('[data-mais]:not([hidden])')?.click();true")
+        tab.wait("!!document.querySelector('.sugestoes-venda article select')")
+        for width,height in [(1366,768),(390,844)]:
+            tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=height,deviceScaleFactor=1,mobile=width<700))
+            tab.evaluate("document.querySelector('.sugestoes-venda').scrollTop=0;true")
+            foto(tab,'lista-'+str(width))
+        tab.evaluate("document.querySelector('.sugestoes-venda article select').closest('article').querySelector('.recusarSugestao').click();true")
+        tab.evaluate("document.querySelector('.sugestoes-venda [data-aba=tratados]').click();true")
+        tab.wait("!!document.querySelector('[data-recuperar] article select')")
+        tab.evaluate('''(()=>{const c=document.querySelector('[data-recuperar] article');
+            const u=c.querySelector('select'),q=c.querySelector('input');
+            u.value='PCT';u.dispatchEvent(new Event('change'));
+            q.value='2';q.dispatchEvent(new Event('input'));return true})()''')
+        self.assertIn('98,00',tab.evaluate("document.querySelector('[data-recuperar] article').innerText"))
+        for width,height in [(390,844),(1366,768)]:
+            tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=height,deviceScaleFactor=1,mobile=width<700))
+            foto(tab,'unidade-'+str(width))
+        tab.evaluate("document.querySelector('.sugestoes-venda-adicionar').click();true")
+        tab.wait("document.querySelector('[data-recuperar]').innerText.includes('Nenhum produto removido neste atendimento.')")
+        self.assertEqual(tab.evaluate("document.querySelector('#tabelaProdutos tr').dataset.unidade"),'PCT')
+        self.assertEqual(tab.evaluate("piloto.pacote().acoes.filter(a=>a.produto).map(a=>a.tipo)"),['Recusou','Aceitou'])
+        verificar_aviso(tab,'confirmacao')
+
     def test_venda(self):
         for width in (1366,390):
             tab=self.chrome.tab()
@@ -154,7 +289,7 @@ class Telas(StaticLiveServerTestCase):
         print('Aviso ms com espera CDP',tab.evaluate("performance.now()-inicioAviso"))
         tab.evaluate("document.querySelector('#lembreteComercial [value=outras]').click();true")
         testar_ofertas(self,tab)
-        self.assertEqual(tab.evaluate("document.querySelectorAll('#tabelaProdutos tr').length"),6)
+        self.assertEqual(tab.evaluate("document.querySelectorAll('#tabelaProdutos tr').length"),7)
 
     def test_sem_lista_e_falha(self):
         for modo in ['vazio','falha']:
@@ -166,8 +301,12 @@ class Telas(StaticLiveServerTestCase):
               return new Response(JSON.stringify({sugestoes:[]}))};true"""%modo)
             self.lancar_manual(tab)
             tab.evaluate("document.getElementById('btnGravarVenda').click();true")
-            tab.wait("piloto.pacote()?.acoes.some(a=>a.estado==='%s')"%modo)
-            self.assertFalse(tab.evaluate("document.getElementById('lembreteComercial').open"))
+            estado='exibido' if modo=='falha' else 'vazio'
+            tab.wait("piloto.pacote()?.acoes.some(a=>a.estado==='%s')"%estado)
+            self.assertEqual(tab.evaluate("document.getElementById('lembreteComercial').open"),modo=='falha')
+            if modo=='falha':
+                tab.evaluate("document.querySelector('#lembreteComercial [value=seguir]').click();true")
+                tab.wait("piloto.pacote().acoes.at(-1).tipo==='Finalizar direto'")
             tab.evaluate('piloto.encerrar(piloto.pacote());true')
 
     def test_venda_finalizada(self):
@@ -251,6 +390,11 @@ class Telas(StaticLiveServerTestCase):
         foto(tab,'pedido')
         tab.evaluate("document.querySelector('#lembreteComercial [value=sugestoes]').click();true")
         tab.wait("!!document.querySelector('[data-suggestion-card]')")
+        if os.environ.get('LEMBRETE_FOTOS'):
+            for width,height in [(1366,768),(390,844)]:
+                tab.call('Emulation.setDeviceMetricsOverride',dict(width=width,height=height,deviceScaleFactor=1,mobile=width<700))
+                tab.evaluate("document.querySelector('.sugestoes-lista-controles').scrollIntoView({block:'start',behavior:'instant'});true")
+                foto(tab,'pedido-lista-'+str(width))
         self.continuidade(tab)
         tab.evaluate("document.getElementById('btn-salvar').click();document.getElementById('btn-salvar').click();true")
         tab.wait("location.pathname!='/pedidos/criar/' || document.body.innerText.includes('sucesso')")
@@ -312,11 +456,17 @@ def conferir_tratados(tab,painel,origem):
     seletor = painel+' [data-aba=tratados]'
     tab.wait(f"!!document.querySelector('{seletor}')?.offsetHeight")
     tab.evaluate(f"document.querySelector('{seletor}').click();true")
-    tab.wait("document.querySelector('#visitaDlg').open")
-    textos=tab.evaluate("Array.from(document.querySelectorAll('#tratados p'),p=>p.textContent)")
-    assert sum(' · '+origem+' ' in texto for texto in textos)==10, textos
-    assert len(textos)==(20 if origem=='Oportunidades' else 10), textos
-    tab.evaluate("document.querySelector('#fecharVisita').click();true")
+    cards='[data-recuperar] article, [data-recuperar] [data-suggestion-card]'
+    tab.wait(f"!!document.querySelector('{cards}')")
+    ids=tab.evaluate(f"Array.from(document.querySelectorAll('{cards}'),c=>+(c.dataset.produtoId||c.dataset.sugestaoProdutoId))")
+    esperados=tab.evaluate("Array.from(piloto.estado().values()).filter(e=>piloto.removido(e,document.querySelector('[data-recuperar] [data-aba=tratados]').dataset.origem)).map(e=>e.produto)")
+    assert sorted(ids)==sorted(esperados) and len(ids)>=5, (ids,esperados)
+    foto(tab,'recuperar-'+painel[1:]+'-'+str(tab.evaluate('innerWidth')))
+    if origem!='Sugestões':
+        tab.evaluate("document.querySelector('[data-recuperar] [data-incluir]:not(:disabled)').click();true")
+        tab.wait(f"document.querySelectorAll('{cards}').length==={len(ids)-1}")
+        verificar_aviso(tab,'recuperado')
+    tab.evaluate(f"document.querySelector('{seletor}').click();true")
     tab.wait(f"!!document.querySelector('{seletor}').offsetHeight")
 
 
@@ -346,7 +496,6 @@ def sequencia(t,tab,seletor):
 
 
 from offline import tests_descarga_rua as rua
-from django.test import override_settings
 
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
@@ -389,9 +538,15 @@ class Rua(rua.Common,StaticLiveServerTestCase):
         tab.evaluate("document.querySelectorAll('.oc-grupos details').forEach(d=>d.open=true);true")
         tab.wait("!!document.querySelector('.oc-grupos > details:not(.oc-destaques) article')?.offsetHeight")
         sequencia(self,tab,'.oc-grupos > details:not(.oc-destaques) article')
-        self.assertEqual(tab.evaluate("document.getElementById('resumo-qtd-itens').textContent"),'16')
+        self.assertEqual(tab.evaluate("document.getElementById('resumo-qtd-itens').textContent"),'18')
 
     def test_aviso_descarga(self):
+        self.descarga(False)
+
+    def test_descarga_recuperado(self):
+        self.descarga(True)
+
+    def descarga(self,recuperar):
         self.operador.lembrete_comercial=True
         self.operador.save()
         manual=m.Produto.objects.create(nome='Item manual',unidade_venda_1='UN',unidade_compra='UN',
@@ -409,7 +564,18 @@ class Rua(rua.Common,StaticLiveServerTestCase):
         tab.wait("!!window.ModoRua?.ativo && !!window.piloto")
         montar(tab,self.cliente,self.operador,manual)
         tab.wait("document.querySelector('#lembreteComercial').open")
-        tab.evaluate("document.querySelector('#lembreteComercial [value=seguir]').click();true")
+        if recuperar:
+            tab.evaluate("document.querySelector('#lembreteComercial [value=sugestoes]').click();true")
+            tab.wait("!!document.querySelector('[data-suggestion-remove]')")
+            tab.evaluate('''document.querySelector('[data-suggestion-remove]').click();
+                document.querySelector('.sugestoes-lista-controles [data-aba=tratados]').click();
+                document.querySelector('[data-recuperar] [data-sugestao-passo="1"]').click();
+                document.querySelector('[data-recuperar] [data-suggestion-add]').click();true''')
+            tab.wait("document.querySelector('#contagem-oportunidades-pedido').textContent===piloto.vazio")
+            self.assertEqual(tab.evaluate("document.querySelectorAll('tr[data-visita-item]').length"),2)
+            tab.evaluate("document.getElementById('btn-salvar').click();true")
+        else:
+            tab.evaluate("document.querySelector('#lembreteComercial [value=seguir]').click();true")
         tab.wait("location.pathname.includes('/pedidos/local/') && !!document.getElementById('rua-pedido-confirmado')",timeout=20)
         tab.call('Page.navigate',dict(url=self.live_server_url+'/modo-rua/'))
         tab.wait("document.getElementById('rua-count-pending')?.textContent==='2'")
@@ -419,7 +585,13 @@ class Rua(rua.Common,StaticLiveServerTestCase):
           window.fetch=async(u,o)=>{const r=await original(u,o);if(String(u)==='/api/modo-rua/descarga/')throw Error('resposta perdida');return r};
           await m.unload();window.fetch=original;return await m.unload()})()""")
         self.assertEqual(result['confirmadas'],2,result)
-        self.assertEqual(m.Atendimento.objects.get(rua=True).acoes.filter(dados__tipo='Finalizar direto').count(),1)
+        visita=m.Atendimento.objects.get(rua=True)
+        if recuperar:
+            self.assertEqual(visita.acoes.filter(dados__tipo='Recusou').count(),1)
+            self.assertEqual(visita.acoes.filter(dados__tipo='Aceitou',dados__origem='Sugestões').count(),1)
+            self.assertEqual(visita.pedido.itens.count(),2)
+        else:
+            self.assertEqual(visita.acoes.filter(dados__tipo='Finalizar direto').count(),1)
 
 
 class Medicao(TestCase):

@@ -19,6 +19,7 @@ button[data-aba="tratados"][hidden]{display:none!important}
 .origemVisita[data-oferta]{background:#dcf4e9;color:#11543a}
 .sugestoes-venda .recusarSugestao{color:#912032;border-color:#dbb6bc;background:white}
 @media(max-width:700px){
+ #sugestoes-cliente-card #visitaBar>span{flex-basis:100%;min-height:17px}
  .sugestoes-cliente-tabela tr[data-suggestion-card]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
  .sugestoes-cliente-tabela tr[data-suggestion-card]::before,
  .sugestoes-cliente-tabela tr[data-suggestion-card] td:is(.sugestoes-col-produto,.sugestoes-col-acao){grid-column:1/-1}
@@ -27,6 +28,34 @@ button[data-aba="tratados"][hidden]{display:none!important}
  .sugestoes-cliente-tabela tr[data-suggestion-card] .sugestao-qtd-controle{display:flex;width:100%;gap:3px}
  .sugestoes-cliente-tabela tr[data-suggestion-card] .sugestao-qtd-input{min-width:0;width:100%}
 }
+@media(min-width:761px){
+ #sugestoes-cliente-card.com-lista #painelSugestoesPedido{
+   position:fixed;right:16px;bottom:16px;z-index:10010;width:min(560px,46vw);height:86dvh;max-height:86dvh;
+   display:flex;flex-direction:column;box-sizing:border-box;overflow:auto;padding:10px;
+   border:1px solid #a2c7b0;border-radius:12px;background:#f1faf5;box-shadow:0 10px 30px #0f172a26
+ }
+ #painelSugestoesPedido .sugestoes-lista-controles{display:flex;flex-shrink:0}
+ #painelSugestoesPedido #sugestoes-condicao{width:auto;min-height:36px}
+ #painelSugestoesPedido #sugestoes-cliente-wrap{width:100%;min-height:0;box-sizing:border-box}
+ #painelSugestoesPedido #contagem-oportunidades-pedido{margin:6px 0;font-size:14px}
+ #sugestoes-cliente-tbody td{font-size:14px}
+}
+#sugestoes-cliente-wrap{max-width:560px;max-height:72dvh;margin-left:auto;overflow:auto;overflow-x:hidden;overflow-anchor:none}
+#sugestoes-cliente-wrap table,#sugestoes-cliente-tbody{display:block;width:100%;min-width:0}
+#sugestoes-cliente-wrap thead,#sugestoes-cliente-tbody tr::before,#sugestoes-cliente-tbody td::before,
+#sugestoes-cliente-tbody :is(.sugestoes-col-qtd,.sugestoes-col-data,.sugestoes-col-vezes){display:none}
+#sugestoes-cliente-tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid #bed1e4;border-radius:10px;margin:6px 0;padding:10px;background:white}
+#sugestoes-cliente-tbody tr td{display:block;width:auto;min-width:0;padding:0;border:none;text-align:left;overflow-wrap:anywhere}
+#sugestoes-cliente-tbody :is(.sugestoes-col-produto,.sugestoes-col-qtd-pedido,.sugestoes-col-acao){grid-column:1/-1}
+#sugestoes-cliente-tbody .sugestoes-col-qtd-pedido{display:flex;align-items:center;justify-content:space-between}
+#sugestoes-cliente-tbody tr .sugestao-qtd-controle{width:auto!important;flex:0 0 auto}
+#sugestoes-cliente-tbody .sugestoes-col-qtd-pedido{flex-wrap:wrap;gap:5px}
+#sugestoes-cliente-tbody .sugestoes-col-qtd-pedido strong{white-space:nowrap}
+[data-recuperar] [data-preferencias]{display:none!important}
+#sugestoes-cliente-tbody details{font-size:13px;color:#425978;cursor:pointer}
+#sugestoes-cliente-tbody .sugestoes-col-estoque:before{content:'Estoque ';display:inline}
+#sugestoes-cliente-tbody select,.sugestoes-venda article select{width:auto;min-height:36px;margin-left:6px}
+[data-recuperar] [hidden]{display:none!important}
 </style>
 {% include 'estoque/includes/lembrete.html' %}
 <div id="visitaBar">
@@ -67,20 +96,64 @@ const referencia=$('btn-sugestoes-usar')||$('btnSugestoesProdutosVenda');
 if(!referencia||!cliente||(rua&&JSON.parse($('rua-pedido')?.textContent||'null')?.version)||['editar','pedido_id'].some(k=>new URLSearchParams(location.search).has(k))){bar.remove();return}
 (referencia.closest('.barra-acoes-venda')||referencia.parentElement).after(bar);
 const aviso=txt=>{bar.querySelector('span').textContent=dlg.querySelector('[role=status]').textContent=txt};
-const prefixo='piloto2712:'+usuario+':'+(rua?'rua':'web')+':', chave=c=>prefixo+c;
-const ler=c=>JSON.parse(localStorage.getItem(chave(c))||'null');
-const pacote=()=>{try{return ler(cliente.value)}catch{return null}};
+// Uma tela nova não conhece os IDs das outras montagens. As chaves antigas
+// por cliente ficam intactas: não identificam um pedido ou rascunho específico.
+const venda=!!$('btnSugestoesProdutosVenda');
+const prefixo='piloto:v3:'+usuario+':'+(rua?'rua':venda?'venda':'pedido')+':';
+const aba=uuid(), visitas=new Map();
+const comRascunho=()=>venda && !window.onlineOnlySales &&
+ !!(window.salesDraftBridge?.eligible && window.salesDraftUI || window.localSalesContext);
+const chave=id=>prefixo+id;
+const pacote=()=>visitas.get(cliente.value)||null;
 const novo=()=>({versao:2,id:uuid(),cliente:cliente.value,usuario,rua,inicio:new Date().toISOString(),canal:'Não informado',acoes:[]});
 let timers=new Map(),clienteDlg,produto,enviando=new Set();
-const guardar=p=>localStorage.setItem(chave(p.cliente),JSON.stringify(p));
+function guardado(id){
+ return JSON.parse(localStorage.getItem(chave(id))||'null');
+}
+function guardar(p,confirmado=false){
+ localStorage.setItem(chave(p.id),JSON.stringify({aba,p,confirmado}));
+ visitas.set(p.cliente,p);
+}
+function novaMontagem(){
+ cancelarSondagem();
+ visitas.clear();
+ dlg.close();repetir.hidden=true;aviso('');
+ $('obsVisita').value=$('voltaVisita').value='';
+ document.querySelectorAll('dialog[open]:is(.sugestoes-venda,.oportunidades-painel) [data-fechar]').forEach(b=>b.click());
+}
+function retomar(draft,original){
+ if(!venda)return;
+ novaMontagem();
+ const id=draft.atendimento_id||original?.id;
+ const registro=id && comRascunho() && (draft.draft_id || original?.id===id) ? guardado(id) : null;
+ const p=registro?.p || original;
+ if(!p||p.usuario!==usuario||p.rua!==rua||p.cliente!==cliente.value||
+    String(draft.cliente?.id)!==p.cliente||!Array.isArray(p.acoes)||!p.id||
+    (registro && p.id!==id))return;
+ if(registro||comRascunho()){
+  guardar(p,!!registro?.confirmado);
+  if(!registro?.confirmado)enviar(p);
+ }else{
+  // A tentativa online é imutável. Não reenviar os eventos ao restaurar a tela.
+  visitas.set(p.cliente,structuredClone(p));
+ }
+ atualizar();
+}
 function encerrar(p){
- if(!p||ler(p.cliente)?.id!==p.id||ler(p.cliente).acoes.length!==p.acoes.length)return;
+ if(!p)return;
+ const atual=visitas.get(p.cliente);
+ if(atual?.id!==p.id||atual.acoes.length!==p.acoes.length)return;
+ const registro=guardado(p.id);
+ if(registro && registro.aba!==aba)return;
+ visitas.delete(p.cliente);
  clearTimeout(timers.get(p.id));timers.delete(p.id);
- localStorage.removeItem(chave(p.cliente));
+ localStorage.removeItem(chave(p.id));
  if(cliente.value===p.cliente){$('obsVisita').value=$('voltaVisita').value='';dlg.close();atualizar();aviso(rua?'Salvo no aparelho · aguarda descarga':(p.acoes.at(-1)?.motivo==='Cancelar atendimento'?'Atendimento cancelado':'Atendimento concluído'))}
 }
-async function enviar(p){
- if(!p||enviando.has(p.id)||ler(p.cliente)?.id!==p.id)return;
+async function enviar(p,saindo=false){
+ if(!p||enviando.has(p.id))return;
+ const pendente=guardado(p.id);
+ if(pendente?.aba!==aba||pendente.confirmado||pendente.p.acoes.length!==p.acoes.length)return;
  enviando.add(p.id);
  const final=p.acoes.at(-1)?.tipo==='Sem pedido';
  const botoes=dlg.querySelectorAll('#motivosVisita button,.salvarVisita');
@@ -90,29 +163,43 @@ async function enviar(p){
    const m=await import('/static/offline/rua-pedidos.js');
    await m.visita(p);
   }else{
-   const res=await fetch("{% url 'estoque:piloto_sinc' %}",{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]')?.value||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1]||''},body:JSON.stringify(p),signal:AbortSignal.timeout(15000)});
+   const res=await fetch("{% url 'estoque:piloto_sinc' %}",{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]')?.value||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1]||''},body:JSON.stringify(p),keepalive:saindo,signal:AbortSignal.timeout(15000)});
    const r=await res.json();
    if(!res.ok||r.id!==p.id||(final&&!r.fim))throw Error();
    if(r.fim){encerrar(p);return}
   }
+  const registro=guardado(p.id);
+  if(registro?.aba!==aba||registro.p.acoes.length!==p.acoes.length)return;
   if(final)encerrar(p);
-  else if(pacote()?.id===p.id&&pacote().acoes.length===p.acoes.length)aviso(rua?'No aparelho · aguarda descarga':'Salvo');
+  else{
+   if(comRascunho())localStorage.setItem(chave(p.id),JSON.stringify({aba,p,confirmado:true}));
+   else localStorage.removeItem(chave(p.id));
+   if(pacote()?.id===p.id)aviso(rua?'No aparelho · aguarda descarga':'Salvo');
+  }
  }catch{if(pacote()?.id===p.id){aviso('Sem confirmação. Dados preservados.');$('repetirVisita').hidden=false}}
  finally{
   enviando.delete(p.id);botoes.forEach(b=>b.disabled=false);
-  const atual=ler(p.cliente);
-  if(atual?.id===p.id&&atual.acoes.length>p.acoes.length)enviar(atual);
+  const atual=guardado(p.id);
+  if(atual?.aba===aba&&atual.p.acoes.length>p.acoes.length)enviar(atual.p);
  }
+}
+function podeAtualizar(p){
+ if(!comRascunho()||guardado(p.id)?.aba===aba)return true;
+ aviso('Rascunho transferido. Continue na aba que o recuperou.');
+ return false;
 }
 function registrar(...acoes){
  if(anterior!==cliente.value)conferir();
  if(!cliente.value||dlg.open&&clienteDlg!==cliente.value)return aviso('Selecione o cliente.');
- const p=pacote()||novo();
+ const anteriorPacote=pacote();
+ const p=anteriorPacote?{...anteriorPacote,acoes:[...anteriorPacote.acoes]}:novo();
+ if(anteriorPacote&&!podeAtualizar(p))return false;
  if(p.acoes.length+acoes.length>2000)return aviso('Limite do atendimento atingido. Confira antes de continuar.');
  if(p.acoes.at(-1)?.tipo==='Sem pedido')return enviar(p);
  if(dlg.open)p.canal=$('viaVisita').value;
  p.acoes.push(...acoes.map(a=>({...a,versao:2,id:uuid(),quando:new Date().toISOString()})));
  try{guardar(p)}catch{return aviso('Sem espaço no aparelho. Não foi salvo.')}
+ if(comRascunho()&&(!anteriorPacote||window.localSalesContext))document.dispatchEvent(new Event('sales-draft-change'));
  aviso('Salvando…');clearTimeout(timers.get(p.id));
  if(rua||acoes.at(-1).tipo==='Sem pedido')enviar(p);else timers.set(p.id,setTimeout(()=>{timers.delete(p.id);enviar(p)},800));
  atualizar();
@@ -148,23 +235,17 @@ function estado(){
  }
  return mapa
 }
-function tratados(origem){
- const sec=$('tratados');sec.replaceChildren();
- for(const [produto,e] of estado()){
-  if(e.origem!==origem && !(origem==='Oportunidades' && e.origem==='Destaques'))continue;
-  const l=document.createElement('p');l.textContent=(e.nome||'Produto '+produto)+' · '+e.tipo+' · '+e.origem+' ';sec.append(l);
-  const trocar=tipo=>{
-   registrar({...e,tipo});tratados(origem);
-   document.dispatchEvent(new CustomEvent('piloto-corrigido',{detail:produto}))
-  };
-  botao(l,'Desfazer',()=>trocar('Desfazer'));
-  if(e.tipo==='Retirado')botao(l,'Cliente desistiu',()=>trocar('Desistiu'));
-  if(['Incluído','Ofereci'].includes(e.tipo)){
-   botao(l,'Espontâneo',()=>trocar('Espontâneo'));
-   botao(l,'Aceitou oferta',()=>{const q=decimal(prompt('Quantidade aceita após a oferta',e.qtd||''));if(+q>0&&/^\d{1,9}(\.\d{1,3})?$/.test(q)){e.qtd=q;trocar('Aceitou')}})
-  }
- }
- if(!sec.children.length)sec.textContent='Nenhum produto tratado.';
+function removido(e,origem){
+ return e?.tipo==='Recusou' && (e.origem===origem || origem==='Oportunidades' && e.origem==='Destaques');
+}
+function unidadeSugestao(pai,s,mudar){
+ if(!(s.apresentacoes?.length>1))return;
+ const select=document.createElement('select');
+ select.setAttribute('aria-label','Unidade de '+s.produto);
+ for(const op of s.apresentacoes)select.add(new Option(op.unidade,op.unidade));
+ select.value=s.unidade;
+ select.onchange=()=>mudar(s.apresentacoes[select.selectedIndex]);
+ pai.append(select);
 }
 function abrirAcao(b){
  if(!cliente.value)return aviso('Selecione o cliente.');
@@ -175,7 +256,7 @@ function abrirAcao(b){
   const aceitos=[...estado().values()].filter(e=>e.tipo==='Aceitou');
   $('motivosVisita').querySelector('[data-motivo="Cliente desistiu após aceitar"]').hidden=!aceitos.length;
   $('motivosVisita').querySelector('[data-motivo="Cancelar atendimento"]').hidden=!pacote();
-  $('notaAceites').textContent=aceitos.length?'Há produtos aceitos. Se o cliente desistiu de todos, indique a desistência. Para corrigir um lançamento, use Ver tratados.':'';
+  $('notaAceites').textContent=aceitos.length?'Há produtos aceitos. Se o cliente desistiu de todos, indique a desistência.':'';
  }
  if(b.dataset.aba==='falta'){
   produto=Number(($('produto-id')||$('produto')).value);
@@ -193,20 +274,34 @@ function abrirAcao(b){
   lista.onchange=()=>{$('situacaoFalta').disabled=!!lista.value};
   lista.onchange();
  }
- if(b.dataset.aba==='tratados')tratados(b.dataset.origem);
- else bar.querySelector('details').open=false;
+ bar.querySelector('details').open=false;
  dlg.showModal()
 }
 bar.querySelectorAll('[data-aba]').forEach(b=>b.onclick=()=>abrirAcao(b));
 function controleTratados(pai,origem){
  if(!pai||pai.querySelector('[data-aba=tratados]'))return;
- const b=botao(pai,'Ver tratados',abrirAcao);
+ const b=botao(pai,'Recuperar produtos',()=>{
+  const painel=b.closest('dialog,#sugestoes-cliente-card');
+  const lista=painel.querySelector('#sugestoes-cliente-wrap')||painel;
+  const recuperar=!painel.hasAttribute('data-recuperar');
+  if(recuperar)b.posicao=lista.scrollTop;
+  painel.toggleAttribute('data-recuperar',recuperar);
+  b.textContent=recuperar?'Voltar à lista':'Recuperar produtos';
+  painel.dispatchEvent(new Event('recuperar-produtos'));
+  lista.scrollTop=recuperar?0:b.posicao;
+ });
  b.dataset.aba='tratados';
  b.dataset.origem=origem;
  return b
 }
 const recolher=$('btn-sugestoes-limpar');
 if(recolher){
+ const painel=document.createElement('div');
+ painel.id='painelSugestoesPedido';
+ const controles=recolher.parentElement;
+ const contagem=$('contagem-oportunidades-pedido');
+ contagem.before(painel);
+ painel.append(controles,contagem,$('sugestoes-cliente-vazio'),$('sugestoes-cliente-wrap'));
  const b=controleTratados(recolher.parentElement,'Sugestões');
  b.hidden=recolher.style.display!=='inline-flex';
 }
@@ -262,6 +357,7 @@ function linhas(){
 const inicioPagina=Date.now(),retomadas=new Set();
 function abrir(origem){
  if(!cliente.value)return;
+ cancelarSondagem();
  if(origem==='Oportunidades')controleTratados($('oc-titulo')?.parentElement,origem);
  if(origem==='Sugestões'&&!recolher)controleTratados(document.querySelector('.sugestoes-venda-controles'),origem);
  const base=linhas().filter(l=>l.produto>0);
@@ -311,6 +407,7 @@ function classe(origem,nome){
 let anterior=cliente.value;
 function conferir(){
  if(anterior!==cliente.value){
+  cancelarSondagem();
   anterior=cliente.value;dlg.close();$('obsVisita').value=$('voltaVisita').value='';aviso('');repetir.hidden=true;
   if(pacote())enviar(pacote())
  }
@@ -328,10 +425,38 @@ function restaurar(id){
  if(ev?.tipo==='Retirado')registrar({...ev,tipo:'Aceitou'})
 }
 {% include 'estoque/includes/lembrete.js' %}
-window.piloto={confirmar,pacote,encerrar,atualizar,abrir,lista,classe,estado,retirar,restaurar,
+// Só para leitura. O cancelamento da tela vale para as duas tentativas.
+async function consultarSugestoes(url,signal,avisar){
+ for(let tentativa=0;tentativa<2;tentativa++){
+  const controle=new AbortController();
+  const cancelar=()=>controle.abort();
+  signal.throwIfAborted();
+  signal.addEventListener('abort',cancelar,{once:true});
+  const prazo=setTimeout(cancelar,4000);
+  try{
+   const r=await fetch(url,{signal:controle.signal,cache:'no-store',
+    headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+   if(r.redirected)throw Error('sessao');
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const dados=await r.json();
+   if(!Array.isArray(dados?.sugestoes))throw new SyntaxError();
+   return dados;
+  }catch(erro){
+   const temporario=erro.name==='AbortError'||erro.name==='TypeError'||/^HTTP (408|502|503|504)$/.test(erro.message);
+   if(signal.aborted||tentativa||!temporario)throw erro;
+   avisar();
+  }finally{
+   clearTimeout(prazo);
+   signal.removeEventListener('abort',cancelar);
+  }
+ }
+}
+window.piloto={novaMontagem,retomar,consultarSugestoes,removido,unidadeSugestao,vazio:'Nenhum produto removido neste atendimento.',confirmar,pacote,encerrar,atualizar,abrir,lista,classe,estado,retirar,restaurar,
  iniciar:()=>{if(cliente.value&&!pacote())registrar({tipo:'Início'});antecipar()},
  incluir:(s,q,o)=>tratar('Aceitou',s,q,o),recusar:(s,q,o)=>tratar('Recusou',s,q,o)};
 window.addEventListener('online',()=>{if(!rua)enviar(pacote())});
-if(pacote())enviar(pacote());
+window.addEventListener('pagehide',()=>{
+ if(!rua)for(const p of visitas.values())if(timers.has(p.id))enviar(p,true);
+});
 })();
 </script>

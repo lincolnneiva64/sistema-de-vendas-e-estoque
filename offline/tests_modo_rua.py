@@ -690,7 +690,7 @@ class ModoRuaBrowserTests(Fixtures,StaticLiveServerTestCase):
 
     def loaded(self,tab):
         tab.evaluate('document.querySelector("#rua-load").click();true')
-        tab.wait('location.pathname==="/" && !!window.ModoRua?.ativo',timeout=60)
+        tab.wait('location.pathname==="/" && !!window.ModoRua?.ativo && document.documentElement.dataset.ruaPainel==="confirmado"',timeout=60)
         tab.call('Page.navigate',{'url':self.live_server_url+'/modo-rua/'})
         tab.wait('document.querySelector("#rua-load")?.textContent==="Modo Rua carregado" && document.querySelector("#rua-load").disabled')
         return tab.evaluate('(async()=>{const m=await import("/static/offline/rua-store.js");const r=await m.repository();return (await m.current(r)).data.carga_id})()')

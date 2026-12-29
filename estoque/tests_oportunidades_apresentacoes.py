@@ -36,11 +36,12 @@ class ApresentacoesOportunidadesTests(ProdutosDestaqueTests):
                 self.assertEqual(rows[fracao.pk]['unidade'],'MIL')
                 self.assertEqual(Decimal(rows[fracao.pk]['quantidade']),Decimal('.2'))
                 self.assertEqual(len(rows[fechado.pk]['apresentacoes']),1)
-        # Habitual mantém a apresentação e a quantidade da compra, sem seletor novo.
+        # Habitual mantém a apresentação e a quantidade da compra, com as alternativas comerciais válidas.
         self.nota([(casos[0][0],'CT')])
         habitual={r['produto_id']:r for r in motor.recomendar_produtos_cliente(self.cli.pk)}
         self.assertEqual(habitual[casos[0][0].pk]['unidade'],'CT')
-        self.assertNotIn('apresentacoes',habitual[casos[0][0].pk])
+        self.assertEqual({op['unidade']:op['preco_valor'] for op in habitual[casos[0][0].pk]['apresentacoes']},
+                         {'MIL':'50.00','CT':'7.00'})
         self.assertNotIn(casos[0][0].pk,{r['produto_id'] for r in self.oportunidades()})
 
     def test_estoque_fisico_reutilizado_e_consultas_nao_crescem_por_apresentacao(self):

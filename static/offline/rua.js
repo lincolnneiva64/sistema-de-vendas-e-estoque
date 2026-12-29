@@ -14,7 +14,13 @@ async function pending(){
     const active=await repo.get('metadata',ACTIVE);
     $('rua-load').disabled=busy||!!active||!actor||count>0||navigator.onLine===false;
     if(!busy){
-        $('rua-load').textContent=active?'Modo Rua carregado':'Carregar Modo Rua';
+        const label=active?.painel_pendente?'Carga salva • painel pendente':'Modo Rua carregado';
+        $('rua-load').textContent=active?label:'Carregar Modo Rua';
+        if(active && active.actor_id===actor){
+            $('rua-mode').textContent=label;
+            $('rua-return').hidden=false;
+            $('rua-return').textContent=active.painel_pendente?'Tentar abrir o painel novamente':'Voltar ao painel central';
+        }else $('rua-return').hidden=true;
         $('rua-load').classList.toggle('rua-primary',!record);
     }
     if($('rua-unload'))$('rua-unload').disabled=busy||!record&&(!actor||count===0)||navigator.onLine===false;
@@ -23,8 +29,8 @@ async function pending(){
 }
 function show(r){
     record=r;if(!r)return;
-    $('rua-mode').textContent='Modo Rua carregado';$('rua-mode').classList.add('rua-mode-active');
-    $('rua-load').textContent='Modo Rua carregado';$('rua-load').classList.remove('rua-primary');
+    $('rua-mode').classList.add('rua-mode-active');
+    $('rua-load').classList.remove('rua-primary');
     $('rua-count-clients').textContent=r.data.clientes.length;$('rua-count-products').textContent=r.data.produtos.length;
     $('rua-info').textContent=r.data.actor.name+' · Carga de '+new Date(r.data.gerado_em).toLocaleString('pt-BR',{timeZone:'America/Belem'});
     $('rua-return').hidden=false;
@@ -59,10 +65,45 @@ $('rua-load').addEventListener('click',async()=>{
             $('rua-load').textContent=waiting?'Cancelar espera':text;
             status(text,'processing');
         },controller.signal));
-        status('Modo Rua carregado com sucesso');
-        setTimeout(()=>location.assign('/'),1000);
+        status('Carga salva. Abrindo o painel local…','processing');
+        await abrirPainel(record.data.carga_id);
     }catch(e){status(controller.signal.aborted?'Carga cancelada. A base e as movimentações foram preservadas.':e.message,'error');}
     finally{window.removeEventListener('pagehide',leave);busy=false;controller=null;try{show(await current(repo,actor));}catch{}$('rua-load').setAttribute('aria-busy','false');await pending();}
+});
+async function abrirPainel(id){
+    const active=await repo.get('metadata',ACTIVE);
+    if(!active || active.actor_id!==actor || active.carga_id!==id || active.origin!==location.origin)
+        throw Error('A carga mudou. Reabra o Modo Rua.');
+    const worker=navigator.serviceWorker.controller;
+    const canal=new MessageChannel();
+    try{
+        const ok=worker && await new Promise(resolve=>{
+            const timer=setTimeout(()=>resolve(false),10000);
+            canal.port1.onmessage=e=>{clearTimeout(timer);resolve(e.data.active && e.data.carga===id);};
+            worker.postMessage({type:'modo-rua-verificar-painel',carga:id},[canal.port2]);
+        });
+        if(!ok || worker!==navigator.serviceWorker.controller || (await repo.get('metadata',ACTIVE))?.carga_id!==id)throw Error();
+    }catch{
+        console.warn('modo_rua_painel','controle_indisponivel');
+        throw Error('Não foi possível confirmar a navegação local. Tente abrir o painel novamente.');
+    }finally{canal.port1.close();}
+    busy=false;
+    location.assign('/');
+}
+let abrindo=false;
+document.addEventListener('click',async e=>{
+    if(!e.target.closest('a[href="/"]'))return;
+    e.preventDefault();
+    if(busy || abrindo)return;
+    abrindo=true;
+    try{
+        const active=await repo.get('metadata',ACTIVE);
+        if(!active && !record){location.assign('/');return;}
+        status('Conferindo o painel local…','processing');
+        await abrirPainel(record?.data.carga_id || active.carga_id);
+    }
+    catch{status('Carga preservada. Tente abrir o painel novamente.','error');}
+    finally{abrindo=false;}
 });
 async function connectivity(){
     let state=navigator.onLine===false?'offline':'unknown';

@@ -2617,17 +2617,24 @@
             return String(valor);
         }
 
+        sugestoesClienteCard.addEventListener('recuperar-produtos',()=>renderizarSugestoesCliente());
         function renderizarSugestoesCliente() {
             sugestoesClienteTbody.innerHTML = "";
             const incluidos = new Set(itens.map(item => String(item.produto_id)));
             const tratados=window.piloto?.estado();
-            const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id))&&!tratados?.has(+s.produto_id));
+            const recuperar=sugestoesClienteCard.hasAttribute('data-recuperar');
+            const pendentes = sugestoesClienteLista.filter(s => !incluidos.has(String(s.produto_id))&&
+                (recuperar ? window.piloto.removido(tratados.get(+s.produto_id),'Sugestões') : !tratados?.has(+s.produto_id)));
             if(sugestoesClienteAtivas&&!modoOportunidades&&sugestoesClienteLista.length){
                 const antes=sugestoesClienteLista.filter(s=>incluidos.has(String(s.produto_id))&&!tratados?.has(+s.produto_id)).length;
                 contagemOportunidades.hidden=false;
                 contagemOportunidades.textContent=pendentes.length+' para oferecer · '+antes+' já no pedido';
             }
-            const sugestoesVisiveis = modoOportunidades || sugestoesClienteExpandida
+            if(recuperar){
+                contagemOportunidades.hidden=!!pendentes.length;
+                contagemOportunidades.textContent=pendentes.length?'':window.piloto.vazio;
+            }
+            const sugestoesVisiveis = recuperar || modoOportunidades || sugestoesClienteExpandida
                 ? pendentes : pendentes.slice(0, limiteSugestoesCliente);
 
             sugestoesVisiveis.forEach((sugestao, index) => {
@@ -2662,6 +2669,32 @@
                         </span>
                     </td>
                 `;
+                if(window.piloto){
+                    if(recuperar)tr.querySelector('[data-suggestion-remove]').remove();
+                    const [nome,ultima,preco,data,vezes,estoque,qtd]=tr.cells;
+                    const detalhes=document.createElement('details');
+                    detalhes.innerHTML='<summary>Preços, unidades e última compra</summary>';
+                    const historico=document.createElement('div');
+                    historico.textContent=ultima.textContent+' em '+data.textContent+' · Compras: '+vezes.textContent;
+                    detalhes.append(historico,...nome.querySelectorAll('small'),preco.querySelector('small'));
+                    nome.append(detalhes);
+                    const input=qtd.querySelector('input'),subtotal=document.createElement('strong');
+                    qtd.append(subtotal);
+                    tr.oferta={...sugestao};
+                    const atualizar=()=>{
+                        const valor=(numeroDaSugestao(input.value)||0)*numeroDaSugestao(tr.oferta.preco_valor);
+                        subtotal.textContent='Subtotal: '+formatarMoeda(valor);
+                    };
+                    input.addEventListener('input',atualizar);
+                    atualizar();
+                    window.piloto.unidadeSugestao(preco,tr.oferta,op=>{
+                        Object.assign(tr.oferta,op);
+                        preco.firstChild.textContent=op.preco+' / '+op.unidade;
+                        estoque.textContent=formatarEstoqueSugestao(op.estoque)+' '+op.estoque_unidade;
+                        tr.querySelector('[data-suggestion-add]').disabled=!op.pode_adicionar;
+                        atualizar();
+                    });
+                }
                 sugestoesClienteTbody.appendChild(tr);
             });
 
@@ -2670,7 +2703,7 @@
                 contagemOportunidades.textContent=`${sugestoesClienteLista.length} de ${totalOportunidades} oportunidades carregadas · ${pendentes.length} disponíveis nesta seleção — fora das dez últimas compras.`;
                 btnSugestoesToggle.style.display=totalOportunidades>sugestoesClienteLista.length?'inline-flex':'none';
                 btnSugestoesToggle.textContent='Ver mais oportunidades';
-            } else if (pendentes.length > limiteSugestoesCliente) {
+            } else if (!recuperar && pendentes.length > limiteSugestoesCliente) {
                 btnSugestoesToggle.style.display = "inline-flex";
                 btnSugestoesToggle.textContent = sugestoesClienteExpandida ? "Mostrar menos" : "Ver mais sugestoes";
             } else {
@@ -2681,6 +2714,7 @@
         }
 
         function atualizarModoSugestoesCliente() {
+            sugestoesClienteCard.classList.toggle('com-lista',sugestoesClienteAtivas && !modoOportunidades);
             btnSugestoesUsar.classList.toggle("ativo", sugestoesClienteAtivas && !modoOportunidades);
             btnOportunidadesCliente.classList.toggle('ativo',sugestoesClienteAtivas && modoOportunidades);
             document.getElementById('titulo-recomendacoes-cliente').textContent=modoOportunidades?'Oportunidades comerciais — produtos diferentes':'Produtos comprados recentemente por este cliente';
@@ -2743,7 +2777,8 @@
                 return;
             }
 
-            mostrarSugestoesCliente([], "Carregando sugestoes do cliente...");
+            contagemOportunidades.hidden=true;
+            mostrarSugestoesCliente([], "Carregando sugestões do cliente…");
             const url = new URL(sugestoesClienteUrl, window.location.origin);
             url.searchParams.set("sugestoes_cliente_id", clienteId);
             url.searchParams.set("condicao", sugestoesCondicao.value);
@@ -2754,9 +2789,13 @@
             }
             sugestoesAbort = new AbortController();
             const controle = sugestoesAbort;
-            const prazo = window.setTimeout(() => controle.abort(), 4000);
+            const prazo = window.piloto ? null : window.setTimeout(() => controle.abort(), 4000);
 
-            fetch(url.toString(), {
+            const consulta = window.piloto
+                ? window.piloto.consultarSugestoes(url.toString(),controle.signal,()=>{
+                    sugestoesClienteVazio.textContent='A consulta demorou ou falhou. Tentando novamente…';
+                })
+                : fetch(url.toString(), {
                 signal: controle.signal,
                 headers: {
                     "Accept": "application/json",
@@ -2769,8 +2808,8 @@
                         throw new Error(`HTTP ${response.status}`);
                     }
                     return response.json();
-                })
-                .then((data) => {
+                });
+            consulta.then((data) => {
                     if (requisicaoAtual !== sugestoesClienteRequisicao) return;
                     if (modoOportunidades) {
                         totalOportunidades=data.total||0;janelaOportunidades=data.janela||'';
@@ -2788,6 +2827,14 @@
                         : erro.message==='sessao' ? 'A sessão precisa ser verificada. Entre novamente para consultar sugestões.'
                         : erro.name==='SyntaxError' ? 'A consulta de sugestões não retornou dados válidos. O pedido foi preservado.'
                         : 'Sugestões indisponíveis agora. Continue lançando os produtos.');
+                    if(erro.message!=='sessao'){
+                        const tentar=document.createElement('button');
+                        tentar.type='button';
+                        tentar.className='btn-sugestoes-toggle';
+                        tentar.textContent='Tentar novamente';
+                        tentar.onclick=()=>carregarSugestoesCliente();
+                        sugestoesClienteVazio.append(' ',tentar);
+                    }
                 }).finally(() => window.clearTimeout(prazo));
         }
 
@@ -2861,7 +2908,7 @@
                 const posicao=linha?.getBoundingClientRect().top;
                 const indice=linha?.sectionRowIndex;
                 if(!itens.some(i=>String(i.produto_id)===String(produtoId)))
-                    window.piloto.recusar(sugestoesClienteLista[index],linha?.querySelector('input')?.value,'Sugestões');
+                    window.piloto.recusar(linha?.oferta||sugestoesClienteLista[index],linha?.querySelector('input')?.value,'Sugestões');
                 renderizarSugestoesCliente();
                 const proxima=sugestoesClienteTbody.rows[indice];
                 if(proxima&&posicao!=null)manterPosicaoComercial(proxima,posicao);
@@ -2891,7 +2938,10 @@
             const ajustar=()=>{
                 if (!linha.isConnected) return;
                 const delta=linha.getBoundingClientRect().top-topo;
-                if (Math.abs(delta)>1) window.scrollBy({top:delta,behavior:"instant"});
+                if (Math.abs(delta)<=1) return;
+                sugestoesClienteWrap.scrollBy({top:delta,behavior:"instant"});
+                const restante=linha.getBoundingClientRect().top-topo;
+                if(Math.abs(restante)>1)window.scrollBy({top:restante,behavior:"instant"});
             };
             ajustar();
             requestAnimationFrame(ajustar);
@@ -2973,7 +3023,7 @@
 
         function adicionarSugestaoAoPedido(produtoId, origem, sugestaoDireta=null, quantidadeDireta=null) {
             const index = indiceSugestaoPorProdutoId(produtoId);
-            const sugestao = sugestaoDireta || sugestoesClienteLista[index];
+            const sugestao = sugestaoDireta || origem?.closest("[data-suggestion-card]")?.oferta || sugestoesClienteLista[index];
             if (!sugestao) return;
 
             const produtoIdReal = String(sugestao.produto_id || produtoId || "").trim();
@@ -3026,7 +3076,7 @@
             });
 
             const indexAdicionado = itens.length - 1;
-            atualizarTabela();
+            atualizarTabela(!window.piloto);
             if(!window.piloto)removerSugestaoClientePorProdutoId(produtoIdReal);
             const estoque = sugestao.estoque === null ? NaN : numeroDaSugestao(sugestao.estoque);
             confirmarRecomendacao(itens[indexAdicionado], "ao pedido");
@@ -3806,7 +3856,7 @@
             return true;
         }
 
-        function atualizarTabela() {
+        function atualizarTabela(atualizarSugestoes=true) {
             tbodyItens.innerHTML = "";
 
             if (!itens.length) {
@@ -3845,7 +3895,7 @@
             document.getElementById("resumo-qtd-itens").textContent = itens.length;
             document.getElementById("resumo-total").textContent = formatarMoeda(totalPedido);
             itensJson.value = JSON.stringify(itens);
-            renderizarSugestoesCliente();
+            if(atualizarSugestoes)renderizarSugestoesCliente();
         }
 
         produtoBusca.addEventListener("input", () => {
@@ -4051,7 +4101,7 @@
             if(carregandoOportunidadesPedido)return;
             carregandoOportunidadesPedido=true;
             const chaveAbertura=JSON.stringify([clientePedido.value,sugestoesCondicao.value]),script=document.createElement('script');
-            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261228-adesao";
+            script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261229-carregamento";
             script.onload=()=>{
                 carregandoOportunidadesPedido=false;
                 painelOportunidadesPedido=window.criarOportunidadesComerciais({
@@ -4083,7 +4133,10 @@
             focarSemSelecionar(produtoBusca);
         }
 
-        btnSugestoesLimpar.addEventListener('click',marcarPedidoSemSugestao);
+        btnSugestoesLimpar.addEventListener('click',()=>{
+            sugestoesClienteCard.querySelector(':scope[data-recuperar] [data-aba=tratados]')?.click();
+            marcarPedidoSemSugestao();
+        });
         document.addEventListener('piloto-corrigido',()=>{if(sugestoesClienteAtivas)renderizarSugestoesCliente()});
         document.addEventListener('piloto-tratado',()=>{if(sugestoesClienteAtivas)renderizarSugestoesCliente()});
 

@@ -7,6 +7,7 @@ from unittest import skipUnless
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import override_settings
 
 from estoque.models import Cliente, Produto, Venda, ItemVenda, ContaReceber, MovimentoFinanceiro
@@ -29,6 +30,8 @@ class SalesDraftBrowserTests(StaticLiveServerTestCase):
             preco_vista=5, preco_prazo=6, unidade_compra='UN', quantidade=100)
         self.fourth_product = Produto.objects.create(nome='Quarto Produto', codigo='P-04', preco_compra=1,
             preco_vista=5, preco_prazo=6, unidade_compra='UN', quantidade=100)
+        # A tela de Vendas exige também a permissão de leitura da venda.
+        self.user.user_permissions.add(Permission.objects.get(content_type__app_label='estoque',codename='view_venda'))
         self.client = Client()
         self.client.force_login(self.user)
 
@@ -499,14 +502,19 @@ class SalesDraftBrowserTests(StaticLiveServerTestCase):
                 self.add_product(first, 'Produto Fracionado')
                 self.repository(first)
                 first.evaluate('window.source=await drafts.loadDraft(repo,scope);true')
+                visita=first.evaluate('piloto.pacote().id')
 
                 second = self.open_sales(chrome)
+                self.assertIsNone(second.evaluate('piloto.pacote()'))
                 self.repository(second)
                 self.assertIn('transferir de outra aba', second.evaluate(
                     'document.getElementById("sales-draft-recovery-select").textContent'))
                 self.recover_available_draft(second)
                 self.assertEqual(second.evaluate('(await drafts.loadDraft(repo,scope)).draft.itens.length'), 1)
                 self.assertIsNone(first.evaluate('(await drafts.loadDraft(repo,scope)).draft'))
+                self.assertEqual(second.evaluate('piloto.pacote().id'),visita)
+                self.assertFalse(first.evaluate("piloto.recusar({produto_id:1,unidade:'UN'},1,'Sugestões')"))
+                self.assertEqual(second.evaluate('piloto.estado().size'),0)
                 self.assertTrue(first.evaluate(
                     'try{await drafts.saveDraft(repo,scope,source.draft,source.revision);false}catch(e){true}'))
                 self.reload(second)

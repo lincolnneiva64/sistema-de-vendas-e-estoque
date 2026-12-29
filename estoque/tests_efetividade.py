@@ -83,10 +83,14 @@ class Metricas(Cenario,TestCase):
         ev=[acao('Consulta',origem='Sugestões',base=[])]
         for _ in range(2):
             ev.append(acao('Lista',origem='Sugestões',elegiveis=ids,jaIncluidos=[]))
+        ev.append(acao('Recusou',origem='Sugestões',produto=ids[0],qtd='1',unidade='UN'))
         ev.extend(acao('Aceitou' if i<6 else 'Recusou',origem='Sugestões',produto=pk,qtd='1',unidade='UN') for i,pk in enumerate(ids[:14]))
         ev.append(acao('Sem pedido',motivo='Cliente abastecido'))
         registrar(self.u,self.pacote(ev))
         g=self.resultado()['geral']
+        indicadores=self.resultado()['indicadores']
+        self.assertEqual(indicadores['Recusas'],8)
+        self.assertEqual(indicadores['Aceitas'],6)
         self.assertEqual(g['trabalhados'],14)
         self.assertEqual(g['cobertura'],'70,00%')
         self.assertEqual(g['aceitacao'],'42,86%')
@@ -282,7 +286,7 @@ class Navegacao(StaticLiveServerTestCase):
                     tab.evaluate("document.querySelector('#btn-sugestoes-limpar').click();document.querySelector('#btn-sugestoes-usar').click();true")
                     tab.wait("!!document.querySelector('[data-suggestion-card]')")
                     self.assertNotEqual(primeiro,tab.evaluate("document.querySelector('[data-suggestion-card]').dataset.sugestaoProdutoId"))
-                    tab.evaluate("document.querySelector('[data-aba=tratados]').click();document.querySelector('#tratados button').click();document.querySelector('#fecharVisita').click();true")
+                    tab.evaluate("document.querySelector('[data-aba=tratados]').click();true")
                     tab.wait("document.querySelector('[data-suggestion-card]').dataset.sugestaoProdutoId==='"+primeiro+"'")
                     tab.evaluate("document.querySelector('[data-suggestion-add]').click();true")
                     tab.wait("!!document.querySelector('#tbody-itens .origemVisita[data-oferta]')")

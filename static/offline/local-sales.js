@@ -177,7 +177,7 @@ window.salesDraftUI={ready:false,flush,beforeSubmit:async()=>{try{await flush();
     get finalization(){return pending()?record.command:null;}};
 if (record.assembly && !record.result?.sucesso) {
     restoring=true;
-    bridge.restore(record.assembly);
+    bridge.restore(record.assembly,record.data?.piloto);
     // The ordinary bridge projects away item IDs; edits must keep their originals.
     if (record.data?.venda_id) [...document.querySelectorAll('#tabelaProdutos tr')].forEach((row,i)=>{
         if (record.data.itens[i]?.item_id) row.dataset.itemId=record.data.itens[i].item_id;

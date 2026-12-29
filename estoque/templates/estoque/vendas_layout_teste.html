@@ -5281,6 +5281,7 @@ function limparCamposProdutoVenda() {
 }
 
 function limparCabecalhoVenda(resetarTipo = false) {
+    window.piloto?.novaMontagem();
     vencimentoEscolhidoManualmente = false;
     vencimentoMensalSugerido = null;
     vencimentoAutomaticoMobile = null;
@@ -6693,7 +6694,7 @@ btnOportunidadesComerciaisVenda.addEventListener('click',()=>{
     if(carregandoOportunidadesVenda)return;
     carregandoOportunidadesVenda=true;
     const chaveAbertura=JSON.stringify([clienteId.value,tipoVenda.value]),script=document.createElement('script');
-    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261228-adesao";
+    script.src="{% static 'estoque/oportunidades-comerciais.js' %}?v=20261229-carregamento";
     script.onload=()=>{
         carregandoOportunidadesVenda=false;
         painelOportunidadesVenda=window.criarOportunidadesComerciais({
@@ -6725,7 +6726,7 @@ btnSugestoesProdutosVenda.addEventListener('click', () => {
     carregandoJanelaSugestoesVenda = true;
     const clienteAbertura = clienteId.value, pagamentoAbertura = tipoVenda.value;
     const script = document.createElement('script');
-    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=motor-comercial-20261228";
+    script.src = "{% static 'estoque/sugestoes-venda.js' %}?v=motor-comercial-20261229b";
     script.onload = () => {
         carregandoJanelaSugestoesVenda = false;
         janelaSugestoesVenda = window.criarSugestoesVenda({
@@ -8710,7 +8711,7 @@ window.salesDraftBridge = {
             }),
         };
     },
-    restore(draft) {
+    restore(draft, atendimentoOriginal=null) {
         limparItensVenda();
         if (draft.cliente) {
             preencherResumoCliente(draft.cliente);
@@ -8765,6 +8766,7 @@ window.salesDraftBridge = {
             quantidade.value = editor.quantidade; unidade.value = editor.unidade; preco.value = editor.preco;
             atualizarCustoMargemVenda();
         }
+        window.piloto?.retomar(draft,atendimentoOriginal);
         refreshPendingProductLine();
         window.atualizarSelectsBonitosVenda?.();
     },

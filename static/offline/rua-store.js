@@ -306,7 +306,9 @@ export async function load(repo, actor, progress, signal) {
                     tx.objectStore('metadata').put({key:ACTIVE,carga_id:data.carga_id,actor_id:actor,
                         relogio:Number.isFinite(relogio.server)?relogio:null,
                         environment_id:data.environment_id,origin:location.origin,device_id:device,sha256:sha,cache_name:cacheName,
-                        interface_version:data.interface_version||1});
+                        interface_version:data.interface_version||1,painel_pendente:true,
+                        tempos_painel:{ate_cabecalhos:Math.round(headersAt-started),
+                            transferencia:Math.round(received-headersAt),validacao_e_cache:Math.round(validated-received)}});
                 };
             }).catch(e=>{
                 if(crossed)throw new NewDay('O dia mudou. Carregue novamente.');
@@ -315,14 +317,22 @@ export async function load(repo, actor, progress, signal) {
             promoted=true;
             announce();
             // Atualiza apenas o contexto do worker; não transmite movimentações.
-            const registration=await navigator.serviceWorker.ready;
+            await navigator.serviceWorker.ready;
             const channel=new MessageChannel();
             await new Promise((resolve,reject)=>{
                 const timeout=setTimeout(()=>{channel.port1.close();reject(new Error('A carga foi gravada, mas falta confirmar a ativação das telas. Reabra Modo Rua.'));},10000);
-                channel.port1.onmessage=e=>{clearTimeout(timeout);channel.port1.close();e.data.active?resolve():reject(new Error('Ativação local não confirmada.'));};
-                registration.active?.postMessage({type:'modo-rua-contexto'},[channel.port2]);
+                channel.port1.onmessage=e=>{clearTimeout(timeout);channel.port1.close();
+                    e.data.active && e.data.carga===data.carga_id ? resolve() :
+                        reject(new Error('Carga salva. Tente abrir o painel novamente.'));};
+                const worker=navigator.serviceWorker.controller;
+                if(!worker){clearTimeout(timeout);channel.port1.close();reject(new Error('Carga salva. Reabra o Modo Rua para confirmar a navegação local.'));return;}
+                worker.postMessage({type:'modo-rua-contexto'},[channel.port2]);
             });
             const stored=performance.now();
+            try{localStorage.setItem('modo-rua:tempos-carga',JSON.stringify({
+                quando:Date.now(),gravacao_e_ativacao:Math.round(stored-saving),
+                total:Math.round(stored-started)
+            }));}catch{/* Diagnóstico opcional, sem interferir na carga. */}
             // Fora da promoção. Se a coleta falhar, tentar de novo no próximo ciclo.
             try{
                 await repo.transaction(['metadata','snapshots','operations'],true,tx=>{

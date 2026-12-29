@@ -153,6 +153,7 @@ function validateRecord(record, scope, revision) {
     return {key:record.key, tipo:record.tipo, schema_version:record.schema_version,
         draft_id:record.draft_id, criado_em:record.criado_em, atualizado_em:record.atualizado_em,
         environment_id:record.environment_id, actor_id:record.actor_id, device_id:record.device_id,
+        ...(uuid(record.atendimento_id) ? {atendimento_id:record.atendimento_id} : {}),
         revision, ...projectAssembly(record)};
 }
 function finalized(record, scope, revision) {
@@ -356,6 +357,8 @@ export function saveDraft(repo, scope, assembly, expectedRevision, replaceConfir
         const previous = confirmation && replaceConfirmed ? null : existing;
         const now = new Date().toISOString();
         const next = {key, tipo:'rascunho_venda', schema_version:DRAFT_SCHEMA,
+            // Referência local opcional, fora da projeção de itens e do comando de venda.
+            ...(uuid(assembly.atendimento_id) ? {atendimento_id:assembly.atendimento_id} : {}),
             draft_id:previous?.draft_id || crypto.randomUUID(), criado_em:previous?.criado_em || now,
             atualizado_em:now, environment_id:scope.environment_id, actor_id:scope.actor_id,
             device_id:scope.device_id, ...(scope.tab_id ? {tab_id:scope.tab_id} : {}), revision:revision + 1, ...safe};

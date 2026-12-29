@@ -9,13 +9,21 @@ function contextoLembrete(){
  return {funcionario:op.dataset.operadorId||op.value,vendedor:op.textContent.trim(),
    ativo:op.dataset.lembrete==='1',cond,cliente:cliente.value};
 }
+function cancelarSondagem(){
+ sondagem?.controles.forEach(controle=>controle.abort());
+ sondagem=undefined;
+}
 function disponibilidade(c,finalizando=false){
  const chave=JSON.stringify([c.cliente,c.cond,pacote()?.id]);
  if(sondagem?.chave!==chave || Date.now()-sondagem.inicio>=30000)
-  sondagem={chave,inicio:Date.now(),listas:[],consultas:[]};
+ {
+  cancelarSondagem();
+  sondagem={chave,inicio:Date.now(),listas:[],consultas:[],controles:[]};
+ }
  const atual=sondagem;
  async function consultar(outras){
   const controle=new AbortController();
+  atual.controles[Number(outras)]=controle;
   const limite=setTimeout(()=>controle.abort(),outras?12000:3000);
   try{
    const url=new URL(pedido?"{% url 'estoque:pedido_criar' %}":"{% url 'estoque:vendas' %}",location.origin);
@@ -51,8 +59,12 @@ function antecipar(){
 operador?.addEventListener('change',antecipar);
 async function confirmar(){
  if(verificando||lembrete.open)return false;
- const c=contextoLembrete(), p=pacote(), itens=linhas();
- if(!c||!p||!itens.length||itens.some(i=>!i.produto||!i.qtd||!i.preco))return true;
+ const c=contextoLembrete(), itens=linhas();
+ if(!c||!itens.length||itens.some(i=>!i.produto||!i.qtd||!i.preco))return true;
+ // Um rascunho antigo pode ter itens sem um vínculo comercial verificável.
+ if(!pacote()&&!registrar({tipo:'Início'}))return false;
+ const p=pacote();
+ if(!podeAtualizar(p))return false;
  const anterior=p.acoes.find(e=>e.tipo==='Adesão');
  if(anterior)return true;
  const evento={tipo:'Adesão',funcionario:c.funcionario,vendedor:c.vendedor,ativo:c.ativo};
@@ -81,33 +93,43 @@ async function confirmar(){
   }
   if(!igual()||pacote().acoes.length!==p.acoes.length){aviso('Atendimento alterado. Confira antes de finalizar.');return false}
   const [s,o]=listas.map(disponivel);
-  if(!s&&!o){
-   registrar({...evento,estado:listas.some(ids=>ids==null)?'falha':'vazio'});
+  // Só duas respostas válidas podem confirmar que não há produtos.
+  if(!s&&!o&&listas.every(Array.isArray)){
+   registrar({...evento,estado:'vazio'});
    return true;
   }
   const botoes=lembrete.querySelectorAll('button');
-  function mostrar(i){
-   const b=botoes[i],ids=listas[i];
-   b.disabled=ids===undefined;
-   b.hidden=!b.disabled&&!disponivel(ids);
-   b.textContent=b.disabled?(i?'Conferindo oportunidades…':'Conferindo sugestões…'):b.dataset.rotulo;
+  const mensagem=lembrete.querySelector('p');
+  mensagem.dataset.normal ||= mensagem.textContent;
+  function mostrar(){
+   const confirmado=listas.some(disponivel);
+   const pendente=listas.includes(undefined);
+   const falha=listas.includes(null);
+   mensagem.textContent=confirmado?mensagem.dataset.normal:
+    pendente?'A conferência ainda está em andamento. Você pode consultar os produtos ou finalizar agora.':
+    falha?'Não foi possível conferir tudo. Você pode tentar consultar os produtos ou finalizar agora.':
+    'Nenhum outro produto disponível.';
+   for(const i of [0,1]){
+    const b=botoes[i],ids=listas[i];
+    b.dataset.rotulo ||= b.textContent;
+    b.disabled=confirmado && ids===undefined;
+    b.hidden=Array.isArray(ids)&&!disponivel(ids);
+    b.textContent=b.disabled?(i?'Conferindo oportunidades…':'Conferindo sugestões…'):
+     ids===null?(i?'Tentar consultar oportunidades':'Tentar consultar sugestões'):b.dataset.rotulo;
+   }
   }
-  for(const i of [0,1]){
-   botoes[i].dataset.rotulo ||= botoes[i].textContent;
-   mostrar(i);
-  }
+  mostrar();
   lembrete.returnValue='';
   lembrete.showModal();
   registrar({...evento,estado:'exibido',sugestoes:!!s,oportunidades:!!o});
-  completas.then(()=>{
-   if(lembrete.open && igual() && sondagem?.listas===listas){
-    for(const i of [0,1])if(botoes[i].disabled)mostrar(i);
-   }
+  for(const consulta of consultas)consulta.then(()=>{
+   if(lembrete.open && sondagem?.listas===listas && igual())mostrar();
   });
   const escolha=await new Promise(resolve=>{
    lembrete.onclose=()=>resolve(lembrete.returnValue);
    lembrete.onclick=e=>{if(e.target.matches('button')&&lembrete.open)lembrete.close(e.target.value)};
   });
+  if(sondagem?.listas===listas)cancelarSondagem();
   if(!igual())return false;
   if(escolha==='seguir'){registrar({tipo:'Finalizar direto'});return true}
   if(escolha){

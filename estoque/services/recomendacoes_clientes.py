@@ -243,6 +243,12 @@ def recomendar_produtos_cliente(cliente_id, *, condicao='vista', contexto='pedid
         i=g['item']
         linha=_serializar(g['produto'],g['a'],g['u'],i.quantidade,condicao,contexto,perfis,
             data=i.venda.data_venda,frequencia=len(g['notas']),preco_historico=i.preco_unitario,preparacao=preparacao)
+        if len(g['a']['precos']) > 1:
+            opcoes = (preparacao.opcoes(g['produto'], g['a'], condicao, contexto) if preparacao else
+                      _apresentacoes_oportunidade(g['produto'], g['a'], condicao, contexto, perfis))
+            if len(opcoes) > 1:
+                # Pedidos admitem entrega futura. Preservar opções compartilhadas com oportunidades.
+                linha['apresentacoes'] = [dict(op, pode_adicionar=True) for op in opcoes] if contexto == 'pedido' else opcoes
         linha['_ordem']=(len(g['notas']),i.venda.data_venda,i.venda_id)
         resultado.append(linha)
     resultado.sort(key=lambda r:r['_ordem'],reverse=True)

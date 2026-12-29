@@ -10,9 +10,35 @@ if(typeof importScripts==='function')importScripts('/static/offline/rua-dados.js
 if(typeof importScripts==='function')importScripts('/static/offline/rua-recebimentos-core.js');
 if(typeof importScripts==='function')importScripts('/static/offline/rua-checklists-core.js');
 self.addEventListener('message', event => {
+    if(event.data?.type==='modo-rua-verificar-painel'){
+        event.waitUntil((async()=>{
+            let carga;
+            try{
+                const active=await ruaActive();
+                ruaEnabled=!!active;
+                if(!active?.carga_id || active.carga_id!==event.data.carga)return;
+                const record=await ruaRecord(active);
+                if(!record || record.data.interface_version!==2){
+                    await ruaDiagnostico('snapshot_indisponivel');return;
+                }
+                const cache=await caches.open(active.cache_name);
+                if(!await ruaPage(cache,'/',record.data))return;
+                for(const url of ['/static/offline/rua-operacional.js','/static/offline/rua-operacional.css']){
+                    const asset=await cache.match(url,{ignoreSearch:true});
+                    const meta=record.data.recursos.find(r=>r.url===url);
+                    if(!asset?.ok || !meta || !await ruaIntegro(new Uint8Array(await asset.arrayBuffer()),meta)){
+                        await ruaDiagnostico('recurso_essencial');return;
+                    }
+                }
+                carga=active.carga_id;
+            }catch(error){await ruaDiagnostico('verificacao',error);}
+            finally{event.ports[0]?.postMessage({active:!!carga,carga});}
+        })());
+        return;
+    }
     if (event.data?.type !== 'modo-rua-contexto') return;
     event.waitUntil(ruaActive().then(active => {
-        ruaEnabled=!!active;event.ports[0]?.postMessage({active:ruaEnabled});
+        ruaEnabled=!!active;event.ports[0]?.postMessage({active:!!active?.carga_id,carga:active?.carga_id});
     }));
 });
 const ASSETS = ['/offline/', '/static/offline/core.js', '/static/offline/app.js', '/static/offline/pilot.css', '/static/offline/indicator.css', '/static/offline/presentation.js', '/static/offline/checklist.html', '/static/offline/checklist.js', '/static/offline/checklist-restore.js', '/static/offline/commercial.js', '/static/offline/commercial-ui.js'];
@@ -64,12 +90,23 @@ self.addEventListener('fetch', event => {
     // Preparação longa pertence à conexão da página, não ao ciclo de vida
     // do worker. Não repetir, buscar cache ou fabricar resposta para ela.
     if(url.origin===self.location.origin && url.pathname==='/api/modo-rua/carga/')return;
-    if(url.origin===self.location.origin && (ruaEnabled || !ruaBooted)) {
+    // Uma aba pode ter fechado após gravar o marcador, antes de avisar o worker.
+    const entradaLocal=event.request.mode==='navigate' && event.request.method==='GET' &&
+        ['/', '/modo-rua/'].includes(url.pathname) && typeof indexedDB!=='undefined';
+    if(url.origin===self.location.origin && (ruaEnabled || !ruaBooted || entradaLocal)) {
         event.respondWith((async()=>{
             await ruaBoot;
             const active=await ruaActive();
             if(!active){ruaEnabled=false;return fetch(event.request);}
-            return ruaRequest(event.request,url,active);
+            ruaEnabled=true;
+            if(active.indisponivel)return ruaUnavailable(event.request,'Não foi possível ler a base local. Tente abrir o painel novamente.');
+            try{return await ruaRequest(event.request,url,active);}
+            catch(error){
+                // Nunca repetir uma gravação ou transformar sua resposta em sucesso.
+                if(event.request.mode!=='navigate'||event.request.method!=='GET')throw error;
+                await ruaDiagnostico('leitura_local',error);
+                return ruaUnavailable(event.request,'Falha ao ler a página local. Tente abrir o painel novamente.');
+            }
         })());
         return;
     }
@@ -123,7 +160,10 @@ self.addEventListener('fetch', event => {
 
 let ruaRecordCache=null;
 async function ruaRecord(active){
-    if(ruaRecordCache?.data.carga_id===active.carga_id)return ruaRecordCache;
+    const pertence=r=>r?.sha256===active.sha256 && r?.data?.actor?.id===active.actor_id &&
+        r.data.device_id===active.device_id && r.data.environment_id===active.environment_id &&
+        r.data.origin===self.location.origin && r.data.carga_id===active.carga_id;
+    if(pertence(ruaRecordCache))return ruaRecordCache;
     return new Promise(resolve=>{
         const req=indexedDB.open('vendas-offline-pilot',1);
         req.onerror=()=>resolve(null);
@@ -131,10 +171,7 @@ async function ruaRecord(active){
             const db=req.result,tx=db.transaction('snapshots','readonly');
             const get=tx.objectStore('snapshots').get('modo-rua:carga:'+active.carga_id);
             get.onsuccess=()=>{
-                const r=get.result,d=r?.data;
-                ruaRecordCache=r?.sha256===active.sha256&&d?.actor.id===active.actor_id&&
-                    d.device_id===active.device_id&&d.environment_id===active.environment_id&&
-                    d.origin===self.location.origin&&d.carga_id===active.carga_id?r:null;
+                ruaRecordCache=pertence(get.result)?get.result:null;
                 resolve(ruaRecordCache);
             };
             get.onerror=()=>resolve(null);tx.oncomplete=()=>db.close();
@@ -154,16 +191,36 @@ async function ruaDecoded(response){
     const raw=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
     return new Response(raw,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
 }
+async function ruaIntegro(bytes,meta){
+    return bytes.byteLength===meta.bytes &&
+        [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('')===meta.sha256;
+}
 async function ruaPage(cache,key,data,ignoreSearch=true){
-    const response=await cache.match(key,{ignoreSearch});
-    if(response)return ruaDecoded(response);
+    if(key!=='/'){
+        const response=await cache.match(key,{ignoreSearch});
+        if(response)return ruaDecoded(response);
+    }
     // O HTML também integra o snapshot validado. Recuperar dele evita quebrar
     // retornos se uma entrada do Cache Storage for perdida, sem recorrer à rede.
-    const page=data.paginas?.[key];if(!page)return null;
+    const page=data.paginas?.[key];
+    if(!page){if(key==='/')await ruaDiagnostico('painel_ausente');return null;}
+    let raw;
+    if(key==='/'){
+        try{
+            const copy=await cache.match(key,{ignoreSearch});
+            if(copy)raw=new Uint8Array(await (await ruaDecoded(copy)).arrayBuffer());
+            else await ruaDiagnostico('cache_ausente');
+        }catch(error){await ruaDiagnostico('cache_leitura',error);}
+    }
     try{
-        const raw=await globalThis.RuaConteudo.pagina(data,page);
-        const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(n=>n.toString(16).padStart(2,'0')).join('');
-        if(raw.byteLength!==page.bytes||sha!==page.sha256)return null;
+        if(raw && !await ruaIntegro(raw,page)){await ruaDiagnostico('cache_integridade');raw=null;}
+        if(!raw){
+            raw=await globalThis.RuaConteudo.pagina(data,page);
+            if(!await ruaIntegro(raw,page)){
+                if(key==='/')await ruaDiagnostico('painel_integridade');
+                return null;
+            }
+        }
         let body=raw;
         if(data.incremental){
             // Horário da geração ativa, aplicado somente ao contexto validado.
@@ -172,7 +229,7 @@ async function ruaPage(cache,key,data,ignoreSearch=true){
             body=html.replace(marker+'null,',()=>marker+JSON.stringify(data.gerado_em)+',');
         }
         return new Response(body,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
-    }catch{return null;}
+    }catch(error){if(key==='/')await ruaDiagnostico('painel_reconstrucao',error);return null;}
 }
 async function ruaRequest(request,url,active){
     if(request.method==='POST'&&url.pathname==='/api/modo-rua/descarga/'&&request.headers.get('X-Modo-Rua-Descarregar')==='1')return fetch(request,{cache:'no-store'});
@@ -184,8 +241,7 @@ async function ruaRequest(request,url,active){
     // A gestão da carga ativa também é local: consultar sessão/Django aqui
     // reintroduz a dependência do Neon (inclusive respostas HTTP 500/302).
     if((path==='/modo-rua/'||path==='/modo-rua/shell/')&&request.headers.get('X-Modo-Rua-Preparar')!=='1'){
-        const record=await ruaRecord(active);
-        if(!record)return ruaUnavailable(request,'A carga não pôde ser validada. Os registros locais foram preservados.');
+        // O gerenciamento precisa continuar acessível mesmo se o snapshot não abrir.
         const shell=await cache.match('/modo-rua/shell/',{ignoreSearch:true});
         if(!shell)return ruaUnavailable(request,'A tela de gerenciamento não está disponível nesta carga. Os registros locais foram preservados.');
         const actor=String(active.actor_id).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -205,7 +261,10 @@ async function ruaRequest(request,url,active){
         return await cache.match(path,{ignoreSearch:true}) || Response.error();
     }
     const record=await ruaRecord(active);
-    if(!record||record.data.interface_version!==2)return ruaUnavailable(request,'Esta carga precisa ser atualizada para preparar as telas habituais. A carga anterior e as pendências foram preservadas.');
+    if(!record||record.data.interface_version!==2){
+        await ruaDiagnostico(record?'interface_anterior':'snapshot_indisponivel');
+        return ruaUnavailable(request,'Esta carga não pôde ser aberta. A carga anterior e as pendências foram preservadas.');
+    }
     let data=record.data;
     const normalized=path==='/estoque'?'/':path.startsWith('/estoque/')?path.slice('/estoque'.length):path;
     let financas=null;
@@ -256,6 +315,13 @@ async function ruaRequest(request,url,active){
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
     }
     const response=await ruaPage(cache,normalized,data);
+    if(normalized==='/' && request.mode==='navigate'){
+        if(!response)return ruaUnavailable(request,'Não foi possível abrir o painel local. Tente abrir o painel novamente ou acesse Modo Rua.');
+        const html=await response.text();
+        const id=JSON.stringify(active.carga_id).replace(/</g,'\\u003c');
+        const script='<script>('+ruaPainelAberto.toString()+')('+id+');</script>';
+        return new Response(html.replace(/<head\b[^>]*>/i,tag=>tag+script),{headers:response.headers});
+    }
     if(response){
         const ckpage=normalized.match(/^\/entregas\/(\d+)\/(?:checklist\/(?:item\/(\d+)\/)?)?$/);
         if(ckpage&&data.checklists_operacionais?.[ckpage[1]]){
@@ -332,18 +398,94 @@ async function ruaChecklistConfig(active,data,rota,bloco){
   blocos:data.checklists_operacionais[rota].blocos.map(b=>({...RuaChecklists.state(b,byId.get(b.id)),commands:{carregamento:crypto.randomUUID(),entrega:crypto.randomUUID()}}))};
 }
 
+// Apenas códigos fixos e tempos. A última falha sobrevive à reinicialização do worker.
+async function ruaDiagnostico(etapa,error){
+    const tipo=['QuotaExceededError','AbortError','DataError','UnknownError','TypeError','NotFoundError']
+        .includes(error?.name)?error.name:'';
+    console.warn('modo_rua_painel',etapa,tipo);
+    try{
+        await new Promise(resolve=>{
+            const req=indexedDB.open('vendas-offline-pilot',1);
+            req.onerror=req.onblocked=resolve;
+            req.onupgradeneeded=()=>req.transaction.abort();
+            req.onsuccess=()=>{
+                const db=req.result;
+                try{
+                    const tx=db.transaction('metadata','readwrite');
+                    tx.oncomplete=tx.onabort=resolve;
+                    tx.objectStore('metadata').put({key:'modo-rua:diagnostico-painel',etapa,tipo,quando:Date.now()});
+                }catch{resolve();}finally{db.close();}
+            };
+        });
+    }catch{/* Sem armazenamento, resta o código técnico no console. */}
+}
+
+// Executada no documento servido localmente, inclusive em snapshots anteriores.
+function ruaPainelAberto(carga){
+    let falhou=false;
+    function falha(etapa){
+        if(falhou)return;
+        falhou=true;
+        console.warn('modo_rua_painel',etapa);
+        try{localStorage.setItem('modo-rua:falha-painel',JSON.stringify({etapa,quando:Date.now()}));}catch{}
+        const aviso=document.createElement('main');
+        aviso.setAttribute('role','alert');
+        aviso.innerHTML='<p>Não foi possível confirmar o painel local. A carga foi preservada.</p>'+
+            '<a href="/">Tentar abrir o painel novamente</a> · <a href="/modo-rua/">Modo Rua</a>';
+        document.body.replaceChildren(aviso);
+    }
+    window.addEventListener('load',()=>{
+        let pagina;
+        try{pagina=JSON.parse(document.getElementById('rua-context')?.textContent).pagina;}catch{}
+        if(!window.ModoRua?.ativo || pagina!=='/' || !navigator.serviceWorker.controller)
+            return falha('inicializacao');
+        const req=indexedDB.open('vendas-offline-pilot',1);
+        req.onupgradeneeded=()=>req.transaction.abort();
+        req.onerror=req.onblocked=()=>falha('abertura_base');
+        req.onsuccess=()=>{
+            const db=req.result;
+            try{
+                const tx=db.transaction('metadata','readwrite'),store=tx.objectStore('metadata');
+                tx.onabort=()=>falha('confirmacao');
+                store.get('modo-rua:ativo').onsuccess=e=>{
+                    const active=e.target.result;
+                    if(falhou || active?.carga_id!==carga || active.origin!==location.origin){
+                        falha('carga_alterada');tx.abort();return;
+                    }
+                    if(!active.painel_pendente)return;
+                    active.painel_pendente=false;
+                    active.tempos_painel.abertura=Math.round(performance.now());
+                    store.put(active);
+                    tx.oncomplete=()=>{
+                        document.documentElement.dataset.ruaPainel='confirmado';
+                        const aviso=document.createElement('div');
+                        aviso.className='alert alert-success';aviso.setAttribute('role','status');
+                        aviso.textContent='Modo Rua pronto para usar';
+                        document.body.prepend(aviso);setTimeout(()=>aviso.remove(),3500);
+                        if(typeof BroadcastChannel!=='undefined'){
+                            const c=new BroadcastChannel('modo-rua-carga');c.postMessage('painel');c.close();
+                        }
+                    };
+                };
+            }catch{falha('confirmacao');}finally{db.close();}
+        };
+    },{once:true});
+}
+
 async function ruaActive() {
     return new Promise(resolve => {
         const req=indexedDB.open('vendas-offline-pilot',1);
-        req.onupgradeneeded=() => req.transaction.abort();
-        req.onerror=() => resolve(null);
+        let nova=false;
+        req.onupgradeneeded=() => {nova=true;req.transaction.abort();};
+        req.onerror=() => resolve(nova?null:{indisponivel:true});
         req.onsuccess=() => {
             const db=req.result;
             if (!db.objectStoreNames.contains('metadata')) {db.close();resolve(null);return;}
             const tx=db.transaction('metadata','readonly');
             const r=tx.objectStore('metadata').get('modo-rua:ativo');
             r.onsuccess=() => resolve(r.result?.origin===self.location.origin ? r.result : null);
-            r.onerror=() => resolve(null);
+            r.onerror=() => resolve({indisponivel:true});
+            tx.onabort=()=>{db.close();resolve({indisponivel:true});};
             tx.oncomplete=() => db.close();
         };
     });

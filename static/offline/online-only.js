@@ -306,7 +306,7 @@ if (document.getElementById('layout-vendas')) {
                     if (assembly && current && !current.itens.length && !current.lancamento && !current.cliente
                             && bridge.eligible && await hash(assembly) === record.assemblyHash
                             && active === slot && !slot.edited && canonical(current) === canonical(bridge.capture())) {
-                        bridge.restore(assembly);
+                        bridge.restore(assembly,command.payload.piloto);
                         slot.snapshot = canonical(bridge.capture());
                     } else if (!assembly) slot.snapshot = canonical(current || null);
                 }

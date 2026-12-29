@@ -3,9 +3,9 @@ window.criarSugestoesVenda = function (venda) {
     const estilo = document.createElement('style');
     estilo.textContent = `
       .sugestoes-venda { position:fixed; inset:auto 16px 16px auto; margin:0; z-index:10010;
-        box-sizing:border-box; width:min(800px,58vw); max-height:min(78dvh,740px);
+        box-sizing:border-box; width:min(560px,46vw); height:86dvh; max-height:86dvh; overflow-anchor:none;
         padding:0; border:1px solid #93b7ee; border-radius:12px; background:#f1f6ff; color:#172b43;
-        box-shadow:0 10px 30px #0f172a26; font:inherit; overflow:auto; }
+        box-shadow:0 10px 30px #0f172a26; font:inherit; overflow:auto; overflow-x:hidden; overflow-wrap:anywhere; }
       .sugestoes-venda:not([open]) { display:none; }
       .sugestoes-venda header { display:flex; align-items:center; justify-content:space-between; gap:8px;
         position:sticky; top:0; z-index:1; padding:12px; background:#e2edff; border-bottom:1px solid #bfdbfe; }
@@ -13,7 +13,7 @@ window.criarSugestoesVenda = function (venda) {
       .sugestoes-venda-contagem { display:block; color:#334d73; font-size:13px; }
       .sugestoes-venda header .sugestoes-venda-controles { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
       .sugestoes-venda-status { margin:10px 12px; font-size:13px; line-height:1.5; }
-      .sugestoes-venda-lista { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:0 12px 12px; }
+      .sugestoes-venda-lista { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:0 12px 12px; }
       .sugestoes-venda article { min-width:0; padding:12px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; }
       .sugestoes-venda article.em-foco { border-color:#1558df; box-shadow:inset 0 0 0 1px #1558df; }
       .sugestoes-venda article.na-nota { border-color:#65a67b; background:#e5f5e9; }
@@ -80,7 +80,7 @@ window.criarSugestoesVenda = function (venda) {
     let resposta = [], chave = '', controle = null, revisao = 0, limite = 6;
     let modo='habituais',totalOportunidades=0,janelaOportunidades='';
     const categoria=janela.querySelector('[data-categoria]'),familia=janela.querySelector('[data-familia]');
-    const quantidades = new Map();
+    const quantidades = new Map(), unidades = new Map();
     const linhasAdicionadas = new Map();
     let produtoEmFoco = null;
     let renderAgendado = false, focoAposRender = null, focarAposInclusao = false;
@@ -101,6 +101,7 @@ window.criarSugestoesVenda = function (venda) {
         controle = null;
     }
     function fechar() {
+        if(janela.hasAttribute('data-recuperar'))janela.querySelector('[data-aba=tratados]').click();
         cancelar();
         janela.close();
         document.body.classList.remove('sugestoes-venda-abertas');
@@ -119,6 +120,7 @@ window.criarSugestoesVenda = function (venda) {
         lista.replaceChildren();
         mais.forEach(b => b.hidden = true);
         contagem.textContent = '';
+        status.hidden=false;
         status.textContent = 'Cliente ou pagamento alterado. Atualize as sugestões quando desejar.';
         return false;
     }
@@ -128,13 +130,20 @@ window.criarSugestoesVenda = function (venda) {
         pai.appendChild(e);
         return e;
     }
+    janela.addEventListener('recuperar-produtos',()=>renderizar());
     function renderizar() {
         if (!janela.open || !conferirContexto()) return;
         const linhas = Array.from(venda.tabela.children);
         lista.replaceChildren();
         const tratados=window.piloto?.estado();
         const presentes=new Set(linhas.map(r=>+r.dataset.produtoId));
-        const trabalho=tratados?resposta.filter(s=>!tratados.has(+s.produto_id)&&!presentes.has(+s.produto_id)):resposta;
+        const recuperar=janela.hasAttribute('data-recuperar');
+        const trabalho=tratados?resposta.filter(s=>!presentes.has(+s.produto_id) && (recuperar
+            ? window.piloto.removido(tratados.get(+s.produto_id),'Sugestões')
+            : !tratados.has(+s.produto_id))):resposta;
+        contagem.hidden=recuperar;
+        status.hidden=recuperar;
+        if(recuperar&&!trabalho.length)texto('p',window.piloto.vazio,lista);
         const exibidas = Math.min(limite, trabalho.length);
         const total=modo==='oportunidades'?totalOportunidades:trabalho.length;
         contagem.textContent = `Exibindo ${exibidas} de ${total} ${modo==='oportunidades'?'oportunidades':'sugestões'}`;
@@ -144,7 +153,9 @@ window.criarSugestoesVenda = function (venda) {
             const naNota=resposta.filter(s=>presentes.has(+s.produto_id)&&!tratados.has(+s.produto_id)).length;
             contagem.textContent=total+' para oferecer · '+naNota+' já na nota';
         }
-        for (const s of trabalho.slice(0, limite)) {
+        for (const original of trabalho.slice(0, limite)) {
+            const selecionada=unidades.get(String(original.produto_id)) ?? (recuperar?tratados.get(+original.produto_id).unidade:null);
+            const s={...original,...original.apresentacoes?.find(op=>op.unidade===selecionada)};
             const chaveProduto = String(s.produto_id);
             const linha = linhas.find(r => String(r.dataset.produtoId) === chaveProduto);
             const propria = Boolean(linha && linhasAdicionadas.get(chaveProduto) === linha);
@@ -162,14 +173,15 @@ window.criarSugestoesVenda = function (venda) {
                 texto('p', `${s.categoria}${s.familia_nome?' › '+s.familia_nome:''}`,card);
                 texto('p',s.motivo,card);
             }
-            if (s.relacao_embalagem) texto('p', s.relacao_embalagem, card);
+            const detalhes = document.createElement('details');
+            if (s.relacao_embalagem) texto('p', s.relacao_embalagem, detalhes);
             else if (['PCT','CX','FD','DZ'].includes(s.catalogo_atual?.unidade1)) {
-                texto('p', 'Equivalente unitário indisponível: conversão não cadastrada.', card);
+                texto('p', 'Equivalente unitário indisponível: conversão não cadastrada.', detalhes);
             }
             const condicaoClasse = s.condicao === 'prazo' ? 'preco-prazo' : 'preco-vista';
             texto('p', `${s.preco} / ${s.unidade} · ${s.condicao === 'prazo' ? 'A prazo' : 'À vista'} · Condição da venda`, card).className = `sugestao-preco-atual ${condicaoClasse}`;
             (s.precos_exibicao || []).forEach((precos, indice) => {
-                const bloco = texto('p', '', card);
+                const bloco = texto('p', '', detalhes);
                 bloco.className = `sugestao-precos ${indice ? 'preco-prazo' : 'preco-vista'}`;
                 bloco.classList.toggle('condicao-atual', indice === (s.condicao === 'prazo' ? 1 : 0));
                 // Mesmas informações comerciais de Criar Pedido, sem inferir conversões.
@@ -185,13 +197,21 @@ window.criarSugestoesVenda = function (venda) {
                     : `${falta ? (disponivel <= 0 ? '⚠ SEM ESTOQUE — ' : '⚠ ESTOQUE INSUFICIENTE — ') : ''}Disponível agora: ${s.estoque} ${s.estoque_unidade}`;
             }
             estoqueInfo.setAttribute('aria-live', 'polite');
-            const detalhes = document.createElement('details');
-            texto('summary', s.tipo_oportunidade?'Evidências':'Última compra', detalhes);
-            texto('p', s.tipo_oportunidade ? (s.tipo_oportunidade==='recuperacao'?`Compra anterior: ${s.data}. ${s.motivo}`:'Sem compra localizada no histórico comercial disponível.') : `Última compra: ${s.quantidade} ${s.unidade}, em ${s.data}. Histórico: ${s.preco_historico} / ${s.unidade_historica}.`, detalhes);
+
+            texto('summary', s.tipo_oportunidade?'Evidências':'Preços, unidades e última compra', detalhes);
+            detalhes.prepend(detalhes.querySelector('summary'));
+            texto('p', s.tipo_oportunidade ? (s.tipo_oportunidade==='recuperacao'?`Compra anterior: ${s.data}. ${s.motivo}`:'Sem compra localizada no histórico comercial disponível.') : `Última compra: ${original.quantidade} ${original.unidade}, em ${s.data}. Histórico: ${s.preco_historico} / ${s.unidade_historica}.`, detalhes);
             card.appendChild(detalhes);
             const id = `sugestao-venda-qtd-${s.produto_id}`;
             const label = texto('label', `Quantidade em ${s.unidade}`, card);
             label.htmlFor = id;
+            window.piloto?.unidadeSugestao(card,s,op=>{
+                unidades.set(chaveProduto,op.unidade);
+                Object.assign(s,op);
+                label.textContent='Quantidade em '+s.unidade;
+                card.querySelector('.sugestao-preco-atual').textContent=op.preco+' / '+op.unidade+' · '+(s.condicao==='prazo'?'A prazo':'À vista');
+                validar();
+            });
             const input = document.createElement('input');
             input.id = id;
             input.type = 'text';
@@ -256,6 +276,7 @@ window.criarSugestoesVenda = function (venda) {
             if(window.piloto){
                 adicionar.textContent='Adicionar';
                 const remover=texto('button','Remover',acoes);
+                if(recuperar)remover.remove();
                 remover.type='button';remover.className='recusarSugestao';
                 remover.onclick=()=>{
                     if(!conferirContexto()||venda.contexto().incluidos.map(String).includes(chaveProduto))return;
@@ -347,12 +368,13 @@ window.criarSugestoesVenda = function (venda) {
         });
     }
     async function carregar(expandir=false) {
+        status.hidden=false;
         cancelar();
         const ctx = venda.contexto();
         chave = identidade(ctx);
         const primeiraNova=expandir?resposta.length:0;
         if (!expandir) {
-            limite = 6;resposta = [];quantidades.clear();lista.replaceChildren();janelaOportunidades='';
+            limite = 6;resposta = [];quantidades.clear();unidades.clear();lista.replaceChildren();janelaOportunidades='';
         }
         mais.forEach(b => b.hidden = true);
         contagem.textContent = '';
@@ -363,7 +385,7 @@ window.criarSugestoesVenda = function (venda) {
         const versao = revisao;
         const atual = new AbortController();
         controle = atual;
-        const prazo = setTimeout(() => atual.abort(), 4000);
+        const prazo = window.piloto ? null : setTimeout(() => atual.abort(), 4000);
         status.textContent = `Carregando ${modo==='oportunidades'?'oportunidades':'sugestões'} de ${ctx.nome || 'cliente selecionado'}… Você pode continuar o lançamento normal.`;
         const url = new URL(venda.url, location.origin);
         url.searchParams.set('sugestoes_produtos', '1');
@@ -375,9 +397,16 @@ window.criarSugestoesVenda = function (venda) {
             url.searchParams.set('familia',familia.value);
         }
         try {
-            const r = await fetch(url, {signal:atual.signal, cache:'no-store', headers:{'Accept':'application/json'}});
-            if (!r.ok) throw new Error('Sugestões indisponíveis');
-            const dados = await r.json();
+            let dados;
+            if(window.piloto){
+                dados=await window.piloto.consultarSugestoes(url,atual.signal,()=>{
+                    status.textContent='A consulta demorou ou falhou. Tentando novamente…';
+                });
+            }else{
+                const r = await fetch(url, {signal:atual.signal, cache:'no-store', headers:{'Accept':'application/json'}});
+                if (!r.ok) throw new Error('Sugestões indisponíveis');
+                dados = await r.json();
+            }
             if (versao !== revisao || !janela.open || !conferirContexto()) return;
             const novas=Array.isArray(dados.sugestoes)?dados.sugestoes:[];
             resposta = expandir && !dados.reiniciado ? [...resposta,...novas.filter(s=>!resposta.some(a=>a.produto_id===s.produto_id))] : novas;

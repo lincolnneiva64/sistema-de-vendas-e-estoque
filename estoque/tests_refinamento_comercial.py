@@ -13,6 +13,50 @@ class Refinamento(StaticLiveServerTestCase):
     def setUp(self):
         fluxo.Telas.setUp(self)
 
+    def test_pedido_demora_e_recuperacao(self):
+        tab=self.chrome.tab()
+        self.abrir(tab,1366)
+        tab.call('Page.navigate',dict(url=self.live_server_url+'/pedidos/criar/'))
+        tab.wait('!!window.piloto')
+        tab.evaluate("""const rede=window.fetch;
+            window.modo='sondagem';window.tentativas=0;
+            window.fetch=async(u,o)=>{
+                const url=String(u);
+                if(!url.includes('sugestoes_cliente_id'))return rede(u,o);
+                if(modo==='sondagem'||(modo==='manual'&&!url.includes('oportunidades')&&++tentativas===1))
+                    return new Promise((resolve,reject)=>o.signal.addEventListener('abort',()=>reject(o.signal.reason)));
+                if(modo==='manual'&&!url.includes('oportunidades'))return new Response('',{status:503});
+                return rede(u,o);
+            };
+            window.medida=()=>{const r=document.querySelector('#painelSugestoesPedido').getBoundingClientRect();
+                return [r.x,r.y,r.width,r.height]};
+            true""")
+        fluxo.montar(tab,self.cliente,self.operador,self.outro)
+        tab.wait("document.querySelector('#lembreteComercial').open")
+        self.assertFalse(fluxo.m.Pedido.objects.exists())
+        self.assertTrue(tab.evaluate("!!document.querySelector('#lembreteComercial [value=seguir]:enabled')"))
+        tab.evaluate("modo='manual';document.querySelector('#lembreteComercial [value=sugestoes]').click();true")
+        tab.wait("tentativas===1")
+        tamanho=tab.evaluate('medida()')
+        fluxo.foto(tab,'carregando')
+        tab.evaluate("document.querySelector('#btn-oportunidades-cliente').click();true")
+        tab.wait("!!document.querySelector('.oc-grupos article')")
+        tab.evaluate("document.querySelector('.oportunidades-painel [data-fechar]').click();true")
+        tab.wait("!!document.querySelector('#sugestoes-cliente-vazio button')")
+        self.assertEqual(tab.evaluate('tentativas'),2)
+        self.assertEqual(tamanho,tab.evaluate('medida()'))
+        fluxo.foto(tab,'indisponivel')
+        tab.evaluate("modo='normal';document.querySelector('#sugestoes-cliente-vazio button').click();true")
+        tab.wait("!!document.querySelector('[data-suggestion-card]')")
+        self.assertEqual(tamanho,tab.evaluate('medida()'))
+        fluxo.foto(tab,'recuperado')
+        self.assertEqual(tab.evaluate("document.querySelectorAll('tr[data-visita-item]').length"),1)
+        self.assertEqual(tab.evaluate("piloto.pacote().acoes.filter(e=>e.tipo==='Adesão').length"),1)
+        self.assertFalse(fluxo.m.Pedido.objects.exists())
+        tab.evaluate("document.querySelector('#btn-salvar').click();true")
+        tab.wait("location.pathname!='/pedidos/criar/' || document.body.innerText.includes('sucesso')")
+        self.assertEqual(fluxo.m.Pedido.objects.count(),1)
+
     def test_oportunidades_163(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
@@ -128,7 +172,8 @@ class Refinamento(StaticLiveServerTestCase):
         tab.evaluate("document.querySelector('#btnGravarVenda').click();true")
         tab.wait("document.querySelector('#lembreteComercial').open")
         fluxo.foto(tab,'lembrete-parcial')
-        self.assertTrue(tab.evaluate("document.querySelector('#lembreteComercial [value=outras]').hidden"))
+        self.assertTrue(tab.evaluate("!!document.querySelector('#lembreteComercial [value=outras]:enabled:not([hidden])')"))
+        self.assertIn('Tentar',tab.evaluate("document.querySelector('#lembreteComercial [value=outras]').textContent"))
 
 
 class Conferencia(SimpleTestCase):

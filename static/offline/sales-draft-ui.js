@@ -250,7 +250,7 @@ recoveryButton.addEventListener('click', async () => {
         const result = await recoverDraft(repo, scope, candidate);
         revision = result.revision; activeDraftId = result.draft.draft_id; hasCurrentDraft = true;
         bridge.restore(result.draft);
-        saved = JSON.stringify(bridge.capture());
+        saved = JSON.stringify(captureDraft());
         setDiscardEnabled(true);
         message.textContent = result.source_preserved
             ? 'Rascunho legado recuperado nesta aba; a cópia original foi preservada. Revise os itens antes de concluir.'
@@ -430,6 +430,11 @@ function schedule(delay = 250) {
     clearTimeout(timer);
     timer = setTimeout(() => { void flush(); }, delay);
 }
+// Only the saved draft needs this link. Keep the sale submission fingerprint unchanged.
+function captureDraft() {
+    const assembly = bridge.capture(), visit = window.piloto?.pacote();
+    return visit && assembly.cliente?.id === visit.cliente ? {...assembly, atendimento_id:visit.id} : assembly;
+}
 function flush() {
     offlineActions();
     clearTimeout(timer);
@@ -438,7 +443,7 @@ function flush() {
         bridge.ensureNewDate?.();
         dateNote.textContent = 'Data da nova montagem: ' + bridge.capture().data_venda + '.'; dateNote.hidden = false;
     }
-    const assembly = bridge.capture(), fingerprint = JSON.stringify(assembly);
+    const assembly = captureDraft(), fingerprint = JSON.stringify(assembly);
     if (fingerprint === saved || (!saved && !meaningful(assembly))) return pending;
     message.textContent = 'Salvando rascunho local…';
     pending = pending.then(async () => {
@@ -896,7 +901,7 @@ try {
                 activeDraftId = result.draft.draft_id;
                 hasCurrentDraft = true;
                 bridge.restore(result.draft);
-                saved = JSON.stringify(bridge.capture()); setDiscardEnabled(true);
+                saved = JSON.stringify(captureDraft()); setDiscardEnabled(true);
                 message.textContent = `Rascunho restaurado. Data da venda preservada: ${result.draft.data_venda}.`;
             }
         } else message.textContent = 'Autentique-se online para salvar rascunhos locais.';
