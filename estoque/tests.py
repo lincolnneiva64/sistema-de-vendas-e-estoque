@@ -29429,8 +29429,11 @@ class PedidoTests(TestCase):
         self.assertNotIn('id="sugestao-qtd-', conteudo)
         self.assertNotIn('id="btn-sugestao-', conteudo)
 
-    def test_pedido_criar_mobile_retorna_para_lancamento_apos_mostrar_item_adicionado(self):
+    def test_pedido_criar_mobile_mantem_lancamento_sem_rolar_ate_item(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('pedido-manual', is_superuser=True, is_staff=True))
         resposta = self.client.get(reverse("estoque:pedido_criar"), secure=True)
+        self.assertEqual(resposta.status_code, 200)
         conteudo = resposta.content.decode("utf-8")
 
         inicio_funcao = conteudo.index("function mostrarItemPedidoAdicionado")
@@ -29446,7 +29449,8 @@ class PedidoTests(TestCase):
         self.assertIn("}, 4000);", bloco_funcao)
         self.assertIn("manterLancamentoVisivel();", bloco_funcao)
         self.assertIn("produtoBusca.focus({ preventScroll: true });", bloco_funcao)
-        self.assertIn("mostrarItemPedidoAdicionado(indexAdicionado);", bloco_manual)
+        self.assertNotIn("mostrarItemPedidoAdicionado(", bloco_manual)
+        self.assertIn("confirmarLancamento(produtoBusca, adicionado", bloco_manual)
         self.assertIn(
             "mostrarItemPedidoAdicionado(indexAdicionado, { retornarLancamento: false });",
             bloco_sugestao,

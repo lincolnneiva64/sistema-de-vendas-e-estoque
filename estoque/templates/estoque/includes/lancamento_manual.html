@@ -1,0 +1,71 @@
+<div id="aviso-lancamento" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+<style>
+.lancamento-card > .pedido-card-title,
+.titulo-lancamento-venda {
+    position: relative;
+}
+.titulo-lancamento-venda {
+    display: flex;
+    align-items: center;
+    min-height: 64px;
+    color: #143963;
+    font: 700 16px system-ui, sans-serif;
+}
+.bloco-lancamento .linha-cabecalho-venda ~ .titulo-lancamento-venda + .linha:not(.linha-cabecalho-venda) {
+    margin-top: 0 !important;
+}
+@media (max-width: 980px) {
+    .titulo-lancamento-venda { min-height: 70px; }
+}
+.titulo-lancamento-venda:has(#aviso-lancamento:not([hidden])) > span,
+.lancamento-card > .pedido-card-title:has(#aviso-lancamento:not([hidden])) > span:first-child {
+    visibility: hidden;
+}
+#aviso-lancamento {
+    position: absolute;
+    z-index: 9999;
+    pointer-events: none;
+    box-sizing: border-box;
+    width: min(420px, 100%);
+    left: 0;
+    bottom: 6px;
+    padding: 10px 14px;
+    color: #fff;
+    background: #166044;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px #08291d26;
+    font: 600 14px/1.35 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+@media (min-width: 981px) {
+    .titulo-lancamento-venda #aviso-lancamento { bottom: 17px; }
+}
+@media (max-width: 980px) {
+    .lancamento-card #aviso-lancamento { bottom: -14px; }
+    .lancamento-card > .pedido-card-title:has(#aviso-lancamento:not([hidden])) > .status-chip {
+        visibility: hidden;
+    }
+}
+</style>
+<script>
+const confirmarLancamento = (() => {
+    const aviso = document.getElementById('aviso-lancamento');
+    const moeda = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
+    const quantidade = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:3});
+    let encerrar;
+    return (campo, item, destino, mobile, alterado = false) => {
+        encerrar?.();
+        aviso.textContent = '✓ ' + item.produto_nome + ' · ' + quantidade.format(Number(item.quantidade))
+            + ' ' + item.unidade + ' · ' + moeda.format(Number(item.valor_total))
+            + (alterado ? ' atualizado ' : ' adicionado ') + destino;
+        aviso.hidden = false;
+        if (mobile) campo.focus({preventScroll:true});
+        encerrar = () => {
+            clearTimeout(timer);
+            aviso.hidden = true;
+            encerrar = null;
+        };
+        const timer = setTimeout(encerrar, 2100);
+    };
+})();
+</script>

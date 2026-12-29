@@ -2238,6 +2238,7 @@
             <section class="pedido-card lancamento-card">
                 <div class="pedido-card-title">
                     <span>Lancamento de item</span>
+                    {% include "estoque/includes/lancamento_manual.html" %}
                     <span class="status-chip">Estoque informativo</span>
                 </div>
 
@@ -3229,8 +3230,14 @@
                 return false;
             }
             const unidadeAtual = normalizarTexto(itemUnidade.value);
-            const unidadeCompativel = opcoes.find((opcao) => normalizarTexto(opcao.nome) === unidadeAtual) || opcoes[0];
-            return aplicarUnidadeProduto(produto, unidadeCompativel);
+            if (opcoes.some(opcao => normalizarTexto(opcao.nome) === unidadeAtual)) return true;
+            if (unidadeMobileAtiva() && opcoes.length > 1) {
+                itemUnidade.value = "";
+                itemPreco.value = "";
+                atualizarUnidadeMobileTexto();
+                return false;
+            }
+            return aplicarUnidadeProduto(produto, opcoes[0]);
         }
 
         function alternarUnidadeProduto(direcao) {
@@ -3275,6 +3282,7 @@
             const item = itens[index];
             if (!item || !unidadeOpcao) return;
 
+            if (normalizarTexto(item.unidade) === normalizarTexto(unidadeOpcao.nome)) return;
             item.unidade = unidadeOpcao.nome || "";
             if (Number(unidadeOpcao.preco) > 0) {
                 item.preco_unitario = Number(unidadeOpcao.preco).toFixed(2);
@@ -3290,18 +3298,16 @@
             if (contexto.tipo === "item") {
                 aplicarUnidadeAoItemExistente(contexto.index, unidadeOpcao);
             } else {
-                aplicarUnidadeProduto(contexto.produto, unidadeOpcao);
+                if (normalizarTexto(itemUnidade.value) !== normalizarTexto(unidadeOpcao.nome)) {
+                    aplicarUnidadeProduto(contexto.produto, unidadeOpcao);
+                }
                 itemUnidade.classList.remove("campo-invalido");
             }
             fecharModalUnidadeMobile();
-            window.setTimeout(() => {
-                if (contexto.tipo === "item") {
-                    return;
-                } else {
-                    itemPreco.focus({ preventScroll: true });
-                    itemPreco.select?.();
-                }
-            }, 0);
+            if (contexto.tipo !== "item") {
+                itemPreco.focus({ preventScroll: true });
+                itemPreco.select?.();
+            }
         }
 
         function abrirModalUnidadeMobile(contexto = {}) {
@@ -3310,7 +3316,7 @@
             if (!produto) return false;
             const opcoes = unidadesDoProduto(produto);
             if (opcoes.length <= 1) {
-                if (opcoes.length && contexto.tipo !== "item") aplicarUnidadeProduto(produto, opcoes[0]);
+                if (opcoes.length && contexto.tipo !== "item") aplicarUnidadeCompativelComProduto(produto);
                 if (contexto.tipo !== "item") {
                     itemPreco.focus({ preventScroll: true });
                     itemPreco.select?.();
@@ -3318,6 +3324,7 @@
                 return false;
             }
 
+            if (modalUnidadeMobile.classList.contains("visivel")) return true;
             const contextoFinal = {
                 tipo: contexto.tipo || "lancamento",
                 index: Number(contexto.index),
@@ -3343,7 +3350,7 @@
             modalUnidadeMobile.classList.add("visivel");
             const selecionado = unidadeMobileLista.querySelector(".operador-modal-opcao.selecionado")
                 || unidadeMobileLista.querySelector(".operador-modal-opcao");
-            window.setTimeout(() => selecionado?.focus({ preventScroll: true }), 0);
+            selecionado?.focus({ preventScroll: true });
             return true;
         }
 
@@ -3352,6 +3359,7 @@
             const index = Number(input.dataset.index);
             const item = itens[index];
             const produto = item ? produtoPorId(item.produto_id) : null;
+            if (!produto) return false;
             return abrirModalUnidadeMobile({
                 tipo: "item",
                 index: index,
@@ -3502,11 +3510,14 @@
             if (!produto) return false;
 
             produtoBusca.classList.remove("campo-invalido");
+            if (produtoSelecionado !== produto) {
+                itemUnidade.value = "";
+                itemPreco.value = "";
+            }
             produtoSelecionado = produto;
             produtoBusca.value = produto.nome;
             produtoId.value = produto.id;
-            const unidadePadrao = unidadesDoProduto(produto)[0] || { nome: produto.unidade || "", preco: produto.preco || 0 };
-            aplicarUnidadeProduto(produto, unidadePadrao);
+            aplicarUnidadeCompativelComProduto(produto);
             atualizarContextoProduto(produto);
             fecharSugestoes();
             return true;
@@ -3536,7 +3547,7 @@
 
             estoqueEl.textContent = produto.estoque;
             categoriaEl.textContent = produto.categoria || "-";
-            unidadeEl.textContent = itemUnidade.value || produto.unidade || "-";
+            unidadeEl.textContent = itemUnidade.value || (unidadeMobileAtiva() && unidadesDoProduto(produto).length > 1 ? "Selecione" : produto.unidade || "-");
 
             if (produto.estoque <= 0) {
                 avisoBox.classList.add("aviso");
@@ -3673,6 +3684,7 @@
                 return;
             }
 
+            if (!unidade && unidadeMobileAtiva() && abrirModalUnidadeMobile()) return;
             if (validacaoVisualMobilePedidoAtiva() && !unidade) {
                 marcarCampoPedidoInvalido(itemUnidade, "Informe a unidade do item.");
                 return;
@@ -3699,13 +3711,17 @@
             btnAdicionar.classList.add("click-feedback");
             window.setTimeout(() => btnAdicionar.classList.remove("click-feedback"), 130);
 
-            const indexAdicionado = itens.length - 1;
+            const adicionado = itens[itens.length - 1];
             atualizarTabela();
             window.piloto?.iniciar();
-            prepararProximoProduto(produto);
-            mostrarMensagem("sucesso", "Item adicionado ao pedido.");
-            manterLancamentoVisivel();
-            mostrarItemPedidoAdicionado(indexAdicionado);
+            ++geracaoRolagem;
+            const mobile = unidadeMobileAtiva();
+            if (mobile) {
+                limparLancamento();
+            } else {
+                prepararProximoProduto(produto);
+            }
+            confirmarLancamento(produtoBusca, adicionado, "ao pedido", mobile);
         }
 
         function removerItem(index) {
@@ -3844,7 +3860,13 @@
             produtoBusca.classList.remove("campo-invalido");
             abrirSugestoesNoFoco = true;
             termoSequenciaProdutos = normalizarTexto(produtoBusca.value);
+            const anterior = produtoSelecionado;
             produtoSelecionado = localizarProdutoExato(produtoBusca.value);
+            if (anterior !== produtoSelecionado) {
+                itemUnidade.value = "";
+                itemPreco.value = "";
+                atualizarUnidadeMobileTexto();
+            }
             produtoId.value = produtoSelecionado ? produtoSelecionado.id : "";
             atualizarContextoProduto(produtoSelecionado);
             if (produtoSelecionado) aplicarUnidadeCompativelComProduto(produtoSelecionado);
@@ -3853,7 +3875,7 @@
 
         produtoBusca.addEventListener("focus", () => {
             if (abrirSugestoesNoFoco) renderizarSugestoes();
-            manterLancamentoVisivel();
+            if (!unidadeMobileAtiva()) manterLancamentoVisivel();
         });
         produtoBusca.addEventListener("click", () => {
             manterTelaNasSugestoes = false;
@@ -3930,7 +3952,7 @@
             if (event.key === "Enter") {
                 event.preventDefault();
                 if (unidadeMobileAtiva()) {
-                    if (abrirModalUnidadeMobile()) return;
+                    if (!itemUnidade.value && abrirModalUnidadeMobile()) return;
                     itemPreco.focus({ preventScroll: true });
                     itemPreco.select?.();
                     return;
@@ -4511,24 +4533,10 @@
             });
         });
 
-        tbodyItens.addEventListener("pointerdown", (event) => {
-            const inputUnidade = event.target.closest('input[data-campo-item="unidade"]');
-            if (inputUnidade && unidadeMobileAtiva() && abrirModalUnidadeItemExistente(inputUnidade)) {
-                event.preventDefault();
-            }
-        });
-
-        tbodyItens.addEventListener("focusin", (event) => {
-            if (
-                event.target.matches('input[data-campo-item="unidade"]')
-                && unidadeMobileAtiva()
-                && abrirModalUnidadeItemExistente(event.target)
-            ) {
-                event.target.blur();
-            }
-        });
-
+        // Foco, restaura??o do teclado e gestos de rolagem n?o s?o escolhas.
         tbodyItens.addEventListener("click", (event) => {
+            const campo = event.target.closest('input[data-campo-item="unidade"]');
+            if (campo && abrirModalUnidadeItemExistente(campo)) return;
             const btn = event.target.closest("[data-remover]");
             if (btn) {
                 const index = Number(btn.dataset.remover);
@@ -4551,6 +4559,11 @@
         });
 
         tbodyItens.addEventListener("keydown", (event) => {
+            if (event.target.matches('input[data-campo-item="unidade"]') &&
+                ["Enter", " "].includes(event.key) && abrirModalUnidadeItemExistente(event.target)) {
+                event.preventDefault();
+                return;
+            }
             if (
                 event.target.matches('input[data-campo-item="quantidade"]')
                 && (event.key === "ArrowUp" || event.key === "ArrowDown")

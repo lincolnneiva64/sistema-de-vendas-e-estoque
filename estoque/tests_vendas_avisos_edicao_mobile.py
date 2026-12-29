@@ -49,6 +49,9 @@ class AvisosEdicaoMobileTests(unittest.TestCase):
             "atualizarBotaoEdicaoItemVenda", "limparEstadoEdicaoItemVenda", "limparCamposProdutoVenda", "adicionarItemVendaAtual", "navegacaoMobileVenda",
         ]
         setup = "\n".join(function(source, name) for name in names)
+        if "confirmarLancamento(" in source:
+            aviso = (TEMPLATE.parent / "includes/lancamento_manual.html").read_text(encoding="utf-8")
+            setup += "\n" + aviso.split("<script>")[1].split("</script>")[0]
         if "function mostrarFaixaEdicaoItemMobile(" in source:
             setup += function(source, "mostrarFaixaEdicaoItemMobile")
             setup += re.search(r'^\(window.visualViewport \|\| window\).addEventListener[^\n]+', source, re.M)[0]
@@ -65,8 +68,10 @@ class AvisosEdicaoMobileTests(unittest.TestCase):
             const quantidade=document.getElementById('quantidade'),unidade=document.getElementById('unidade'),preco=document.getElementById('preco');
             const tabelaBody=document.getElementById('tabelaProdutos'),btnAdicionarItemVenda=document.getElementById('btnAdicionarItemVenda');
             const custoVenda=null,precoMargemCusto=null,estoquePreview=document.createElement('span');
+            const historicoProdutoCliente=document.createElement('span');
             let linhaSelecionada=null,linhaProdutoIniciadaVenda=false,preenchendoEdicaoProdutoVenda=false,produtoAutoPreenchidoVenda=false;
             let vendaEdicaoBloqueada=false,ultimoProdutoLancadoVenda='';
+            const vendaEdicaoVenda=false,pedidoImportadoVenda=false;
             window.salesOffline={active:false};window.updates=0;window.saves=0;
             window.fetch=()=>{throw Error('Rede bloqueada no teste isolado')};
             function normalizarTextoVendaEstoque(text){return String(text).toLowerCase();}
@@ -87,7 +92,7 @@ class AvisosEdicaoMobileTests(unittest.TestCase):
             window.warn=()=>bloquearProdutoDuplicadoVenda('1',produto.options[1].value);
             window.state=()=>({editing:!!linhaSelecionada,label:btnAdicionarItemVenda.textContent,rows:tabelaBody.rows.length});
         """
-        dom = """<div id='layout-vendas'><div class='linha'><div class='produto-autocomplete-wrap'>
+        dom = """<div id="aviso-lancamento" hidden></div><div id='layout-vendas'><div class='linha'><div class='produto-autocomplete-wrap'>
             <input id='produtoBusca'></div><select id='produto'><option value=''></option>
             <option data-produto-id='1' data-unidade1='UN' data-preco='10'>Produto isolado</option></select>
             <input id='quantidade'><select id='unidade'><option>UN</option></select><input id='preco'>
@@ -111,7 +116,7 @@ class AvisosEdicaoMobileTests(unittest.TestCase):
             template = re.sub(r'{% load .*?%}|{% get_current_timezone .*?%}', '', template)
             template = re.sub(r'<link[^>]*href="#\?v=8"[^>]*>', '<style>' +
                               (ROOT / 'static/offline/indicator.css').read_text(encoding='utf-8') + '</style>', template)
-            page = Engine(builtins=['django.templatetags.l10n', 'django.templatetags.tz']).from_string(template).render(
+            page = Engine(builtins=['django.templatetags.l10n', 'django.templatetags.tz', 'estoque.templatetags.pagamento_pix']).from_string(template).render(
                 Context({'locacoes_operacionais': {}, 'operadores_venda': [{'nome': 'Operador isolado'}]}))
             row = re.search(r'<tr .*?</tr>', dom, re.S)[0]
             seed = """

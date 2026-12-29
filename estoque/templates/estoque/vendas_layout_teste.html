@@ -2697,6 +2697,10 @@ td:first-child {
 </div>
 
         <div id="msgEdicao" class="msg-edicao">Modo edição ativado</div>
+        <div class="titulo-lancamento-venda">
+            <span>Lan&#231;amento de item</span>
+            {% include "estoque/includes/lancamento_manual.html" %}
+        </div>
         <div class="linha">
             <div class="produto-autocomplete-wrap">
     <input type="text" id="produtoBusca" placeholder="Selecione um produto" autocomplete="off">
@@ -6618,20 +6622,22 @@ function adicionarItemVendaAtual() {
         ...criarSnapshotVisualEstoqueItemVenda(produtoOption),
     };
 
+    const manualMobile = !origemSugestao && navegacaoMobileVenda();
     if (linhaSelecionada) {
         const linhaEditada = linhaSelecionada;
         atualizarLinhaItemVenda(linhaEditada, item);
         ultimoProdutoLancadoVenda = produtoNome;
         atualizarTotalGeral();
 
-        if (typeof scrollLinhaDentroDaLista === "function") {
+        if (!manualMobile && typeof scrollLinhaDentroDaLista === "function") {
             scrollLinhaDentroDaLista(linhaEditada, "smooth");
         }
 
         limparEstadoEdicaoItemVenda();
         limparCamposProdutoVenda();
         garantirTipoVendaEdicaoConsumoProprio();
-        focarProximoCampo(produtoBusca);
+        if (!manualMobile) focarProximoCampo(produtoBusca);
+        if (!origemSugestao) confirmarLancamento(produtoBusca, item, "na venda", manualMobile, true);
         return true;
     }
 
@@ -6641,12 +6647,12 @@ function adicionarItemVendaAtual() {
     ultimoProdutoLancadoVenda = produtoNome;
     atualizarTotalGeral();
 
-    if (!origemSugestao && typeof scrollLinhaDentroDaLista === "function") {
+    if (!origemSugestao && !manualMobile && typeof scrollLinhaDentroDaLista === "function") {
         scrollLinhaDentroDaLista(novaLinha, "smooth");
     }
 
     linhaProdutoIniciadaVenda = false;
-    const preencheuProximo = !origemSugestao && preencherProximoProdutoDepoisDeAdicionar(produtoValor, produtoNome);
+    const preencheuProximo = !origemSugestao && !manualMobile && preencherProximoProdutoDepoisDeAdicionar(produtoValor, produtoNome);
 
     if (!preencheuProximo) {
         produto.value = "";
@@ -6661,11 +6667,12 @@ function adicionarItemVendaAtual() {
         historicoProdutoCliente.textContent = "";
 
         garantirTipoVendaEdicaoConsumoProprio();
-        if (!origemSugestao) focarProximoCampo(produtoBusca);
+        if (!origemSugestao && !manualMobile) focarProximoCampo(produtoBusca);
     }
 
     refreshPendingProductLine();
     garantirTipoVendaEdicaoConsumoProprio();
+    if (!origemSugestao) confirmarLancamento(produtoBusca, item, "à venda", manualMobile);
     return true;
 }
 
@@ -6824,11 +6831,7 @@ function retirarSugestaoProdutoDaVenda(linha) {
 
 if (btnAdicionarItemVenda) {
     btnAdicionarItemVenda.addEventListener("click", () => {
-        const adicionou = adicionarItemVendaAtual();
-
-        if (adicionou) {
-            fecharTecladoVendaMobile();
-        }
+        adicionarItemVendaAtual();
     });
 }
 
@@ -8093,7 +8096,9 @@ function posicionarSugestoesProdutoVenda() {
     const limiteDespesa = despesa?.height && despesa.left < campo.right && despesa.right > campo.left
         ? despesa.top - 8 : fim;
     const limiteAbaixo = Math.min(fim, acoes.top - 8, limiteDespesa);
-    const acima = Math.min(campo.top - 16, estoque.height ? estoque.top - 4 : campo.top - 16);
+    const aviso = document.getElementById('aviso-lancamento');
+    const acima = Math.min(campo.top - 16, estoque.height ? estoque.top - 4 : campo.top - 16,
+        aviso && !aviso.hidden ? aviso.getBoundingClientRect().top - 4 : campo.top);
     const espacoAbaixo = Math.max(0, limiteAbaixo - abaixo);
     const espacoAcima = Math.max(0, acima - inicio);
     const subir = espacoAbaixo < Math.min(124, sugestoesBox.scrollHeight + 2) && espacoAcima > espacoAbaixo;
