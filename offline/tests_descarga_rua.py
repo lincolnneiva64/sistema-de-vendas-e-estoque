@@ -12,13 +12,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.db import connection,close_old_connections
-from django.test import TransactionTestCase,override_settings,Client
+from django.test import TestCase,TransactionTestCase,override_settings,Client
 from django.utils import timezone
 from locacoes.models import Locacao
 from estoque import models as m
 from . import tests_modo_rua as prev
 from .browser_support import Chrome
-from .rua_descarga import processar,validar,OPERACOES_TESTE,PEDIDOS_TESTE
+from .rua_descarga import processar,validar,referencia_bloco,OPERACOES_TESTE,PEDIDOS_TESTE
 from .services import command_hash
 from .models import OperacaoSincronizacao
 
@@ -31,6 +31,159 @@ class Common(prev.Fixtures):
   c=dict(operation_id=str(uuid4()),device_id=device or str(uuid4()),actor_id=str(self.user.pk),environment_id='testserver',type=tipo,schema_version=1,aggregate_id=aggregate or str(uuid4()),payload=payload,created_at=timezone.now().isoformat(),sequence=1)
   return c
  def send(self,c):return self.client.post('/api/modo-rua/descarga/',data=json.dumps({**c,'payload_hash':command_hash(c)}),content_type='application/json')
+
+class CarregamentoEquivalenteTests(Common, TestCase):
+    """Protocolo 94dccd0f. Comandos e clientes exclusivamente de fixture."""
+    def setUp(self):
+        super().setUp()
+        self.entrega.refresh_from_db()
+        self.entrega.checklist_itens.all().delete()
+        venda = self.entrega.venda
+        venda.itens.update(quantidade=2)
+        for quantidade in (2, 3, 1):
+            m.ItemVenda.objects.create(venda=venda, produto=self.p1, quantidade=quantidade,
+                unidade='UN', preco_unitario=8, valor_total=quantidade*8)
+        self.rows = [m.EntregaChecklistItem(rota_item=self.entrega, item_venda=i)
+                     for i in venda.itens.order_by('pk')]
+        base = referencia_bloco(self.entrega, self.rows)
+        for item in base['itens']:
+            item.update(quantidade_original=item['quantidade'], quantidade_entregue=None,
+                        quantidade_faltante=None)
+        payload = dict(fase='carregamento', rota_id=self.rota.pk, bloco_id=self.entrega.pk,
+            venda_id=venda.pk, base_carga=base, referencia_carga=command_hash(base),
+            depende_de=[], version_local=1, exigir_conferencia_versao=True, observacao='',
+            itens=[dict(id=None, campo=i['campo'], item_venda_id=i['item_venda_id'], valor=True)
+                   for i in base['itens']])
+        self.cmd = self.command(payload, 'modo_rua.checklist_entrega', str(self.entrega.pk))
+        self.cmd['sequence'] = 37
+        for row in self.rows:
+            row.save()
+
+    def deposito(self, obs=''):
+        from estoque.services.checklist_entrega import salvar_fase
+        salvar_fase(self.entrega, self.rows, 'carregamento',
+                    {r.item_venda_id: True for r in self.rows}, usuario=self.user, observacao=obs)
+
+    def estado(self):
+        return (list(self.entrega.checklist_itens.order_by('pk').values()),
+                m.EntregaRotaItem.objects.values().get(pk=self.entrega.pk))
+
+    def test_conflito_recuperado_entrega_envio_e_respostas_perdidas(self):
+        from . import rua_descarga
+        self.deposito()
+        antes = self.estado()
+        # Reproduzir a decisão da versão anterior com o mesmo comando.
+        with patch.object(rua_descarga, '_carregamento_equivalente', return_value=False):
+            conflito = self.send(self.cmd)
+        self.assertEqual(conflito.status_code, 409)
+        self.assertIn('alterados no depósito', conflito.json()['erro'])
+        entrega = deepcopy(self.cmd)
+        entrega.update(operation_id=str(uuid4()), sequence=38)
+        entrega['payload'].update(fase='entrega', version_local=2, conferido_cliente=True,
+            entrega_concluida=True, depende_de=[self.cmd['operation_id']])
+        envio = self.command(dict(depende_de=[entrega['operation_id']], hash_original=command_hash(entrega)),
+            'modo_rua.envio_checklist', self.cmd['aggregate_id'], self.cmd['device_id'])
+        envio['sequence'] = 39
+        self.assertEqual(self.send(entrega).status_code, 409)
+        self.assertEqual(self.send(envio).status_code, 409)
+        recebido = self.send(self.cmd)
+        self.assertEqual(recebido.status_code, 200, recebido.content)
+        self.assertTrue(recebido.json()['carregamento_equivalente'])
+        self.assertEqual(recebido.json()['conflito_original']['resultado'], conflito.json())
+        self.assertEqual(antes, self.estado())
+        for cmd in (self.cmd, entrega, envio):
+            r = self.send(cmd)
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual(self.send(cmd).json(), r.json())
+        self.entrega.refresh_from_db()
+        self.assertTrue(self.entrega.entrega_concluida)
+        self.assertEqual(self.entrega.checklist_itens.filter(entregue=True).count(), 4)
+        eventos = m.EventoVenda.objects.filter(venda=self.entrega.venda)
+        self.assertEqual(eventos.filter(tipo_evento='checklist_cliente_enviado').count(), 1)
+        self.assertEqual(eventos.filter(tipo_evento='conferencia_entrega_registrada').count(), 1)
+        self.assertEqual(eventos.filter(descricao__contains=self.cmd['operation_id']).count(), 1)
+        self.assertEqual(OperacaoSincronizacao.objects.filter(status='confirmada').count(), 3)
+        self.assertFalse(m.MovimentoFinanceiro.objects.exists())
+
+    def test_divergencias_preservam_deposito(self):
+        self.deposito()
+        antes = self.estado()
+        for campo, valor in [('produto','Outro'), ('quantidade','9.000'), ('unidade','CX'),
+                             ('item_venda_id',99999), ('quantidade_original','8.000'),
+                             ('quantidade_entregue','1.000'), ('entregue',True)]:
+            with self.subTest(campo=campo):
+                cmd = deepcopy(self.cmd)
+                cmd['operation_id'] = str(uuid4())
+                p = cmd['payload']
+                p['base_carga']['itens'][0][campo] = valor
+                p['referencia_carga'] = command_hash(p['base_carga'])
+                self.assertEqual(self.send(cmd).status_code, 409)
+        for campo, valor in [('observacao','Outra'), ('bloco_id',99999), ('referencia_carga','0'*64),
+                             ('fase','entrega'), ('version_local',2)]:
+            with self.subTest(campo=campo):
+                cmd = deepcopy(self.cmd)
+                cmd['operation_id'] = str(uuid4())
+                cmd['payload'][campo] = valor
+                self.assertEqual(self.send(cmd).status_code, 409)
+        self.cmd['payload']['itens'][0]['valor'] = False
+        self.assertEqual(self.send(self.cmd).status_code, 409)
+        self.assertEqual(self.estado(), antes)
+        self.assertFalse(OperacaoSincronizacao.objects.filter(status='confirmada').exists())
+
+    def test_interrupcao_antes_do_commit_e_dependencias_invalidas(self):
+        self.deposito()
+        antes = self.estado()
+        save = OperacaoSincronizacao.save
+        def interromper(op, *args, **kwargs):
+            if op.status == 'confirmada':
+                raise RuntimeError('interrupção')
+            return save(op, *args, **kwargs)
+        with patch.object(OperacaoSincronizacao, 'save', interromper):
+            with self.assertRaises(RuntimeError):
+                processar(self.cmd, self.user)
+        self.assertFalse(OperacaoSincronizacao.objects.exists())
+        self.assertFalse(m.EventoVenda.objects.filter(descricao__contains=self.cmd['operation_id']).exists())
+        self.assertEqual(self.send(self.cmd).status_code, 200)
+        entrega = deepcopy(self.cmd)
+        entrega.update(sequence=38)
+        entrega['payload'].update(fase='entrega', version_local=2, conferido_cliente=True,
+            entrega_concluida=True, depende_de=[self.cmd['operation_id']])
+        for campo, valor in [('device_id', str(uuid4())), ('sequence', 36),
+                             ('version_local', 3), ('referencia_carga', 'a'*64)]:
+            with self.subTest(campo=campo):
+                outro = deepcopy(entrega)
+                outro['operation_id'] = str(uuid4())
+                (outro if campo in outro else outro['payload'])[campo] = valor
+                self.assertEqual(self.send(outro).status_code, 409)
+        self.assertEqual(antes, self.estado())
+        entrega['operation_id'] = str(uuid4())
+        self.assertEqual(self.send(entrega).status_code, 200)
+        envio = self.command(dict(depende_de=[entrega['operation_id']], hash_original='a'*64),
+            'modo_rua.envio_checklist', self.cmd['aggregate_id'], self.cmd['device_id'])
+        self.assertEqual(self.send(envio).status_code, 409)
+        self.assertFalse(m.EventoVenda.objects.filter(tipo_evento='checklist_cliente_enviado').exists())
+
+    def test_observacao_igual_e_uuid_divergente(self):
+        self.deposito('Separado')
+        self.cmd['payload']['observacao'] = 'Separado'
+        self.assertEqual(self.send(self.cmd).status_code, 200)
+        self.cmd['payload']['observacao'] = 'Outro'
+        self.assertEqual(self.send(self.cmd).status_code, 409)
+
+    def test_rota_substituida_cancelamento_e_entrega_posterior(self):
+        self.deposito()
+        for status in ('substituida','concluida'):
+            m.EntregaRota.objects.filter(pk=self.rota.pk).update(status=status)
+            self.assertEqual(self.send(self.cmd).status_code, 409)
+        m.EntregaRota.objects.filter(pk=self.rota.pk).update(status='aberta')
+        m.EntregaRotaItem.objects.filter(pk=self.entrega.pk).update(status='cancelada')
+        self.assertEqual(self.send(self.cmd).status_code, 409)
+        m.EntregaRotaItem.objects.filter(pk=self.entrega.pk).update(status='pendente', conferido_cliente=True)
+        self.assertEqual(self.send(self.cmd).status_code, 409)
+        m.EntregaRotaItem.objects.filter(pk=self.entrega.pk).update(conferido_cliente=False)
+        self.entrega.checklist_itens.update(entregue=True)
+        self.assertEqual(self.send(self.cmd).status_code, 409)
+
 
 @override_settings(OFFLINE_SUSPENDED=True,PREFERENCIAS_COMERCIAIS_HABILITADAS=True)
 class DescargaRuaTests(Common,TransactionTestCase):
@@ -121,6 +274,62 @@ class DescargaRuaTests(Common,TransactionTestCase):
 class DescargaRuaBrowserTests(Common,StaticLiveServerTestCase):
  open=prev.ModoRuaBrowserTests.open
  loaded=prev.ModoRuaBrowserTests.loaded
+ def test_retomar_carga_original_com_duas_baixas_ja_confirmadas(self):
+  from estoque.services.checklist_entrega import salvar_fase
+  from . import rua_descarga
+  self.entrega.checklist_itens.all().delete()
+  with TemporaryDirectory(prefix='rua-equivalencia-') as profile:
+   chrome=Chrome(prev.CHROME,profile).start()
+   try:
+    tab=self.open(chrome)
+    self.loaded(tab)
+    row=m.EntregaChecklistItem.objects.create(rota_item=self.entrega,item_venda=self.entrega.venda.itens.first())
+    salvar_fase(self.entrega,[row],'carregamento',{row.item_venda_id:True},usuario=self.user)
+    tab.evaluate("""(async()=>{
+      const s=await import('/static/offline/rua-store.js'),repo=await s.repository(),
+        d=(await s.current(repo)).data,a=await repo.get('metadata',s.ACTIVE),
+        check=await import('/static/offline/rua-checklists.js'),
+        rota=Object.values(d.checklists_operacionais)[0],b=rota.blocos[0],f=new FormData();
+      f.set('carregado_'+b.itens[0].campo,'on');f.set('entregue_'+b.itens[0].campo,'on');
+      f.set('conferido_'+b.id,'on');f.set('concluida_'+b.id,'on');
+      for(const [version,fase] of ['carregamento','entrega'].entries()){
+        await check.save(f,{carga_id:a.carga_id,rota_id:rota.id,
+          blocos:[{...b,version,commands:{[fase]:crypto.randomUUID()}}]},b.id,fase);
+      }
+    })()""")
+    tab.call('Page.navigate',{'url':self.live_server_url+'/entregas/%s/checklist/'%self.rota.pk})
+    tab.wait('document.readyState==="complete" && typeof document.querySelector(".is-locked [data-send-client-checklist]")?.onclick==="function"')
+    tab.evaluate('document.querySelector("[data-send-client-checklist]").click();true')
+    tab.wait('document.querySelector("#rua-documento img")?.naturalWidth>0')
+    tab.evaluate('document.querySelector("#rua-confirmar-envio").click();true')
+    tab.wait('!document.querySelector("#rua-documento")')
+    tab.evaluate("""(async()=>{
+      const s=await import('/static/offline/rua-store.js'),repo=await s.repository(),
+        d=(await s.current(repo)).data,a=await repo.get('metadata',s.ACTIVE),
+        pay=await import('/static/offline/rua-recebimentos.js'),f=new FormData();
+      f.set('data_recebimento',d.entregas_dia_padrao);f.set('forma_pagamento','Dinheiro');
+      for(const [version,valor] of ['1.00','3.00'].entries()){
+        f.set('valor',valor);
+        await pay.save(f,{cliente_id:d.clientes[0].id,version,command:crypto.randomUUID(),carga_id:a.carga_id});
+      }
+    })()""")
+    unload="""(async()=>await (await import('/static/offline/rua-descarga.js')).unload())()"""
+    with patch.object(rua_descarga,'_carregamento_equivalente',return_value=False):
+     first=tab.evaluate(unload)
+    self.assertEqual((first['confirmadas'],first['pendentes'],first['encerrado']),(2,3,False),first)
+    def financeiro():
+     return [list(model.objects.order_by('pk').values()) for model in (
+      m.OperacaoRecebimentoCliente,m.RecebimentoContaReceber,m.MovimentoFinanceiro,m.ContaReceber)]
+    antes=financeiro()
+    self.assertEqual([len(x) for x in antes[:3]],[2,2,2])
+    self.assertEqual(antes[3][0]['valor_em_aberto'],0)
+    final=tab.evaluate(unload)
+    self.assertEqual((final['confirmadas'],final['pendentes'],final['encerrado']),(3,0,True),final)
+    self.assertEqual(antes,financeiro())
+    self.assertEqual(OperacaoSincronizacao.objects.filter(status='confirmada').count(),5)
+    self.assertEqual(m.EventoVenda.objects.filter(tipo_evento='checklist_cliente_enviado').count(),1)
+   finally:chrome.stop()
+
  def test_novo_login_permite_descarregar_sem_reativar_carga_e_sem_cruzar_usuario(self):
   with TemporaryDirectory(prefix='rua-descarga-login-') as profile:
    chrome=Chrome(prev.CHROME,profile).start()

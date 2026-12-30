@@ -87,6 +87,11 @@ def processar(cmd,user):
     except (Conflito,ValueError,ValidationError,ObjectDoesNotExist) as exc:
         result={'status':'conflito','erro':str(exc),'mensagem':str(exc)}
     else:result={**result,'status':'confirmada'}
+    if op.status == 'conflito' and cmd['type'] == 'modo_rua.checklist_entrega':
+        # Guardar a primeira recusa, sem encadear cópias a cada tentativa.
+        result['conflito_original'] = op.resultado.get('conflito_original', {
+            'resultado': op.resultado, 'erro': op.erro, 'concluido_em': op.concluido_em,
+        })
     result.update(operation_id=cmd['operation_id'],hash=digest,completed_at=timezone.now().isoformat())
     op.status=result['status'];op.resultado=_normal(result);op.erro=result.get('erro','');op.concluido_em=timezone.now()
     op.save(update_fields=['status','resultado','erro','concluido_em'])
@@ -226,14 +231,86 @@ def referencia_bloco(block,rows):
         itens=[dict(campo=str(c.pk) if c.pk else 'local_'+str(c.item_venda_id),id=c.pk,item_venda_id=c.item_venda_id,
             carregado=c.carregado,entregue=c.entregue,atualizado_em=c.atualizado_em,produto=c.item_venda.produto.nome if c.item_venda.produto else 'Produto nao identificado',quantidade=str(c.item_venda.quantidade),unidade=c.item_venda.unidade) for c in rows]))
 
+def _carregamento_equivalente(cmd, block, baseline, current):
+    """Só admite a materialização das linhas e a mesma primeira conferência."""
+    from estoque.views import CHECKLIST_FASE_MARKERS
+    p = cmd['payload']
+    if (p['fase'] != 'carregamento' or p.get('depende_de') != []
+            or type(p.get('version_local')) is not int or p['version_local'] != 1
+            or p.get('exigir_conferencia_versao') is not True
+            or any(k in p for k in ('conferido_cliente', 'entrega_concluida'))
+            or p.get('referencia_carga') != command_hash(p['base_carga'])
+            or cmd['aggregate_id'] != str(block.pk) or p.get('bloco_id') != block.pk
+            or p['venda_id'] != block.venda_id or p['rota_id'] != block.rota_id
+            or block.rota.status not in (m.EntregaRota.STATUS_ABERTA,
+                m.EntregaRota.STATUS_EM_CARREGAMENTO, m.EntregaRota.STATUS_SAIU_PARA_ENTREGA)
+            or block.is_pendencia or block.origem_pendencia_id or block.status != 'pendente'
+            or baseline.get('carregamento_salvo') is not False or not current['carregamento_salvo']
+            or current['entrega_salva'] or block.conferido_cliente or block.entrega_concluida
+            or not current['itens'] or len(baseline['itens']) != len(current['itens'])):
+        return False
+
+    # Comparar a observação completa, aceitando apenas o prefixo que identifica
+    # o canal de gravação e o marcador acrescentado por salvar_fase.
+    obs = p.get('observacao')
+    if not isinstance(obs, str) or len(obs) > 500:
+        return False
+    original = baseline['observacao_original'] or ''
+    marker = CHECKLIST_FASE_MARKERS['carregamento']
+    if marker in original or any(token in obs for token in CHECKLIST_FASE_MARKERS.values()):
+        return False
+    prefix = original.strip()
+    if obs:
+        if obs != obs.strip():
+            return False
+        prefix = (original.rstrip() + '\nObservação checklist (carregamento): ' + obs).strip()
+    expected = dict(baseline, carregamento_salvo=True,
+                    observacao_original=(prefix + '\n' + marker).strip(), itens=[])
+    marks = {i['item_venda_id']: i for i in p['itens']}
+    for old, row in zip(baseline['itens'], current['itens']):
+        item = old['item_venda_id']
+        if (type(item) is not int or not row['id'] or row['entregue'] or old['entregue'] or item not in marks
+                or marks[item] != dict(item_venda_id=item, id=old['id'], campo=old['campo'],
+                                       valor=row['carregado'])):
+            return False
+        if old['id'] is None:
+            if old['campo'] != f'local_{item}' or old['atualizado_em'] is not None or old['carregado']:
+                return False
+        elif old['id'] != row['id'] or old['campo'] != row['campo']:
+            return False
+        expected['itens'].append(dict(old, id=row['id'], campo=row['campo'],
+            atualizado_em=row['atualizado_em'], carregado=row['carregado']))
+    for item in p['base_carga']['itens']:
+        if (item.get('quantidade_original', item['quantidade']) != item['quantidade']
+                or item.get('quantidade_entregue') is not None or item.get('quantidade_faltante') is not None):
+            return False
+    return expected == current
+
+
+def _validar_dependencia_reconciliada(cmd, deps):
+    """Uma reconciliação não autoriza outra base, versão ou dispositivo."""
+    if not any(d.resultado.get('carregamento_equivalente') for d in deps):
+        return
+    previous = deps[0]
+    p = cmd['payload']
+    if (len(deps) != 1 or str(previous.device_id) != cmd['device_id']
+            or previous.comando['sequence'] >= cmd['sequence']
+            or p.get('version_local') != previous.payload['version_local'] + 1
+            or p.get('exigir_conferencia_versao') is not True
+            or any(p.get(k) != previous.payload[k] for k in (
+                'rota_id', 'bloco_id', 'venda_id', 'referencia_carga', 'base_carga'))):
+        raise Conflito('Dependência incompatível com o carregamento reconciliado.')
+
+
 def _checklist(cmd,user,deps):
     from estoque import views as v
     from estoque.services.checklist_entrega import salvar_fase
     p=cmd['payload']
+    _validar_dependencia_reconciliada(cmd, deps)
     # Mesma ordem dos serviços de venda/regularização: venda, itens, bloco,
     # checklist. Impede que a composição mude entre a comparação e a gravação.
     sale=m.Venda.objects.select_for_update(of=('self',)).select_related('cliente').get(pk=p['venda_id'])
-    route=m.EntregaRota.objects.get(pk=p['rota_id'])
+    route=m.EntregaRota.objects.select_for_update().get(pk=p['rota_id'])
     if route.status == m.EntregaRota.STATUS_SUBSTITUIDA:
         raise Conflito('Rota substituída no depósito. Nenhuma conferência foi gravada; fila local preservada para revisão.')
     sale_items=list(m.ItemVenda.objects.select_for_update(of=('self',)).filter(venda=sale).select_related('produto').order_by('pk'))
@@ -251,9 +328,17 @@ def _checklist(cmd,user,deps):
     # A composição sempre é comparada por identidade, não pela ordem de renderização.
     extras={'quantidade_entregue','quantidade_original','quantidade_faltante'}
     baseline={**baseline,'itens':sorted(({k:v for k,v in i.items() if k not in extras} for i in baseline['itens']),key=lambda i:i['item_venda_id'])}
-    if current!=baseline:raise Conflito('Checklist ou itens foram alterados no depósito. Estado local preservado para conferência.')
     items=p['itens']
     if len(items)!=len(rows) or {i['item_venda_id'] for i in items}!={c.item_venda_id for c in rows} or any(type(i['valor']) is not bool for i in items):raise Conflito('Composição do checklist divergente.')
+    if current != baseline:
+        if not deps and _carregamento_equivalente(cmd, block, baseline, current):
+            m.EventoVenda.objects.create(venda_id=block.venda_id, tipo_evento='checklist_modo_rua',
+                canal='offline', usuario=user.get_username(), descricao=(
+                    f'Carregamento equivalente reconhecido sem regravação. Rota #{route.pk}, '
+                    f"bloco #{block.pk}. Operação {cmd['operation_id']} de {cmd['created_at']}."))
+            return dict(record_id=block.pk, mensagem='Carregamento equivalente já confirmado.',
+                        estado_checklist=current, carregamento_equivalente=True)
+        raise Conflito('Checklist ou itens foram alterados no depósito. Estado local preservado para conferência.')
     for c in rows:
         if not c.pk:c.save()
     changes={i['item_venda_id']:i['valor'] for i in items}

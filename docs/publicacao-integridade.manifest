@@ -1,25 +1,8 @@
 {
-  "published_commit": "f41edabf086949027c9f360bfda1221f2c592d63",
+  "published_commit": "94dccd0f4f188dfd583473ccd77d866c32b67b1c",
   "reviewed_changes": {
-    "estoque/templates/estoque/entrega_checklist.html": "ac148189f473e927392f0bc3d03196fb97a8a9a3764fadf6d46dbd83545f61a3",
-    "estoque/templates/estoque/home.html": "70c6d6301d598982d8c5e9466ecf4abf794733dab6c5431baccac2e2de618455",
-    "estoque/templates/estoque/includes/botao_envio_recibo.html": "e87602403e8a0b4dcfea2ac0d7f617d3d4e54eaf07ee9c05f523bdf406ff9d24",
-    "estoque/templates/estoque/receber_cliente.html": "e42c6296b327b2afe0e923cac2e8aaeb3221c59a4dbe370aa6e000b6c79534c3",
-    "estoque/templates/estoque/receber_cliente_confirmado.html": "1bf11ef0e54ed2ae3885899f5c496f1c03a24025f5ecafc57684dc134926d726",
-    "estoque/templates/estoque/recebimentos_recibos_pendentes.html": "19e46b8962656706b97a8208f339c615d0fc0e09eefe3064c7dda957689aa1cb",
-    "estoque/views.py": "1b659ffd41fa37883cf4bc5505a09dcdf559998c06c72e9c0654d29575e09b10",
-    "offline/rua_descarga.py": "1f5e64947e051b01134ad0804c04f5c7ebd6b503466130129e9b31ea894e269b",
-    "offline/rua_entregas.py": "4d84115ca5f0ae84c5d7c2c4c7e4522250c4a8a286987d610b7ceb336e1140aa",
-    "offline/rua_paginas.py": "7e80a0e42483abbdde5f858d8511d1b714a9adf2f32bd61f27328da8b9552626",
-    "offline/rua_recursos.py": "3b97d65dd39ff7cf6b91a564c6345d52dd9c3bf27695887313cae1f9aaebb3db",
-    "offline/tests_comprovantes_rua.py": "f943b249057999f986ec836cdfbe968275090a3e1c956f52d74ba14087e5771c",
-    "offline/tests_modo_rua.py": "d65c857b9e40ab3a1f1d378d7d7e1f7cc96c400344ddeddd8dd54cbf4f3333c8",
-    "offline/tests_preparacao_rua.py": "cf0ad3f81cccac78ce8a2b0e84b0346fd05111a67d3207cb9d6b17a982410447",
-    "static/offline/rua-checklists-dom.js": "6d3a030c433dccc2ad625a6f29c6d91a8612d13ce6ed5893e4484f76ec55338f",
-    "static/offline/rua-checklists.js": "32106557c07202920adde58d3fa701c02f9ce3cfc3d43b053af89532086bf114",
-    "static/offline/rua-comprovantes.js": "9049c21078806c4683e10b715a200e344b91f0e7b13453c86add93ef672b1163",
-    "static/offline/rua-descarga.js": "4e190752b1ce29838739defb451de8dbebac839f81c8f8a846b62423e2c67e91",
-    "static/offline/rua-recebimentos.js": "450170235a9c1598c99a3a887c84f188699f1b412f54023e4e045a418ca498fe",
-    "static/offline/rua.js": "1cd72a42f7c50cddd0c90447bbad5f09241b453bb6f174fcdbf2df8bc1d10d53"
+    "offline/rua_descarga.py": "204c1a08d19fa948f2016d1f100ffccead0ec7e212d2b201f4ae7ec5b0f72df0",
+    "offline/tests_descarga_rua.py": "560218ec423c2a085cefd2ead421bf74f0c5fdc820f190ed798e104b2414fc8f",
+    "tools/testes_obrigatorios.txt": "abf9fc46fc67b924ac836cd92f348863559f8e19782cfd6c52b3c26a19a6cb47"
   }
 }
