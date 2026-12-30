@@ -1926,7 +1926,7 @@ align-items: center;
           id="btnRecibosPendentesPainel"
           class="btn-acao-principal-painel"
         >
-          Recibos pendentes{% if recibos_pendentes_qtd %} ({{ recibos_pendentes_qtd }}){% endif %}
+          Recibos pendentes{% if recibos_pendentes_qtd %} ({{ recibos_pendentes_qtd }}){% endif %}{% if checklists_sem_envio_qtd %} · Checklists de hoje ({{ checklists_sem_envio_qtd }}){% endif %}
         </a>
         <a href="{% url 'estoque:lixeira' %}" class="btn-tarja btn-tarja-perigo">
           Ver Lixeira

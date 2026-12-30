@@ -1,0 +1,3 @@
+<button type="button" class="rcp-btn whatsapp{% if rua_shell %} rc-whatsapp-confirmacao-btn{% endif %}" id="btn-copiar-comprovante-whatsapp"
+                  data-imagem-url="{{ comprovante_imagem_url }}"
+                  data-whatsapp-url="{{ whatsapp_confirmacao.url }}">{% if rua_shell %}Enviar recibo pelo WhatsApp{% elif whatsapp_confirmacao.tem_whatsapp %}Copiar comprovante e abrir WhatsApp{% else %}Copiar comprovante{% endif %}</button>

@@ -1,7 +1,20 @@
 {% extends 'estoque/base.html' %}{% load horarios_documentos static %}
 {% block title %}Checklist Entrega #{{ rota.id }}{% endblock %}
 {% block content %}
-<style>.check-quantidade{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.check-quantidade button{min-width:32px;min-height:32px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#173b63;font-weight:750;padding:4px 8px}.check-quantidade [hidden]{display:none!important}.check-quantidade input[type=text]{width:85px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px}.check-row.is-parcial{background:#fff7df;border-color:#eab45a}.check-quantidade [data-quantidade-controle]{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.check-quantidade [data-quantidade-erro]{color:#b91c1c;width:100%}</style>
+<style>.check-quantidade{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.check-quantidade button{min-width:32px;min-height:32px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#173b63;font-weight:750;padding:4px 8px}.check-quantidade [hidden]{display:none!important}.check-quantidade input[type=text]{width:85px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px}.check-row.is-parcial{background:#fff7df;border-color:#eab45a}.check-quantidade [data-quantidade-controle]{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.check-quantidade [data-quantidade-erro]{color:#b91c1c;width:100%}  .check-stop-save:has(.save.entrega) { display:flex; flex-direction:column; align-items:flex-start; }
+  .check-stop-save > .check-btn.save.entrega,
+  .check-stop-save > .check-btn[data-send-client-checklist] {
+    box-sizing: border-box;
+    width: 100%;
+    height: max(42px, 2.5em);
+    padding-block: 0;
+  }
+  .check-stop .check-stop-save .save.entrega { margin-bottom:0; }
+  .check-stop .check-stop-save .save.entrega + [data-send-client-checklist] { margin-top:12px; }
+  .check-stop.is-conferido .check-stop-save:has(.save.entrega) { gap:0; }
+  .check-stop-save [hidden] {display:none!important}
+  @media(max-width:768px){ .check-stop-save:has(.save.entrega) {align-items:stretch} }
+</style>
 <script src="{% static 'estoque/checklist-quantidades.js' %}" defer></script>
 {% load origem_modo_rua %}{% include 'estoque/includes/origem_modo_rua_estilo.html' %}
 {% origens_rua itens_entrega 'checklist' %}
@@ -162,7 +175,7 @@
   .check-stop.is-locked [data-save-button] { display: none; }
   .check-stop.is-editing [data-save-button] { display: inline-flex; }
   .check-stop.is-editing [data-edit-block],
-  .check-stop.is-editing [data-send-client-checklist],
+
   .check-stop.is-editing [data-confirm-client-checklist],
   .check-stop.is-editing .check-lock-note { display: none; }
   .check-stop:first-child { border-top: 0; }
@@ -358,7 +371,7 @@
 }
 
 /* Mobile: depois do envio confirmado, nao oferece novamente a acao de enviar. */
-.check-stop.is-enviado-cliente [data-send-client-checklist] {
+.check-stop.is-enviado-cliente [data-send-client-checklist]:not([data-rua-reenvio]) {
   display: none;
 }
 
@@ -666,14 +679,16 @@
           <div class="check-stop-save">
             {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
-              <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
+            {% endif %}
+            <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:entrega" class="check-btn save entrega" data-save-button>Salvar checklist</button>
+            <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
+            {% if item_rota.entrega_conferida or rua_shell %}
               {% if item_rota.checklist_cliente_enviado %}
                 <span class="checklist-status-enviado">Checklist marcado como enviado</span>
               {% else %}
                 <button type="button" class="check-btn primary" data-confirm-client-checklist hidden>Confirmar que enviei</button>
               {% endif %}
             {% endif %}
-            <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:entrega" class="check-btn save entrega" data-save-button>Salvar checklist</button>
             <p class="check-save-feedback" data-save-feedback aria-live="polite"></p>
           </div>
         </article>
@@ -746,14 +761,16 @@
           <div class="check-stop-save">
             {% if item_rota.entrega_conferida or rua_shell %}
               <button type="button" class="check-btn" data-edit-block>Editar conferencia</button>
-              <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
+            {% endif %}
+            <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:entrega" class="check-btn save entrega" data-save-button>Salvar checklist</button>
+            <button type="button" class="check-btn whatsapp" data-send-client-checklist>Enviar checklist ao cliente</button>
+            {% if item_rota.entrega_conferida or rua_shell %}
               {% if item_rota.checklist_cliente_enviado %}
                 <span class="checklist-status-enviado">Checklist marcado como enviado</span>
               {% else %}
                 <button type="button" class="check-btn primary" data-confirm-client-checklist hidden>Confirmar que enviei</button>
               {% endif %}
             {% endif %}
-            <button type="submit" name="salvar_bloco" value="{{ item_rota.id }}:entrega" class="check-btn save entrega" data-save-button>Salvar checklist</button>
             <p class="check-save-feedback" data-save-feedback aria-live="polite"></p>
           </div>
         </article>
@@ -1093,6 +1110,11 @@
     document.querySelectorAll("[data-send-client-checklist]").forEach(function (button) {
       button.addEventListener("click", function () {
         var block = button.closest(".check-stop");
+        if (!block.classList.contains("is-locked") || block.classList.contains("is-editing")) {
+          mostrarFeedbackBloco(block, "Salve o checklist antes de enviar.", true);
+          return;
+        }
+        if (window.ModoRua?.ativo) return;
         var confirmButton = block ? block.querySelector("[data-confirm-client-checklist]") : null;
 
         if (confirmButton) {
@@ -1114,6 +1136,7 @@
     }
 
     function confirmarChecklistCliente(block, button) {
+      if (window.ModoRua?.ativo || !block?.classList.contains("is-locked")) return;
       var confirmarUrl = block ? block.dataset.confirmarUrl : "";
       if (!confirmarUrl || !window.fetch) {
         mostrarFeedbackBloco(block, "Nao foi possivel registrar agora.", true);

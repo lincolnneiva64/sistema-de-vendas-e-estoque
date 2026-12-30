@@ -1909,6 +1909,7 @@ def home(request):
             "mostrar_produtos_incompletos_home": mostrar_produtos_incompletos_home,
             "pedidos_revisao_qtd": saldos.avisos_painel() if request.user.is_superuser else 0,
             "recibos_pendentes_qtd": recibos_pendentes_qtd,
+            "checklists_sem_envio_qtd": _checklists_sem_envio(request.user, timezone.localdate(), timezone.localdate()).count(),
 
             "produtos": produtos,
             "produto_edicao": produto_edicao,
@@ -19550,6 +19551,30 @@ def _resumo_financeiro_correcao_recebimento(operacao, valor_correto=None, destin
     }
 
 
+def _checklists_sem_envio(user, inicio=None, fim=None, busca=''):
+    from django.db.models import OuterRef, Subquery, Value, CharField
+    from django.db.models.functions import Cast, Concat
+    if not user.has_perm('estoque.view_entregarota'):
+        return EntregaRotaItem.objects.none()
+    blocos = EntregaRotaItem.objects.filter(
+        observacao__contains='[checklist_entrega_salva]', venda__cancelada=False,
+    ).exclude(status='cancelada').exclude(rota__status='substituida')
+    if inicio:
+        blocos = blocos.filter(rota__data__gte=inicio)
+    if fim:
+        blocos = blocos.filter(rota__data__lte=fim)
+    if busca:
+        blocos = blocos.filter(venda__cliente__nome__icontains=busca)
+    ultimo = EventoVenda.objects.filter(
+        venda_id=OuterRef('venda_id'), canal='whatsapp_checklist',
+        tipo_evento__in=['checklist_cliente_enviado', 'checklist_cliente_atualizado'],
+        descricao__contains=Concat(Value('bloco #'), Cast(OuterRef('pk'), CharField()), Value(')')),
+    ).order_by('-criado_em', '-pk').values('tipo_evento')[:1]
+    from django.db.models.functions import Coalesce
+    return blocos.alias(envio=Coalesce(Subquery(ultimo), Value(''))).exclude(
+        envio='checklist_cliente_enviado').select_related('venda__cliente', 'rota').order_by('-rota__data','-pk')
+
+
 @ensure_csrf_cookie
 def recebimentos_recibos_pendentes(request):
     hoje = timezone.localdate()
@@ -19633,12 +19658,14 @@ def recebimentos_recibos_pendentes(request):
             ) if cliente_id else "",
         })
 
+    checklists = list(_checklists_sem_envio(request.user, data_inicio, data_fim, cliente_busca))
     return render(
         request,
         "estoque/recebimentos_recibos_pendentes.html",
         {
             "pendencias": pendencias,
-            "pendencias_qtd": len(pendencias),
+            "checklists_sem_envio": checklists,
+            "pendencias_qtd": len(pendencias) + len(checklists),
             "total_recebido_pendente": _formatar_moeda(total_recebido),
             "total_recebido_pendente_centavos": int((total_recebido * 100).quantize(Decimal("1"))),
             "filtros": {
@@ -21363,6 +21390,30 @@ def receber_cliente_operacao_recibo_card_imagem(request, cliente_id, operacao_id
     return response
 
 
+def _confirmar_envio_recibo(operacao, usuario):
+    agora = timezone.now()
+    operacao.status_recibo = OperacaoRecebimentoCliente.STATUS_RECIBO_ENVIADO
+    operacao.recibo_confirmado_em = agora
+    operacao.recibo_confirmado_por = usuario if usuario.is_authenticated else None
+    operacao.atualizado_em = agora
+    update_fields = [
+        "status_recibo",
+        "recibo_confirmado_em",
+        "recibo_confirmado_por",
+        "atualizado_em",
+    ]
+    if operacao.recibo_dispensado_em or operacao.recibo_dispensado_por_id or operacao.motivo_dispensa:
+        operacao.recibo_dispensado_em = None
+        operacao.recibo_dispensado_por = None
+        operacao.motivo_dispensa = ""
+        update_fields.extend([
+            "recibo_dispensado_em",
+            "recibo_dispensado_por",
+            "motivo_dispensa",
+        ])
+    operacao.save(update_fields=update_fields)
+
+
 @require_POST
 def receber_cliente_confirmar_recibo(request, cliente_id, operacao_id):
     operacao = get_object_or_404(
@@ -21393,27 +21444,7 @@ def receber_cliente_confirmar_recibo(request, cliente_id, operacao_id):
             "confirmado_por": confirmado_por_nome,
         })
 
-    agora = timezone.now()
-    operacao.status_recibo = OperacaoRecebimentoCliente.STATUS_RECIBO_ENVIADO
-    operacao.recibo_confirmado_em = agora
-    operacao.recibo_confirmado_por = request.user if request.user.is_authenticated else None
-    operacao.atualizado_em = agora
-    update_fields = [
-        "status_recibo",
-        "recibo_confirmado_em",
-        "recibo_confirmado_por",
-        "atualizado_em",
-    ]
-    if operacao.recibo_dispensado_em or operacao.recibo_dispensado_por_id or operacao.motivo_dispensa:
-        operacao.recibo_dispensado_em = None
-        operacao.recibo_dispensado_por = None
-        operacao.motivo_dispensa = ""
-        update_fields.extend([
-            "recibo_dispensado_em",
-            "recibo_dispensado_por",
-            "motivo_dispensa",
-        ])
-    operacao.save(update_fields=update_fields)
+    _confirmar_envio_recibo(operacao, request.user)
 
     confirmado_por_nome = operacao.recibo_confirmado_por.get_username() if operacao.recibo_confirmado_por else ""
     return JsonResponse({
@@ -22403,7 +22434,7 @@ def entrega_rota_checklist(request, pk):
             (
                 evento
                 for evento in eventos_checklist_cliente
-                if f"bloco #{item_rota.id}" in evento["descricao"]
+                if f"bloco #{item_rota.id})" in evento["descricao"]
             ),
             None,
         )
@@ -25992,19 +26023,7 @@ def registrar_checklist_whatsapp_aberto(request, pk):
     })
 
 
-@require_POST
-def confirmar_checklist_whatsapp(request, pk):
-    venda = get_object_or_404(Venda, pk=pk)
-    if venda.cancelada:
-        return JsonResponse({"sucesso": False, "mensagem": "Venda cancelada. Checklist bloqueado."}, status=400)
-    try:
-        dados = json.loads(request.body.decode("utf-8") or "{}")
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        dados = {}
-
-    numero_usado = "".join(ch for ch in str(dados.get("numero_usado") or "") if ch.isdigit())
-    rota_id = str(dados.get("rota_id") or "").strip()
-    rota_item_id = str(dados.get("rota_item_id") or "").strip()
+def _confirmar_envio_checklist(venda, rota_id, rota_item_id, numero_usado=""):
     numero_whatsapp, origem_numero = _dados_numero_whatsapp_evento(venda, numero_usado)
 
     detalhes = []
@@ -26023,7 +26042,7 @@ def confirmar_checklist_whatsapp(request, pk):
                 "checklist_cliente_atualizado",
             ],
             canal="whatsapp_checklist",
-            descricao__icontains=f"bloco #{rota_item_id}",
+            descricao__icontains=f"bloco #{rota_item_id})",
         )
         .order_by("-criado_em", "-id")
         .first()
@@ -26043,6 +26062,23 @@ def confirmar_checklist_whatsapp(request, pk):
             numero_whatsapp=numero_whatsapp,
             origem_numero=origem_numero,
         )
+    return ja_existe
+
+
+@require_POST
+def confirmar_checklist_whatsapp(request, pk):
+    venda = get_object_or_404(Venda, pk=pk)
+    if venda.cancelada:
+        return JsonResponse({"sucesso": False, "mensagem": "Venda cancelada. Checklist bloqueado."}, status=400)
+    try:
+        dados = json.loads(request.body.decode("utf-8") or "{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        dados = {}
+
+    numero_usado = "".join(ch for ch in str(dados.get("numero_usado") or "") if ch.isdigit())
+    rota_id = str(dados.get("rota_id") or "").strip()
+    rota_item_id = str(dados.get("rota_item_id") or "").strip()
+    ja_existe = _confirmar_envio_checklist(venda, rota_id, rota_item_id, numero_usado)
     return JsonResponse({
         "sucesso": True,
         "mensagem": "Checklist marcado como enviado ao cliente.",

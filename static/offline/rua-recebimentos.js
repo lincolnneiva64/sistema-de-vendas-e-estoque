@@ -38,6 +38,8 @@ export async function save(form,config){
       for(const item of plan.allocations)aplicado[item.token]=(aplicado[item.token]||0)+item.valor;
       const scope={actor_id:a.actor_id,environment_id:a.environment_id,device_id:a.device_id,carga_id:a.carga_id};
       const operation={operation_id:config.command,modo_rua:true,type:'modo_rua.recebimento',status:'pendente',schema_version:1,...scope,
+       comprovante:{telefone:base.whatsapp,abertas:base.dividas.map(d=>({titulo:d.titulo,
+        saldo:core.cents(d.saldo)-(aplicado[d.tipo+':'+d.id]||0)})).filter(d=>d.saldo>0)},
        aggregate_id:String(base.cliente_id),sequence:device.sequence,created_at:now,fingerprint,
        payload:{...payload,destino_diferenca:plan.credito?'credito':payload.destino_diferenca,distribuicao:plan.allocations,valor_aplicado:core.decimal(plan.aplicado),credito_gerado:core.decimal(plan.credito),
         saldo_anterior:core.decimal(plan.total_anterior),saldo_apos:core.decimal(plan.total_apos),

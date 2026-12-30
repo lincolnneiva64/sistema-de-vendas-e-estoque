@@ -378,15 +378,31 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
                 depois=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
             atual=rua.preparar(self.user,'testserver',uuid4())
             agrupada=rua.preparar(self.user,'testserver',uuid4(),agrupar=True)
-        self.assertEqual(set(atual['paginas']),set(antes['paginas'])|{'/compras/listas-fornecedor/','/compras/sugestao-fornecedor/'})
+        pendentes='/recebimentos/recibos-pendentes/'
+        self.assertEqual(set(atual['paginas']),set(antes['paginas'])|{'/compras/listas-fornecedor/','/compras/sugestao-fornecedor/',pendentes})
         self.assertEqual(set(atual['paginas']),set(agrupada['paginas']))
         normal=LeitorPaginas(atual);blocos=LeitorPaginas(agrupada)
         for url in atual['paginas']:
             self.assertEqual(normal.ler(atual['paginas'][url]),blocos.ler(agrupada['paginas'][url]),url)
-        self.assertEqual(set(antes['paginas']),set(depois['paginas']))
+        self.assertEqual(set(antes['paginas'])|{pendentes},set(depois['paginas']))
         leitor_antes=LeitorPaginas(antes);leitor_depois=LeitorPaginas(depois)
+        anterior=b'<script type="module" src="/static/offline/rua-pedidos-ui.js"></script>'
+        comprovantes=b'<script type="module" src="/static/offline/rua-comprovantes.js"></script>'
+        nova=leitor_depois.ler(depois['paginas'][pendentes])
+        self.assertEqual(nova,normal.ler(atual['paginas'][pendentes]))
+        self.assertEqual(nova.count(comprovantes),1)
+        self.assertIn(anterior+comprovantes,nova)
+        self.assertIn(b'id="recibosPendentesLista"',nova)
+        self.assertIn(b'id="recibosFiltros"',nova)
+        com_envio={'/','/receber-cliente/',f'/contas-a-receber/cliente/{self.cliente.pk}/receber/',
+                   f'/entregas/{self.rota.pk}/checklist/'}
+        self.assertTrue(com_envio.issubset(antes['paginas']))
         for url in antes['paginas']:
-            self.assertEqual(leitor_antes.ler(antes['paginas'][url]),leitor_depois.ler(depois['paginas'][url]),url)
+            esperado=leitor_antes.ler(antes['paginas'][url])
+            if url in com_envio:
+                self.assertEqual(esperado.count(anterior),1,url)
+                esperado=esperado.replace(anterior,anterior+comprovantes,1)
+            self.assertEqual(esperado,leitor_depois.ler(depois['paginas'][url]),url)
         for field in ('clientes','produtos','comerciais','comercial_itens','contas','pedidos','itens_pedido','entregas','itens_notas','checklists','tarefas','preferencias','destaques'):
             self.assertEqual(antes[field],depois[field],field)
     def test_retencao_todos_pendentes_antigos_e_cinco_concluidos_por_conferencia(self):

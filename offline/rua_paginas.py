@@ -168,6 +168,8 @@ def preparar_paginas(data,user,produtos,comum,environment):
                  'estoque.view_cliente' if '/clientes' in template else
                  'estoque.view_contareceber' if '/receber_cliente' in template or '/contas_receber' in template else
                  'estoque.view_entregarota' if '/entrega' in template else 'estoque.view_produto')
+        if template=='estoque/recebimentos_recibos_pendentes.html':
+            leitura='estoque.view_contareceber' if user.has_perm('estoque.view_contareceber') else 'estoque.view_entregarota'
         if not user.has_perm(leitura):return
         def no_sql(*args,**kwargs):raise RuntimeError('Consulta SQL implícita ao preparar '+template)
         if indice:
@@ -218,6 +220,8 @@ def preparar_paginas(data,user,produtos,comum,environment):
         pos=html.lower().rfind('</body>')
         html=html[:pos]+context_script+html[pos:] if pos>=0 else html+context_script
         boot='<link rel="stylesheet" href="/static/offline/rua-operacional.css"><script src="/static/offline/rua-operacional.js"></script><script src="/static/offline/rua-filtros.js"></script><script src="/static/offline/rua-recebimentos-dom.js"></script><script src="/static/offline/rua-checklists-dom.js"></script><script type="module" src="/static/offline/rua-pedidos-ui.js"></script>'
+        if template in ('estoque/entrega_checklist.html','estoque/home.html','estoque/receber_cliente.html','estoque/recebimentos_recibos_pendentes.html'):
+            boot+='<script type="module" src="/static/offline/rua-comprovantes.js"></script>'
         html=re.sub(r'(<head\b[^>]*>)',r'\1'+boot,html,count=1,flags=re.I) if '<head' in html else boot+html
         raw=html.encode('utf-8')
         tempos_paginas['adaptacao_ms']+=(perf_counter()-inicio_adaptacao)*1000
@@ -228,6 +232,11 @@ def preparar_paginas(data,user,produtos,comum,environment):
     total_estoque=sum((p.quantidade or ZERO) for p in produtos.values())
     from .rua_compras import preparar_compras
     compras_rua=preparar_compras(user,produtos,render,data,hoje)
+    if user.has_perm('estoque.view_contareceber') or user.has_perm('estoque.view_entregarota'):
+        render(reverse('estoque:recebimentos_recibos_pendentes'),'estoque/recebimentos_recibos_pendentes.html',
+               home_url='/', receber_cliente_url=reverse('estoque:receber_cliente_escolher'),
+               limpar_filtros_url=reverse('estoque:recebimentos_recibos_pendentes'),filtros={'periodo':'todos'},
+               pendencias=[],pendencias_qtd=0,total_recebido_pendente_centavos=0)
     render('/','estoque/home.html',form=form,mostrar_ativos=True,total_produtos=len(produtos),compras_rua=compras_rua,
         produtos_ativos_count=len(produtos),produtos_inativos_count=0,ativos_param='1',
         zerado_count=sum(not p.quantidade for p in produtos.values()),criticos_count=sum(0<(p.quantidade or 0)<=(p.estoque_minimo or 0) for p in produtos.values()),
@@ -277,7 +286,7 @@ def preparar_paginas(data,user,produtos,comum,environment):
         credito=max(sum((c.valor for c in creditos[cliente.pk]),ZERO),ZERO) if cliente else ZERO
         saldo=sum((c.valor_em_aberto for c in cc),ZERO)+sum((l.saldo_devedor for l in ll),ZERO)
         if cliente:
-            data['recebimentos_clientes'][str(cliente.pk)]=dict(cliente_id=cliente.pk,cliente=cliente.nome,
+            data['recebimentos_clientes'][str(cliente.pk)]=dict(cliente_id=cliente.pk,cliente=cliente.nome,whatsapp=cliente.whatsapp_normalizado or cliente.whatsapp or '',
                 credito=str(credito),dividas=[dict(tipo='conta',id=c.pk,venda_id=c.venda_id,
                     titulo=f'Venda #{c.venda_id}' if c.venda_id else f'Conta #{c.pk}',
                     saldo=str(c.valor_em_aberto),original=str(c.valor_original),vencimento=str(c.data_vencimento or ''),referencia=str(c.atualizado_em)) for c in cc]+

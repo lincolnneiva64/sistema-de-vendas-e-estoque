@@ -252,7 +252,7 @@
   <div class="recibos-shell">
     <header class="recibos-topo">
       <h1 class="recibos-title">Recibos pendentes</h1>
-      <p class="recibos-subtitle">Recebimentos com recibo ainda nao confirmado como enviado.</p>
+      <p class="recibos-subtitle">Recibos e checklists com envio a confirmar{% if rua_shell %} nesta carga{% endif %}.</p>
       <div class="recibos-resumo">
         <div class="recibos-kpi">
           <span>Quantidade</span>
@@ -295,7 +295,14 @@
     </header>
 
     <section class="recibos-lista" id="recibosPendentesLista" aria-label="Recibos pendentes">
-      {% origens_rua pendencias 'recebimento' 'operacao' %}
+      {% for bloco in checklists_sem_envio %}
+        <article class="recibo-card" data-recibo-card>
+          <h2 class="recibo-cliente">{{ bloco.venda.cliente.nome|default:"Consumidor" }}</h2>
+          <p>Checklist · Nota #{{ bloco.venda_id }} · {{ bloco.rota.data|date:"d/m/Y" }}</p>
+          <a class="recibo-btn whatsapp" href="{% url 'estoque:entrega_rota_checklist' bloco.rota_id %}#bloco-{{ bloco.id }}-entrega">Abrir checklist para enviar</a>
+        </article>
+      {% endfor %}
+      {% if not rua_shell %}{% origens_rua pendencias 'recebimento' 'operacao' %}{% endif %}
       {% for pendencia in pendencias %}
         <article
           class="recibo-card"
@@ -378,6 +385,7 @@
 
 <script>
 (function () {
+  if(window.ModoRua?.ativo)return;
   const page = document.querySelector(".recibos-page");
   const qtdEl = document.getElementById("recibosPendentesQtd");
   const totalEl = document.getElementById("recibosPendentesTotal");

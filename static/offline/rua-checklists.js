@@ -49,6 +49,7 @@ export async function save(form,config,blocoId,fase){
        ...(fase==='entrega'?{conferido_cliente:payload.conferido_cliente,entrega_concluida:payload.entrega_concluida}:{}),
        observacoes:{...old.observacoes,[fase]:payload.observacao},last_operation:command,last_phase:fase,updated_at:now};
       const operation={operation_id:command,type:'modo_rua.checklist_entrega',schema_version:1,modo_rua:true,status:'pendente',...scope,
+       comprovante:{data:rota.data,...rota.documentos?.[blocoId]},
        aggregate_id:String(base.id),sequence:device.sequence,created_at:now,fingerprint,
        payload:{...payload,version_local:next.version,referencia_carga:baseHash,base_carga:base,
         depende_de:old.last_operation?[old.last_operation]:[],exigir_conferencia_versao:true}};

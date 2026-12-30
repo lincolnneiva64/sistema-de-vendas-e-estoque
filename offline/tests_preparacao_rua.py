@@ -45,7 +45,7 @@ class EquivalenciaTests(SimpleTestCase):
    atual=rua_recursos.recursos(after,lambda:b'shell')
    # Recursos incorporados após c5289f7f, incluindo as listas de 55536249.
    for url in ('/static/offline/rua-conteudo.js','/static/estoque/checklist-quantidades.js',
-               '/static/offline/rua-listas.js'):
+               '/static/offline/rua-listas.js','/static/offline/rua-comprovantes.js'):
     raw=original.arquivo(url)
     esperado.append(dict(url=url,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
    self.assertEqual(sorted(esperado,key=lambda r:r['url']),sorted(atual,key=lambda r:r['url']))

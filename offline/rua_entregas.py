@@ -152,6 +152,7 @@ def preparar(data, render, *, render_nota=None, notas_preparadas=()):
                     quantidade_original=str(c.quantidade_original),quantidade_faltante=str(c.quantidade_faltante) if c.quantidade_faltante is not None else None) for c in i.checklists_ordenados]))
         delegadas=[i for i in rota.itens.all() if getattr(i,'reprogramada_ativa',False)]
         data['checklists_operacionais'][str(rota.pk)]=dict(id=rota.pk,status=rota.status,atualizado_em=rota.atualizado_em,blocos=blocos,
+            data=rota.data.isoformat(),documentos={str(i.pk):dict(total=str(i.venda.total),telefone=(i.venda.cliente.whatsapp_normalizado or i.venda.cliente.whatsapp or '') if i.venda.cliente else '') for i in rota.itens_entrega},
             progresso_delegado=dict(total=len(delegadas),concluidas=sum(i.resolvida_posteriormente or i.entrega_original_concluida for i in delegadas),encerradas_administrativamente=rota.andamento['encerradas_administrativamente'],
                 iniciadas=sum(i.entrega_conferida for i in delegadas)))
     ids_itens={i['id'] for i in data.get('itens_notas',())}

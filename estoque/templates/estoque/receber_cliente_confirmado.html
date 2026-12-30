@@ -580,9 +580,7 @@
         <div class="rcp-actions">
           <p class="rcp-recibo-orientacao" id="recibo-orientacao-envio">Confira o comprovante, envie ao cliente e confirme quando o envio estiver concluído.</p>
           <a class="rcp-btn secondary" id="btn-ver-comprovante-visual" href="{{ comprovante_imagem_url }}" target="_blank" rel="noopener">Ver comprovante detalhado</a>
-          <button type="button" class="rcp-btn whatsapp" id="btn-copiar-comprovante-whatsapp"
-                  data-imagem-url="{{ comprovante_imagem_url }}"
-                  data-whatsapp-url="{{ whatsapp_confirmacao.url }}">{% if whatsapp_confirmacao.tem_whatsapp %}Copiar comprovante e abrir WhatsApp{% else %}Copiar comprovante{% endif %}</button>
+          {% include 'estoque/includes/botao_envio_recibo.html' %}
           <p class="rcp-recibo-status" id="copiar-comprovante-status" role="status" aria-live="polite" hidden></p>
           <details class="rcp-recibo-status" id="alternativa-manual-comprovante">
             <summary>Alternativa manual</summary>

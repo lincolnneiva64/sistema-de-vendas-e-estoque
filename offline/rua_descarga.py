@@ -22,6 +22,11 @@ from .rua_listas import salvar as _lista
 TIPOS={'modo_rua.atendimento':('estoque.add_pedido','estoque.view_cliente','estoque.view_produto'),'modo_rua.lista':('estoque.view_produto',),'modo_rua.pedido':('estoque.add_pedido',),
        'modo_rua.recebimento':('estoque.add_recebimentocontareceber','estoque.change_contareceber','estoque.view_cliente','estoque.view_contareceber'),
        'modo_rua.checklist_entrega':('estoque.view_entregarota','estoque.change_entregachecklistitem')}
+ENVIOS = {'modo_rua.envio_recibo': 'modo_rua.recebimento',
+          'modo_rua.envio_checklist': 'modo_rua.checklist_entrega'}
+for envio, original in ENVIOS.items():
+    TIPOS[envio] = TIPOS[original]
+
 PEDIDOS_TESTE={'8f7dfaea-8783-41b0-8482-8a750ccd6242','409b66fc-4431-4f43-a3c6-3a055d7d6ac2'}
 OPERACOES_TESTE={'572d9173-7654-44bd-a168-e484d40458f7','f81161c5-ae59-404e-b54c-b7579078aa2d'}
 OPERACOES_TESTE.update({'0595b1cb-36fb-4a1f-a6e9-a72ed7d7f2c7','9428ac11-9f63-4d40-847a-4a4e005b01b2','b19beced-e7f4-4906-ab11-960935383e46','b1b9ba59-a512-4d48-919d-def4b307d0a8','cb6fbae7-e296-437f-822a-7a33da388dd8','f23c83cb-78e3-4c62-883f-cb5d2fe6e528'})
@@ -60,7 +65,7 @@ def _dependencies(cmd,user):
     ids=cmd['payload'].get('depende_de',[])
     if not isinstance(ids,list) or len(ids)!=len(set(ids)) or len(ids)>10000:raise Conflito('Dependências inválidas.')
     rows=list(OperacaoSincronizacao.objects.filter(operation_id__in=ids))
-    if len(rows)!=len(ids) or any(r.status!='confirmada' or r.actor_id!=user.pk or str(r.device_id)!=cmd['device_id'] or r.environment_id!=cmd['environment_id'] or r.type!=cmd['type'] or r.aggregate_id!=cmd['aggregate_id'] for r in rows):
+    if len(rows)!=len(ids) or any(r.status!='confirmada' or r.actor_id!=user.pk or str(r.device_id)!=cmd['device_id'] or r.environment_id!=cmd['environment_id'] or r.type!=ENVIOS.get(cmd['type'],cmd['type']) or r.aggregate_id!=cmd['aggregate_id'] for r in rows):
         raise Conflito('Existe movimentação anterior não confirmada ou de outro contexto. Nenhum dado foi efetivado.')
     return sorted(rows,key=lambda r:r.comando['sequence'])
 
@@ -78,7 +83,7 @@ def processar(cmd,user):
     try:
         with transaction.atomic():
             deps=_dependencies(cmd,user)
-            result={'modo_rua.atendimento':_atendimento,'modo_rua.lista':_lista,'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
+            result=_envio(cmd,user,deps) if cmd['type'] in ENVIOS else {'modo_rua.atendimento':_atendimento,'modo_rua.lista':_lista,'modo_rua.pedido':_pedido,'modo_rua.recebimento':_recebimento,'modo_rua.checklist_entrega':_checklist}[cmd['type']](cmd,user,deps)
     except (Conflito,ValueError,ValidationError,ObjectDoesNotExist) as exc:
         result={'status':'conflito','erro':str(exc),'mensagem':str(exc)}
     else:result={**result,'status':'confirmada'}
@@ -86,6 +91,39 @@ def processar(cmd,user):
     op.status=result['status'];op.resultado=_normal(result);op.erro=result.get('erro','');op.concluido_em=timezone.now()
     op.save(update_fields=['status','resultado','erro','concluido_em'])
     return op.resultado,200 if op.status=='confirmada' else 409
+
+def _envio(cmd, user, deps):
+    # Apenas a baixa. O comando original já passou pela transação de descarga.
+    from estoque import views as v
+    if len(deps) != 1 or deps[0].payload_hash != cmd['payload'].get('hash_original'):
+        raise Conflito('Comprovante sem vínculo com a movimentação original.')
+    origem = deps[0]
+    pk = origem.resultado['record_id']
+    if origem.type == 'modo_rua.recebimento':
+        recibo = m.OperacaoRecebimentoCliente.objects.select_for_update().get(
+            pk=pk, cliente_id=int(cmd['aggregate_id']))
+        if (recibo.comprovante_dados.get('operation_id_modo_rua') != str(origem.operation_id)
+                or v._operacao_recebimento_desfeita(recibo)
+                or recibo.status_recibo == recibo.STATUS_RECIBO_DISPENSADO):
+            raise Conflito('Recebimento alterado. Confira o comprovante.')
+        if recibo.status_recibo != recibo.STATUS_RECIBO_ENVIADO:
+            v._confirmar_envio_recibo(recibo, user)
+    else:
+        p = origem.payload
+        if p['fase'] != 'entrega':
+            raise Conflito('A conferência de carregamento não é um comprovante de entrega.')
+        venda = m.Venda.objects.select_for_update().get(pk=p['venda_id'], cancelada=False)
+        bloco = m.EntregaRotaItem.objects.select_for_update().get(pk=pk, venda=venda, rota_id=p['rota_id'])
+        linhas = list(m.EntregaChecklistItem.objects.filter(rota_item=bloco)
+                      .select_related('item_venda__produto').order_by('item_venda_id'))
+        if bloco.is_pendencia:
+            validos = {i.item_venda_id for i in v.checklists_validos_rota_item(bloco)}
+            linhas = [i for i in linhas if i.item_venda_id in validos]
+        if referencia_bloco(bloco, linhas) != origem.resultado['estado_checklist']:
+            raise Conflito('Checklist alterado após o envio. Confira a versão atual.')
+        v._confirmar_envio_checklist(venda, bloco.rota_id, bloco.pk)
+    return dict(record_id=pk, original=str(origem.operation_id), mensagem='Envio confirmado.')
+
 
 def _atendimento(cmd,user,deps):
     from estoque.piloto import registrar

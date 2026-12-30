@@ -1886,6 +1886,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
     <div id="receberClienteCarregando" class="rc-carregando-cliente" role="status" aria-live="polite">Carregando contas...</div>
 
     <div class="rc-pos-confirmacao-layout">
+      {% if rua_shell %}<template id="rua-envio-recibo">{% include 'estoque/includes/botao_envio_recibo.html' %}</template>{% endif %}
       <div class="rc-cliente-consulta">
       <section class="rc-summary rc-cliente-faixa" aria-label="Resumo do cliente">
         <div class="rc-card cliente">

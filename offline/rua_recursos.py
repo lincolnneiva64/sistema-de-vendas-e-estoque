@@ -17,7 +17,7 @@ from .rua_compartilhados import LeitorPaginas
 BASE=('/modo-rua/shell/','/static/offline/core.js','/static/offline/rua-store.js','/static/offline/rua-descarga.js',
       '/static/offline/rua-conteudo.js',
       '/static/offline/rua-listas.js','/static/offline/rua.js','/static/offline/rua.css','/static/offline/rua-dados.js',
-      '/static/offline/rua-operacional.js','/static/offline/rua-operacional.css',
+      '/static/offline/rua-comprovantes.js','/static/offline/rua-operacional.js','/static/offline/rua-operacional.css',
       '/static/estoque/oportunidades-comerciais.js','/static/offline/rua-pedidos.js',
       '/static/offline/rua-pedidos-ui.js','/static/offline/rua-recebimentos-core.js',
       '/static/offline/rua-recebimentos.js','/static/offline/rua-recebimentos-dom.js',

@@ -25,7 +25,7 @@
      if(!notes){const label=document.createElement('label');label.className='check-client-notes-label';label.textContent='Observação adicional';notes=document.createElement('textarea');notes.dataset.ruaObservacao='1';notes.name='observacao_'+b.id+'_'+phase;notes.rows=2;notes.style.cssText='display:block;width:100%;box-sizing:border-box';label.append(notes);area.prepend(label);}
      notes.value=b.observacoes[phase]||'';notes.disabled=locked;
      const edit=area.querySelector('[data-edit-block]');if(edit)edit.hidden=!locked;
-     for(const button of area.querySelectorAll('[data-send-client-checklist],[data-confirm-client-checklist]')){button.disabled=true;button.title='Envio e confirmação do checklist dependem da descarga.';}
+     const send=area.querySelector('[data-send-client-checklist]');if(send)send.disabled=!cfg.pode_salvar;
     }
     let badge=block.querySelector('.check-stop-badge:not(.pendencia)');
     if(locked){if(!badge){badge=document.createElement('span');badge.className='check-stop-badge';block.querySelector('h3')?.after(badge);}badge.textContent=pending?'Checklist salvo com pendência':'Conferido';badge.classList.toggle('warning',pending);}

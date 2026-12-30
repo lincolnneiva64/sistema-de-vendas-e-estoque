@@ -1,7 +1,7 @@
 import {repository,current,ACTIVE,isPending,announce,unloadedKey} from './rua-store.js';
 import {commandOf,hash} from './core.js';
 import {key as orderKey} from './rua-pedidos.js';
-const types=new Set(['modo_rua.atendimento','modo_rua.lista','modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega']);
+const types=new Set(['modo_rua.atendimento','modo_rua.lista','modo_rua.pedido','modo_rua.recebimento','modo_rua.checklist_entrega','modo_rua.envio_recibo','modo_rua.envio_checklist']);
 const same=(o,a)=>o.actor_id===a.actor_id&&o.device_id===a.device_id&&o.environment_id===a.environment_id;
 async function freeze(repo,op,a){
  if(op.type==='modo_rua.lista'&&await hash(op.payload)!==op.fingerprint)throw Error('Lista local divergente. Confira os dados salvos.');
@@ -64,6 +64,7 @@ export async function unload(progress=()=>{},expectedActor=''){
       summary.listas.push(result.record_id);
       summary.por_tipo.listas=summary.listas.length;
     }else if(op.type==='modo_rua.atendimento')summary.por_tipo.atendimentos=(summary.por_tipo.atendimentos||0)+1;
+    else if(op.type.startsWith('modo_rua.envio_'))summary.por_tipo.envios=(summary.por_tipo.envios||0)+1;
     else summary.por_tipo[{'modo_rua.pedido':'pedidos','modo_rua.recebimento':'recebimentos','modo_rua.checklist_entrega':'checklists'}[op.type]]++;}
     else{
      const text=result.erro||result.mensagem||'Resposta sem confirmação inequívoca. Registro preservado.';
