@@ -57,6 +57,9 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
         tab.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13})
 
     def fill(self, tab, selector, value):
+        if selector == '[name="unidade[]"]':
+            self.assertEqual(tab.evaluate('document.activeElement.value'), value)
+            return
         tab.evaluate('window.field=row.querySelector('+json.dumps(selector)+');field.focus();field.select();true')
         tab.evaluate('(async()=>{await new Promise(r=>setTimeout(r,60));return true})()')
         tab.call('Input.insertText', {'text': value})
@@ -82,11 +85,18 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
         self.total(tab, '88,00', 2)
         self.assertTrue(tab.evaluate('row.dataset.itemProvisorio === "1"'))
 
-    def capture_save(self, tab):
-        # Observe the actual form submission after application submit handlers.
-        tab.evaluate('window.saved=null;document.getElementById("formCompra").addEventListener("submit",e=>{e.preventDefault();window.saved=Array.from(new FormData(e.target).entries())});document.getElementById("btnSalvarRascunhoCompra").click();true')
-        tab.wait('window.saved !== null')
-        return tab.evaluate('saved.filter(([k])=>k==="produto_id[]").map(([,v])=>v)')
+    def assert_pending_blocked(self, tab, button):
+        tab.evaluate("""
+          window.envios = 0;
+          document.getElementById('formCompra').addEventListener('submit', e => {
+            e.preventDefault(); envios++;
+          });
+          document.getElementById('%s').click();
+        """ % button)
+        self.assertEqual(tab.evaluate('envios'), 0)
+        self.assertIn('Abacate', tab.evaluate('document.getElementById("erroSalvarPreRevisaoCompra").innerText'))
+        self.assertEqual(tab.evaluate('row.querySelector(".valor-total-item").textContent'), '')
+        self.total(tab, '88,00', 2)
 
     def exercise(self, width, button=False):
         mobile = width < 860
@@ -98,8 +108,7 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
                 self.add(tab, mobile)
                 # A provisional cost change must never enter price review.
                 tab.evaluate('row.querySelector(".campo-preco-unitario-compra").value="9,00";row.querySelector(".campo-preco-unitario-compra").dispatchEvent(new Event("input",{bubbles:true}));true')
-                ids = self.capture_save(tab)
-                self.assertEqual(ids, [str(p.pk) for p in self.products[:2]])
+                self.assert_pending_blocked(tab, 'btnSalvarRascunhoCompra')
                 self.assertFalse(tab.evaluate('document.getElementById("modalConferenciaPrecosCompra").classList.contains("visivel")'))
                 # Reload resets only this disposable browser page.
                 tab.evaluate('window.reloadingTest=true');tab.call('Page.reload');tab.wait('!window.reloadingTest && typeof compraCriarLinhaItem === "function"')
@@ -146,6 +155,74 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
     def test_desktop_confirmation_edit_cancel_and_payload(self):
         self.exercise(1280)
 
+    def test_notebook_enter_segue_catalogo_sem_recomecar(self):
+        for tamanho in (200, 300, 600):
+            Produto.objects.create(nome=f'Z Cola {tamanho} Ml', preco_compra=5, preco_vista=7,
+                                   preco_prazo=8, quantidade=10, unidade_compra='UN')
+        with TemporaryDirectory(prefix='compra-enter-', ignore_cleanup_errors=True) as profile:
+            chrome = Chrome(CHROME, profile).start()
+            try:
+                tab = self.open(chrome, 1366)
+                tab.call('Page.navigate', {'url': self.live_server_url + reverse('estoque:compras_nova')})
+                tab.wait("location.pathname.endsWith('/nova/') && document.readyState==='complete'")
+                tab.evaluate("""(async()=>{
+                  await new Promise(resolve=>setTimeout(resolve,250));
+                  window.ultima=()=>document.querySelector('#tabelaItensCompra tbody .linha-item:last-child');
+                  window.row=ultima();
+                  window.valor=()=>[valorCobradoCompra.value,document.querySelector('[name=compra_parcela_valor_1]').value];
+                })()""")
+                for numero, (tamanho, seguinte) in enumerate([(300,600), (200,600), (600,None)], 1):
+                    tab.evaluate('window.row=ultima();true')
+                    if numero < 3:
+                        self.fill(tab, '.produto-busca', f'Z Cola {tamanho}')
+                    self.enter(tab)
+                    tab.wait("document.activeElement===row.querySelector('[name=\"quantidade[]\"]')")
+                    self.assertEqual(tab.evaluate("row.querySelector('.produto-busca').value"), f'Z Cola {tamanho} Ml')
+                    self.assertEqual(tab.evaluate("row.querySelector('.valor-total-item').textContent"), '')
+                    self.total(tab, f'{5*(numero-1)},00', numero-1)
+                    if numero == 3:
+                        tab.evaluate("btnSalvarCompra.click()")
+                        self.assertIn('Z Cola 600', tab.evaluate('erroSalvarPreRevisaoCompra.innerText'))
+                        self.enter(tab)
+                    self.enter(tab)
+                    self.assertEqual(tab.evaluate('document.activeElement.name'), 'unidade[]')
+                    self.enter(tab)
+                    self.assertTrue(tab.evaluate("document.activeElement===row.querySelector('.campo-preco-unitario-compra')"))
+                    self.enter(tab)
+                    self.total(tab, f'{5*numero},00', numero)
+                    self.assertEqual(tab.evaluate('valor()'), [f'{5*numero},00']*2)
+                    self.assertEqual(tab.evaluate("row.querySelector('.valor-total-item').innerText.split('$').pop().trim()"), '5,00')
+                    self.assertTrue(tab.evaluate("document.activeElement===ultima().querySelector('.produto-busca')"))
+                    self.assertEqual(tab.evaluate("document.activeElement.value"), f'Z Cola {seguinte} Ml' if seguinte else '')
+                    self.assertEqual(tab.evaluate("ultima().querySelector('.valor-total-item').textContent"), '')
+                self.assertTrue(tab.evaluate('erroSalvarPreRevisaoCompra.hidden'))
+                self.assertEqual(Compra.objects.count(), 1)
+            finally:
+                chrome.stop()
+
+    def test_sugestao_automatica_intocada_nao_entra_no_rascunho(self):
+        Produto.objects.create(nome='Banana', preco_compra=5, preco_vista=7,
+                               preco_prazo=8, quantidade=10, unidade_compra='KG')
+        with TemporaryDirectory(prefix='compra-sugestao-', ignore_cleanup_errors=True) as profile:
+            chrome = Chrome(CHROME, profile).start()
+            try:
+                tab = self.open(chrome, 1280)
+                self.add(tab, False)
+                self.enter(tab)
+                self.total(tab, '96,00', 3)
+                self.assertEqual(tab.evaluate("document.activeElement.value"), "Banana")
+                tab.evaluate("""
+                  window.saved=null;
+                  formCompra.addEventListener('submit', e=>{
+                    e.preventDefault();
+                    window.saved=new FormData(e.target).getAll('produto_id[]');
+                  });
+                  btnSalvarRascunhoCompra.click();
+                """)
+                self.assertEqual(tab.evaluate('saved'), [str(p.pk) for p in self.products])
+            finally:
+                chrome.stop()
+
     def test_mobile_confirmation_by_enter(self):
         self.exercise(390)
 
@@ -171,6 +248,7 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(tab.evaluate('row.querySelector(".campo-preco-unitario-compra").value'), '8,00')
                 self.assertEqual(tab.evaluate('document.querySelector(\'#tabelaItensCompra [name="observacao_item[]"]\').value'), 'Preservar Produto A')
                 self.assertIsNone(tab.evaluate('sessionStorage.getItem("compraNovaRascunhoProdutoRapido")'))
+                self.assert_pending_blocked(tab, 'btnSalvarCompra')
                 tab.evaluate('row.querySelector(".campo-preco-unitario-compra").focus();true')
                 self.enter(tab)
                 self.total(tab, '96,00', 3)
@@ -193,10 +271,7 @@ class CompraConfirmacaoBrowserTests(StaticLiveServerTestCase):
                     self.fill(tab, '.campo-preco-unitario-compra', '9,00')
                     # If provisional rows entered the review, this cost divergence
                     # would prevent submission and open the price-review modal.
-                    tab.evaluate('window.payment=document.querySelector(\'[name="tipo_pagamento"]\');payment.value="aprazo";payment.dispatchEvent(new Event("change",{bubbles:true}));document.querySelector(\'[name="data_vencimento"]\').value="2027-12-01";window.finalPayload=null;document.getElementById("formCompra").addEventListener("submit",e=>{window.prevented=e.defaultPrevented;e.preventDefault();window.finalPayload=Array.from(new FormData(e.target).entries())});document.getElementById("btnSalvarCompra").click();true')
-                    tab.wait('window.finalPayload !== null')
-                    self.assertFalse(tab.evaluate('prevented'))
-                    self.assertEqual(tab.evaluate('finalPayload.filter(([k])=>k==="produto_id[]").map(([,v])=>v)'), [str(p.pk) for p in self.products[:2]])
+                    self.assert_pending_blocked(tab, 'btnSalvarCompra')
                     self.assertFalse(tab.evaluate('document.getElementById("modalConferenciaPrecosCompra").classList.contains("visivel")'))
                 finally:
                     chrome.stop()

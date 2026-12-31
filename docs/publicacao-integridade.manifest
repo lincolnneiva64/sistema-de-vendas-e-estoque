@@ -1,12 +1,8 @@
 {
-  "published_commit": "3d0949ada021ec15ceda10355c38c0333dfa9038",
+  "published_commit": "99a38a5ec47c4f96d32f1b028be36fc3d4daaf5e",
   "reviewed_changes": {
-    "estoque/services/dot/__init__.py": "8704353c2066a9eced3e175106d6f9ead85be3902852121a1b94baeab174908b",
-    "estoque/services/dot/comercial.py": "c7f1ab2b4eb652892ea3251f5e48a3737b430379d7a8f654789f3901b3e98cab",
-    "estoque/services/dot/pacote.py": "e93b3849a10c4eb5d55f377fb008e04e47632eac5e206c04c30ff5ab7d4d1137",
-    "estoque/templates/estoque/relatorios/dot.html": "8f9073972c1b0942e0a779fcf90d9d522481719d05f79286078ecec0bf78c656",
-    "estoque/tests_dot_gerencial.py": "04af453adace164c0d47c6c29f5ac9d183f831f8cdc6721794108eb60c4d3628",
-    "tools/publicacao_integridade.py": "ab76f294d1e03084e38d85faacf4f2d8a0be9a0956db5950e634d4afd0bb93d3",
-    "tools/testes_obrigatorios.txt": "624e843f19b7ec4a62332d63337dbf658308f2078ff8d1916f119e73b8137ef3"
+    "estoque/templates/estoque/compras_nova.html": "d7c2d3453de687cb39930cd693baef5a7188852d195ec75d1935fa279ea5155f",
+    "estoque/tests_compra_confirmacao_browser.py": "9a63ae10ddef473dc20997aca0828434730601aee2c2cc48904a2c8c8e83f303",
+    "estoque/tests_compra_valor_automatico_browser.py": "6b8a54ce1f6fe704b989237124544435530a721d634bcda0a0e2854aba85f34c"
   }
 }

@@ -3166,7 +3166,7 @@
                 <input type="hidden" name="preco_unitario[]" value="{{ linha.preco_unitario }}">
                 <input type="text" class="campo-preco-unitario-compra" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="{{ linha.preco_unitario }}" placeholder="0,00">
               </td>
-              <td data-label="Total do item" class="valor-total-item">R$ 0,00</td>
+              <td data-label="Total do item" class="valor-total-item"></td>
               <td data-label="Acao">
                 <div class="item-mobile-acoes item-mobile-acoes-principais">
                   <button type="button" class="compras-btn compras-btn-secondary compras-mobile-inline-only btn-editar-item-mobile">Editar</button>
@@ -4116,6 +4116,7 @@
 
   function confirmarItemProvisorio(linha) {
     if (!itemProvisorio(linha)) return;
+    limparAvisoItemPendente(linha);
     delete linha.dataset.itemProvisorio;
     delete linha.dataset.pendenteManual;
     recalcular();
@@ -4342,9 +4343,8 @@
       const quantidade = numero(linha.querySelector('[name="quantidade[]"]').value);
       sincronizarPrecoUnitarioLinha(linha);
       const preco = numero(campoPrecoUnitario(linha).value);
-      // Compatibilidade com testes de renderizacao mobile: const subtotal = quantidade * preco;
-      const subtotal = itemProvisorio(linha) ? 0 : quantidade * preco;
-      linha.querySelector(".valor-total-item").textContent = moeda(subtotal);
+      const subtotal = quantidade * preco;
+      linha.querySelector(".valor-total-item").textContent = itemProvisorio(linha) ? "" : moeda(subtotal);
     });
     tabela.querySelectorAll("tbody .linha-item").forEach((linha) => {
       if (itemProvisorio(linha)) return;
@@ -4398,8 +4398,11 @@
     valorCobradoCompra.dataset.valorEditado = "1";
     {% endif %}
     valorCobradoCompra.addEventListener("input", function() {
-      valorCobradoCompra.dataset.valorEditado = "1";
-      valorCobradoCompra.dataset.valorAlteradoNestaEdicao = "1";
+      // O resumo dos boletos também emite input, com o campo bloqueado.
+      if (!valorCobradoCompra.readOnly) {
+        valorCobradoCompra.dataset.valorEditado = "1";
+        valorCobradoCompra.dataset.valorAlteradoNestaEdicao = "1";
+      }
       recalcular();
     });
     valorCobradoCompra.addEventListener("blur", function() {
@@ -4495,15 +4498,17 @@
   }
 
   function proximaOpcaoProduto(linha, produtoIdAtual) {
-    const opcoes = opcoesProduto(linha).filter(function(opt) {
-      return !produtoJaUsadoEmOutraLinha(opt.value, linha);
-    });
-    if (!opcoes.length) return null;
-
-    const indiceAtual = opcoes.findIndex((opt) => opt.value === String(produtoIdAtual || ""));
-    const proximoIndice = indiceAtual >= 0 ? indiceAtual + 1 : 0;
-
-    return opcoes[proximoIndice] || null;
+    // Localizar o item antes de pular os já lançados, inclusive o próprio.
+    const opcoes = opcoesProduto(linha);
+    const indiceAtual = opcoes.findIndex(opt => opt.value === produtoIdAtual);
+    const usados = new Set(Array.from(
+      tabela.querySelectorAll('tbody .linha-item:not([data-item-provisorio="1"])'),
+      produtoIdDaLinhaCompra
+    ));
+    for (let i = indiceAtual + 1; i < opcoes.length; i++) {
+      if (!usados.has(opcoes[i].value)) return opcoes[i];
+    }
+    return null;
   }
 
   function formatarMoedaHistorico(valor) {
@@ -4814,7 +4819,7 @@
     validarUnidadeCompra(linha);
     campoPrecoUnitario(linha).value = "0,00";
     sincronizarPrecoUnitarioLinha(linha);
-    linha.querySelector(".valor-total-item").textContent = "R$ 0,00";
+    linha.querySelector(".valor-total-item").textContent = "";
     marcarItemProvisorio(linha);
     delete linha.dataset.conferido;
     limparHistoricoProduto(linha);
@@ -4956,6 +4961,7 @@
   function executarRemocaoLinhaItem(linha) {
     if (compraRascunhoBloqueado()) return;
     if (!linha) return;
+    limparAvisoItemPendente(linha);
     cancelarEdicaoItemMobile(linha);
 
     if (compraMobile() && linhaNoFormularioMobile(linha)) {
@@ -5069,11 +5075,7 @@
       }
     }
 
-    const produtoDestino = linhaDestino.querySelector('[name="produto_busca[]"]');
-    focarCampo(produtoDestino);
-    if (!compraMobile()) {
-      produtoDestino.select();
-    }
+    focarCampo(linhaDestino.querySelector('[name="produto_busca[]"]'));
   }
 
   function ligarLinha(linha) {
@@ -5096,17 +5098,11 @@
     produtoBusca.addEventListener("focus", function() {
       marcarLinhaAtiva(linha);
 
-      setTimeout(function() {
-        if (typeof produtoBusca.select === "function") {
-          produtoBusca.select();
-        }
-      }, 30);
-
       if (compraMobile()) {
         return;
       }
 
-      if (produtoBusca.value.trim()) {
+      if (produtoBusca.value.trim() || linha.previousElementSibling || linha.dataset.pendenteManual) {
         fecharSugestoes(linha);
       } else {
         const primeiraOpcao = opcoesProduto(linha)[0];
@@ -5233,6 +5229,7 @@
       }
 
       if (!listaAberta && produtoSelecionadoValido(linha)) {
+        if (itemProvisorio(linha)) linha.dataset.pendenteManual = "1";
         fecharSugestoes(linha);
         focarCampo(quantidade);
         return;
@@ -6412,11 +6409,23 @@
     validarUnidadesCompra(true);
   }, true);
 
+  let avisoItemPendente = null;
+
+  function limparAvisoItemPendente(linha) {
+    if (avisoItemPendente?.linha !== linha) return;
+    const erro = document.getElementById('erroSalvarPreRevisaoCompra');
+    if (erro?.textContent === avisoItemPendente.mensagem) erro.hidden = true;
+    avisoItemPendente = null;
+  }
+
   function validarItensManuaisPendentes() {
     const linha = Array.from(document.querySelectorAll(".linha-item")).find(item =>
       itemProvisorio(item) && item.dataset.pendenteManual === "1");
     if (!linha) return true;
-    mostrarErroCompra(`${nomeProdutoLinha(linha)}: confirme em Concluir item${compraMobile() ? "" : " (+ Adicionar item no computador)"} antes de salvar a compra.`);
+    const acao = compraMobile() ? "toque em Concluir item" : "pressione Enter no preço ou clique em + Adicionar item";
+    const mensagem = `${nomeProdutoLinha(linha)}: ${acao} antes de salvar a compra.`;
+    avisoItemPendente = {linha, mensagem};
+    mostrarErroCompra(mensagem);
     linha.scrollIntoView({behavior: "smooth", block: "center"});
     focarCampo(linha.querySelector('[name="produto_busca[]"]'));
     return false;
@@ -7084,6 +7093,7 @@
   const compraDiferencaBoletos = document.getElementById("compraDiferencaBoletos");
   const compraDiferencaBoletosChip = document.getElementById("compraDiferencaBoletosChip");
   const valorCobradoCompraBoletos = document.getElementById("valorCobradoCompra");
+  const compraManualNova = {% if not compra and not lista_origem_compra and not form_compra_preservado %}true{% else %}false{% endif %};
   const primeiroProduto = form.querySelector('[name="produto_busca[]"]');
   let fornecedorAtivo = -1;
   let bloquearAberturaInicialFornecedor = false;
@@ -7308,17 +7318,25 @@
 
   function atualizarResumoBoletosCompra() {
     if (!painelBoletosCompra || !pagamentoAPrazo()) return;
+    const totalProdutos = centavosCompraBoletos(document.getElementById('totalCompra')?.textContent);
+    if (compraManualNova && compraFormaCobrancaNota.value === "boleto_unico" &&
+        !valorCobradoCompraBoletos.dataset.valorEditado) {
+      const boleto = compraListaBoletos.querySelector('[name="compra_parcela_valor_1"]');
+      const sugerido = valorCampoCompraBoletos(totalProdutos);
+      if (boleto && boleto.value !== sugerido) boleto.value = sugerido;
+    }
     const soma = boletosAtuaisCompra().reduce(function(total, parcela) {
       return total + centavosCompraBoletos(parcela.valor);
     }, 0);
-    const totalProdutos = centavosCompraBoletos(document.getElementById('totalCompra')?.textContent);
     const diferenca = soma - totalProdutos;
     const valorCalculado = valorCampoCompraBoletos(soma);
     if (compraValorNotaBoleto) compraValorNotaBoleto.value = valorCalculado;
     if (valorCobradoCompraBoletos) {
       valorCobradoCompraBoletos.readOnly = true;
-      valorCobradoCompraBoletos.dataset.valorEditado = '1';
-      valorCobradoCompraBoletos.dataset.valorAlteradoNestaEdicao = '1';
+      if (!compraManualNova) {
+        valorCobradoCompraBoletos.dataset.valorEditado = '1';
+        valorCobradoCompraBoletos.dataset.valorAlteradoNestaEdicao = '1';
+      }
       // O evento reutiliza o cálculo e o envio financeiro existentes. A igualdade
       // impede recursão quando o resumo recebe de volta o total atualizado.
       if (valorCobradoCompraBoletos.value !== valorCalculado) {
@@ -7351,6 +7369,12 @@
     }
     if (!ativo) return;
     const varios = compraFormaCobrancaNota && compraFormaCobrancaNota.value === "varios_boletos";
+    if (compraManualNova) {
+      // Suspender a sugestão enquanto há várias linhas não significa edição manual.
+      const estado = valorCobradoCompraBoletos.dataset;
+      if (varios && !estado.valorEditado) estado.valorEditado = "parcelas";
+      if (!varios && estado.valorEditado === "parcelas") delete estado.valorEditado;
+    }
     let quantidade = parseInt(compraQuantidadeBoletos ? compraQuantidadeBoletos.value : "1", 10) || 1;
     quantidade = varios ? Math.min(12, Math.max(2, quantidade)) : 1;
     if (compraQuantidadeBoletos) {
@@ -7602,6 +7626,10 @@
 
   if (tipoPagamento) {
     tipoPagamento.addEventListener("change", function() {
+      if (compraManualNova && pagamentoAPrazo() && compraFormaCobrancaNota.value === "boleto_unico") {
+        // Leva também o desconto ou acréscimo digitado à vista para o boleto.
+        compraListaBoletos.querySelector('[name="compra_parcela_valor_1"]').value = valorCobradoCompraBoletos.value;
+      }
       atualizarVencimentoCompra();
       atualizarBoletosCompra();
     });
@@ -7662,7 +7690,17 @@
   }
   if (compraListaBoletos) {
     compraListaBoletos.addEventListener("input", function(event) {
+      if (compraManualNova && event.target.name.startsWith("compra_parcela_valor_")) {
+        valorCobradoCompraBoletos.dataset.valorEditado = "1";
+      }
       atualizarResumoBoletosCompra();
+    });
+    compraListaBoletos.addEventListener("focusout", function(event) {
+      if (compraManualNova && compraFormaCobrancaNota.value === "boleto_unico" &&
+          event.target.name === "compra_parcela_valor_1" && !event.target.value.trim()) {
+        delete valorCobradoCompraBoletos.dataset.valorEditado;
+        atualizarResumoBoletosCompra();
+      }
     });
     compraListaBoletos.addEventListener("change", function(event) {
       atualizarResumoBoletosCompra();
@@ -7815,6 +7853,7 @@
       const observacaoItem = linha.querySelector('[name="observacao_item[]"]');
       const item = {
         provisorio: linha.dataset.itemProvisorio === "1",
+        pendenteManual: linha.dataset.pendenteManual === "1",
         item_edicao_id: linha.querySelector('[name="item_edicao_id[]"]')?.value || "",
         produto_busca: produtoBusca ? produtoBusca.value || "" : "",
         produto_id: produtoId ? produtoId.value || "" : "",
@@ -7916,6 +7955,8 @@
       // Rascunhos antigos nao registravam o estado: preservar os itens existentes.
       if (item.provisorio === true) linha.dataset.itemProvisorio = "1";
       else delete linha.dataset.itemProvisorio;
+      if (item.provisorio && item.pendenteManual) linha.dataset.pendenteManual = "1";
+      else delete linha.dataset.pendenteManual;
       const itemEdicaoId = linha.querySelector('[name="item_edicao_id[]"]');
       if (itemEdicaoId) itemEdicaoId.value = item.item_edicao_id || "";
       if (produtoBusca) produtoBusca.value = item.produto_busca || "";
