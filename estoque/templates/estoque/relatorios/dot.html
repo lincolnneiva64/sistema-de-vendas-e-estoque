@@ -48,9 +48,22 @@
     padrao: 'Inclui hoje e os 89 dias anteriores, com resumos do mês atual e dos 11 anteriores.',
     escolhido: 'Escolha as datas inicial e final. Os detalhes e resumos incluem as duas datas.'
   };
+  let periodoAnterior;
   function atualizar() {
+    const modulo = form.elements.modulo.value;
+    const listas = modulo === 'listas_compras';
+    if (listas && !periodoAnterior) {
+      periodoAnterior = form.elements.periodo.value;
+      form.elements.periodo.value = 'completo';
+    } else if (!listas && periodoAnterior) {
+      form.elements.periodo.value = periodoAnterior;
+      periodoAnterior = null;
+    }
+    form.elements.periodo.parentElement.hidden = listas;
     const periodo = form.elements.periodo.value;
-    document.getElementById('dot-periodo').textContent = textos[periodo] + ' Horário de Belém.';
+    const aviso = 'As listas de compras incluem todo o histórico, independentemente do período.';
+    document.getElementById('dot-periodo').textContent = (listas ? aviso :
+      textos[periodo] + (modulo === 'todos' ? ' ' + aviso : '')) + ' Horário de Belém.';
     for (const campo of [form.elements.inicio, form.elements.fim]) {
       campo.parentElement.hidden = campo.disabled = periodo !== 'escolhido';
       campo.required = !campo.disabled;
@@ -66,6 +79,7 @@
     status.scrollIntoView({block:'nearest'});
   }
   form.elements.periodo.addEventListener('change', atualizar);
+  form.elements.modulo.addEventListener('change', atualizar);
   window.addEventListener('pageshow', atualizar);
   atualizar();
   form.addEventListener('submit', async event => {

@@ -65,11 +65,11 @@ class Pacote:
         inicio = self.mensal if mensal else self.inicio
         return qs.filter(**{campo+'__lte':self.fim, **({campo+'__gte':inicio} if inicio else {})})
 
-    def tabela(self, nome, colunas, linhas, descricao):
+    def tabela(self, nome, colunas, linhas, descricao, *, incluir_cadastros=True):
         campos = colunas.split()
         refs = [(campos.index(k), ids) for k,ids in (
             ('cliente_id',self.clientes),('produto_id',self.produtos),('fornecedor_id',self.fornecedores)
-        ) if k in campos]
+        ) if incluir_cadastros and k in campos]
         n = 0
         with self.zip.open(nome+'.csv','w',force_zip64=True) as binario:
             with TextIOWrapper(binario, encoding='utf-8-sig',newline='') as texto:
@@ -116,7 +116,7 @@ class Pacote:
             self.detalhes('fornecedores',m.Fornecedor.objects.filter(pk__in=self.fornecedores),
                 'fornecedor_id=id codigo_legado nome nome_fantasia ativo','Identificação atual do fornecedor.')
 
-    def guia(self, modulos):
+    def guia(self, modulos, *, listas=False):
         texto = f"""DOT GERENCIAL 1.0 | Dados privados de uso administrativo
 Geração em Belém {self.agora.isoformat(timespec='seconds')}
 Módulos — {', '.join(modulos)}
@@ -151,7 +151,28 @@ tipo identifica a natureza, origem identifica a rotina. *_snapshot é um valor r
 ativo e excluido são indicadores de cadastro. True significa sim e False significa não. Não agrupe IDs diferentes pela semelhança de nomes.
 A projeção supõe liquidação integral nas datas de vencimento. Não é garantia de recebimento nem compromisso bancário.
 
-ARQUIVOS E COLUNAS
 """
+        if listas:
+            texto += f"""LISTAS DE COMPRAS | Atualização em Belém {self.agora.isoformat(timespec='seconds')}
+Use sempre a exportação mais recente das listas pela data e hora de geração, independentemente da ordem de envio.
+Ao receber um pacote individual, substitua somente o módulo Listas de compras inteiro. Preserve os demais dados gerenciais.
+Nunca some listas de exportações diferentes. Informe a data e hora da última atualização das listas quando consultada.
+O módulo é integral, inclusive para listas antigas e canceladas, independentemente do período. Os nomes estão nas próprias
+tabelas listas_compras*, mesmo sem cadastros auxiliares. Por privacidade, somente a existência de observações é indicada.
+Relacione pelo lista_id. Para consultas por nome, confira fornecedor, data e número. Os nomes vêm do cadastro atual.
+Use situacao_operacional para as pendências. Apenas ativa entra na fila. Exclua finalizadas, canceladas e convertidas em compras,
+mesmo quando status_cadastral for aberta ou enviada. Uma compra cancelada não encerra sozinha a lista.
+Convertida indica um vínculo válido. Confira status_compra, pois um rascunho ainda não é uma compra finalizada.
+Planejamento não é despesa realizada. Preserve os preços, subtotais e totais registrados. Não recalcule nem some unidades diferentes.
+Os itens planejados estão em listas_compras_itens. Unidade de origem cadastro é uma referência atual.
+Coleta pego significa separado. Somente pendente indica pendência de coleta. Sem controle, não iniciada, removido ou
+sem registro não significam produto pendente. Quantidade recebida vazia não significa zero. Consulte a conferência separadamente.
+Use listas_compras_realizadas para os itens efetivamente comprados nas notas finalizadas válidas, inclusive extras.
+Compare por lista_id e produto_id identificado, preservando unidades. Não deduza compra por coleta ou conferência.
+Essas linhas repetem itens de compras_itens quando presentes. Nunca some as duas fontes nem trate uma nota como pagamento.
+O horário de geração prevalece sobre atualizado_em, que pode não refletir a última movimentação da coleta.
+
+"""
+        texto += 'ARQUIVOS E COLUNAS\n'
         self.zip.writestr('GUIA.txt',texto+'\n\n'.join(self.indice)+'\n')
 

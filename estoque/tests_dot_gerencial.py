@@ -57,6 +57,71 @@ class Dot(TransactionTestCase):
             self.assertNotIn(segredo,conteudo)
         self.assertEqual(celula('  +abc'),"'  +abc")
 
+    def test_listas_integrais_vinculos_coleta_e_privacidade(self):
+        dia = self.hoje - timedelta(days=400)
+        fornecedor = m.Fornecedor.objects.create(nome='Mercado 91981234567')
+        def lista(status, coleta=None):
+            return m.ListaCompraFornecedor.objects.create(fornecedor=fornecedor, data_lista=dia,
+                data_inicio_periodo=dia, data_fim_periodo=dia, status=status, coleta_mobile=coleta,
+                observacao='Rua privada', checklist_externa_token_hash='token-privado', total_lista='17.33')
+        ativa = lista('aberta', {})
+        cancelada = lista('cancelada')
+        antiga = lista('enviada')
+        encerrada = lista('finalizada')
+        vinculada = lista('aberta', {'iniciada': True, 'itens': {str(self.prod.pk): 'pego'}})
+        for l in (ativa, cancelada, antiga, encerrada, vinculada):
+            m.ItemListaCompraFornecedor.objects.create(lista=l, produto=self.prod, unidade='CX',
+                preco_compra='9.00', preco_unitario='0.75', quantidade_final=2, total='17.33',
+                quantidade_recebida=1, status_conferencia='faltou', observacao_conferencia='Rua privada')
+        def nota(**kwargs):
+            return m.Compra.objects.create(data_compra=dia, fornecedor=fornecedor, **kwargs)
+        nota(lista_fornecedor=ativa, status='cancelada', cancelada=True)
+        real = nota(lista_fornecedor=vinculada, status='finalizada')
+        historica = nota(observacao=f'Gerada a partir da Lista de Compras #{antiga.pk}', status='finalizada')
+        rascunho = lista('aberta', {'iniciada':True,'itens':{str(self.prod.pk):'pendente'}})
+        incompleta = nota(lista_fornecedor=rascunho, status='rascunho')
+        m.ItemListaCompraFornecedor.objects.create(lista=rascunho,produto=self.prod,quantidade_final=1)
+        for compra in (real, incompleta):
+            m.ItemCompra.objects.create(compra=compra,produto=self.prod,quantidade=3,unidade='CX',
+                                        preco_unitario=8,valor_total=24)
+        m.ItemCompra.objects.create(compra=real,produto=None,quantidade=1,unidade='UN',preco_unitario=1,valor_total=1)
+        z = self.baixar('listas_compras','completo')
+        self.assertEqual(set(z.namelist()),{'GUIA.txt','listas_compras.csv','listas_compras_itens.csv',
+                                             'listas_compras_realizadas.csv'})
+        completo = self.baixar()
+        for nome in ('listas_compras','listas_compras_itens','listas_compras_realizadas'):
+            def dados(arquivo):
+                return [{k:v for k,v in r.items() if k!='gerado_em'} for r in linhas(arquivo,nome)]
+            self.assertEqual(dados(z),dados(completo))
+        guia = z.read('GUIA.txt').decode()
+        for frase in ('mais recente','substitua somente','Nunca some listas','data e hora','despesa realizada',
+                      'canceladas e convertidas','não significam produto pendente'):
+            self.assertIn(frase,guia)
+        for segredo in (b'Rua privada',b'91981234567',b'token-privado'):
+            self.assertNotIn(segredo,b''.join(z.read(n) for n in z.namelist()))
+        cab = {int(r['lista_id']):r for r in linhas(z,'listas_compras')}
+        self.assertEqual(len(cab),6)
+        self.assertIn(cab[ativa.pk]['gerado_em'],guia)
+        self.assertEqual(cab[ativa.pk]['situacao_operacional'],'ativa')
+        self.assertEqual(cab[ativa.pk]['compra_id'],'')
+        self.assertEqual(cab[antiga.pk]['compra_id'],str(historica.pk))
+        self.assertEqual(cab[encerrada.pk]['situacao_operacional'],'finalizada')
+        self.assertEqual(cab[cancelada.pk]['situacao_operacional'],'cancelada')
+        self.assertEqual(cab[vinculada.pk]['situacao_operacional'],'convertida')
+        self.assertEqual(cab[vinculada.pk]['status_cadastral'],'aberta')
+        self.assertEqual(cab[rascunho.pk]['status_compra'],'rascunho')
+        plano = {int(r['lista_id']):r for r in linhas(z,'listas_compras_itens')}
+        self.assertEqual([plano[l.pk]['situacao_coleta'] for l in (ativa,antiga,vinculada,rascunho)],
+                         ['nao_iniciada','sem_controle','pego','pendente'])
+        self.assertEqual(plano[vinculada.pk]['subtotal'],'17.33')
+        self.assertEqual(plano[vinculada.pk]['quantidade_recebida'],'1.000')
+        self.assertEqual(plano[vinculada.pk]['produto_nome'],self.prod.nome)
+        itens = linhas(z,'listas_compras_realizadas')
+        self.assertEqual(len(itens),2)
+        self.assertEqual({r['compra_id'] for r in itens},{str(real.pk)})
+        self.assertEqual(itens[0]['quantidade'],'3.000')
+        self.assertNotIn('listas_compras.csv', self.baixar('compras').namelist())
+
     def test_filtros(self):
         self.assertEqual(limites(date(2026,1,2),'padrao')[2],date(2025,2,1))
         self.assertEqual(self.client.get(self.url,{'modulo':'todos','periodo':'escolhido'}).status_code,400)
@@ -123,6 +188,13 @@ class Tela(StaticLiveServerTestCase):
                         return f.elements.modulo.value==='todos' && f.elements.periodo.value==='completo'
                           && document.querySelector('#dot-periodo').innerText.includes('todo o histórico');
                     })()'''))
+                    self.assertTrue(tab.evaluate("""(() => {
+                        const f=document.querySelector('#dot');
+                        f.elements.modulo.value='listas_compras';f.elements.modulo.dispatchEvent(new Event('change'));
+                        const ok=f.elements.periodo.parentElement.hidden && new FormData(f).get('modulo')==='listas_compras';
+                        f.elements.modulo.value='todos';f.elements.modulo.dispatchEvent(new Event('change'));
+                        return ok && !f.elements.periodo.parentElement.hidden;
+                    })()"""))
                     for destino in ('vendas','home'):
                         self.assertTrue(tab.evaluate(f'''!!document.querySelector('a[href="{reverse("estoque:"+destino)}"]')'''))
                     tab.evaluate('''window.originalFetch=fetch;window.envios=0;

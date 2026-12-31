@@ -12,6 +12,7 @@ from .pacote import Pacote, DIA
 MODULOS = {
     'vendas': ('Vendas por cliente e produto', comercial.vendas),
     'compras': ('Compras e fornecedores', comercial.compras),
+    'listas_compras': ('Listas de compras', comercial.listas_compras),
     'faturamento': ('Faturamento', comercial.faturamento),
     'estoque': ('Estoque e movimentos', operacao.estoque),
     'pedidos': ('Pedidos e demanda não atendida', operacao.pedidos),
@@ -60,7 +61,7 @@ def gerar(modulo, periodo, inicio=None, fim=None):
                     MODULOS[chave][1](pacote)
                     tempos[chave] = round((perf_counter()-t)*1000)
                 pacote.cadastros()
-                pacote.guia([MODULOS[k][0] for k in selecionar])
+                pacote.guia([MODULOS[k][0] for k in selecionar], listas='listas_compras' in selecionar)
         arquivo.seek(0)
         return arquivo, instante, tempos
     except BaseException:
