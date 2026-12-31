@@ -268,13 +268,22 @@ async function atualizar(){
         }
     }
     const id=new URLSearchParams(location.search).get('rua_recebido');
-    const doc=docs.find(d=>recibo(d.op)&&d.op.operation_id===id);
     const box=$('rua-recebimento-feedback');
-    if(doc && box && $('rua-envio-recibo')){
+    const doc=docs.find(d=>recibo(d.op)&&d.op.operation_id===id&&d.op.aggregate_id===box?.dataset.cliente);
+    if(doc && box?.dataset.operacao===id && $('rua-envio-recibo')){
         if(!$('btn-copiar-comprovante-whatsapp')){
-            box.append(document.createElement('br'),$('rua-envio-recibo').content.cloneNode(true));
-            const link=elemento('a','Recibos e checklists pendentes');link.href=diretorio;
-            box.append(' ',link);
+            const link=elemento('a','Recibos e checklists pendentes','rc-pendentes-rua');link.href=diretorio;
+            const btn=$('rua-envio-recibo').content.querySelector('button').cloneNode(true);
+            btn.classList.add('rc-btn');
+            btn.hidden=box.hidden;
+            btn.dataset.operacao=id;
+            btn.tabIndex=4;
+            box.before(btn);
+            box.after(link);
+            if(!btn.hidden){
+                btn.focus({preventScroll:true});
+                btn.scrollIntoView({block:'nearest'});
+            }
         }
         const btn=$('btn-copiar-comprovante-whatsapp');
         btn.textContent=doc.enviado?'Reenviar recibo':'Enviar recibo pelo WhatsApp';
@@ -282,6 +291,11 @@ async function atualizar(){
     }
 }
 if(carga){
+    document.addEventListener('click',event=>{
+        const btn=event.target.closest('.rc-historico button[data-recibo-local]');
+        if(btn)abrir(btn.dataset.reciboLocal,btn);
+    });
+    document.addEventListener('rua:recibo-salvo',atualizar);
     $('recibosFiltros')?.addEventListener('submit',e=>{e.preventDefault();atualizar();});
     window.addEventListener('pageshow',e=>{if(e.persisted)atualizar();});
     window.addEventListener('focus',()=>{if(!$('rua-documento'))atualizar();});

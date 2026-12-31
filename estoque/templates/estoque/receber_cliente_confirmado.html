@@ -515,6 +515,7 @@
     box-shadow: 0 0 0 1px #dbeafe, 0 5px 14px rgba(15, 23, 42, 0.05);
   }
   .rcp-page .rcp-actions-panel .rcp-section-title { color: #123a65; font-weight: 950; }
+  #novoRecebimentoCliente { display: block; text-align: center; padding: 9px; font-size: .9rem; }
 </style>
 
 <main
@@ -574,11 +575,11 @@
 
     <section class="rcp-panel rcp-actions-panel" id="acoes-recibo-recebimento">
       <div class="rcp-panel-body">
-        {% if operacao.status_recibo == "pendente" %}
+        {% if operacao.status_recibo == "pendente" or operacao.status_recibo == "enviado" %}
         <div class="rcp-receipt-actions" id="acoes-envio-recibo">
         <h2 class="rcp-section-title">Ações do recibo</h2>
         <div class="rcp-actions">
-          <p class="rcp-recibo-orientacao" id="recibo-orientacao-envio">Confira o comprovante, envie ao cliente e confirme quando o envio estiver concluído.</p>
+          <p class="rcp-recibo-orientacao" id="recibo-orientacao-envio">{% if operacao.status_recibo == "enviado" %}Envio já confirmado.{% else %}Confira o comprovante, envie ao cliente e confirme quando o envio estiver concluído.{% endif %}</p>
           <a class="rcp-btn secondary" id="btn-ver-comprovante-visual" href="{{ comprovante_imagem_url }}" target="_blank" rel="noopener">Ver comprovante detalhado</a>
           {% include 'estoque/includes/botao_envio_recibo.html' %}
           <p class="rcp-recibo-status" id="copiar-comprovante-status" role="status" aria-live="polite" hidden></p>
@@ -586,11 +587,16 @@
             <summary>Alternativa manual</summary>
             <p>Use “Ver comprovante detalhado” para copiar a imagem com o botão direito ou salvá-la. Depois, abra o WhatsApp, cole com Ctrl+V ou anexe a imagem e envie.</p>
           {% if whatsapp_confirmacao.tem_whatsapp %}
+            {% if operacao.status_recibo == "pendente" %}
             <a class="rcp-btn whatsapp" id="btn-enviar-confirmacao-whatsapp" href="{{ whatsapp_confirmacao.url }}" target="_blank" rel="noopener">Abrir WhatsApp com mensagem</a>
+            {% else %}
+            <a class="rcp-btn whatsapp" href="{{ whatsapp_confirmacao.url }}" target="_blank" rel="noopener">Reabrir WhatsApp</a>
+            {% endif %}
           {% else %}
             <p class="rcp-recibo-status">Cliente sem WhatsApp cadastrado.</p>
           {% endif %}
           </details>
+          {% if operacao.status_recibo == "pendente" %}
           <button
             type="button"
             class="rcp-btn primary"
@@ -599,9 +605,13 @@
             data-operacao-id="{{ operacao.id }}"
           >{% if whatsapp_confirmacao.tem_whatsapp %}Confirmar recibo enviado{% else %}Confirmar recibo enviado por outro meio{% endif %}</button>
           <p class="rcp-recibo-status" id="confirmar-recibo-status" aria-live="polite" hidden>Depois de anexar e enviar a imagem no WhatsApp, confirme o envio aqui.</p>
+          {% endif %}
 
         </div>
         </div>
+        {% endif %}
+        {% if operacao.saldo_atual > 0 and not operacao.comprovante_dados.desfeito %}
+        <a href="{{ voltar_receber_url }}" id="novoRecebimentoCliente">Novo recebimento</a>
         {% endif %}
         <nav class="rcp-navigation" aria-label="Navegação após recebimento">
           <a class="rcp-btn secondary" id="btn-voltar-recebimento" href="{% url 'estoque:receber_cliente_escolher' %}">Voltar</a>
@@ -769,7 +779,7 @@
   </div>
 </main>
 
-{% if operacao.status_recibo == "pendente" %}
+{% if operacao.status_recibo == "pendente" or operacao.status_recibo == "enviado" %}
 <script src="{% static 'estoque/copia-imagem-whatsapp.js' %}?v=recibo-20261202"></script>
 <script>
 (function () {
@@ -825,7 +835,16 @@
         (innerHeight - cabecalho) * 0.30,
         innerHeight - cabecalho - alturaAcoes - 96
       ));
-      const destino = Math.max(0, scrollY + acoes.getBoundingClientRect().top - cabecalho - 12 - espacoContexto);
+      const enviar = document.getElementById("btn-copiar-comprovante-whatsapp");
+      let destino = Math.max(0, scrollY + acoes.getBoundingClientRect().top - cabecalho - 12 - espacoContexto);
+      if (enviar && Number.isFinite(intencao.topo) && intencao.recibo === Number("{{ operacao.pk }}")) {
+        {% if operacao.status_recibo == "pendente" %}
+        if (enviar.dataset.whatsappUrl && intencao.acao) enviar.textContent = intencao.acao;
+        {% endif %}
+        const topo = Math.max(cabecalho + 12, Math.min(intencao.topo, innerHeight - enviar.offsetHeight - 16));
+        destino = Math.max(0, scrollY + enviar.getBoundingClientRect().top - topo);
+        enviar.focus({preventScroll:true});
+      }
       const pagina = acoes.closest(".rcp-page");
       const rolagem = document.scrollingElement;
       if (pagina && rolagem) {
@@ -845,8 +864,9 @@
 <script>
 (function () {
   const page = document.querySelector(".rcp-page");
-  const btnWhatsapp = document.getElementById("btn-enviar-confirmacao-whatsapp");
   const btnCopiar = document.getElementById("btn-copiar-comprovante-whatsapp");
+  {% if operacao.status_recibo == "pendente" %}
+  const btnWhatsapp = document.getElementById("btn-enviar-confirmacao-whatsapp");
   const btnConfirmar = document.getElementById("btn-confirmar-recibo-enviado");
   const statusMensagem = document.getElementById("confirmar-recibo-status");
   const statusLabel = document.getElementById("statusReciboLabel");
@@ -952,23 +972,27 @@
     }
   }
 
+  btnCopiar?.addEventListener("whatsapp-aberto", revelarConfirmacao);
+  btnWhatsapp?.addEventListener("click", revelarConfirmacao);
+  btnConfirmar?.addEventListener("click", confirmarRecibo);
+  {% endif %}
   if (btnCopiar && window.CopiaImagemWhatsapp) {
     const copia = window.CopiaImagemWhatsapp.vincular({
       botao: btnCopiar,
       aviso: document.getElementById("copiar-comprovante-status"),
-      ativo: () => page?.dataset.statusRecibo === "pendente",
-      botaoWhatsapp: "Abrir WhatsApp com mensagem",
+      ativo: () => ["pendente", "enviado"].includes(page?.dataset.statusRecibo),
+      {% if whatsapp_confirmacao.tem_whatsapp %}
+      botaoWhatsapp: "{% if operacao.status_recibo == 'pendente' %}Abrir WhatsApp com mensagem{% else %}Reabrir WhatsApp{% endif %}",
+      {% endif %}
       manual: () => {
         document.getElementById("alternativa-manual-comprovante").open = true;
         return 'Use “Ver comprovante detalhado” para copiar ou salvar a imagem e a alternativa manual para abrir o WhatsApp e enviar.';
       },
     });
     copia.preparar({imagem: btnCopiar.dataset.imagemUrl, whatsapp: btnCopiar.dataset.whatsappUrl});
-    btnCopiar.textContent = btnCopiar.dataset.whatsappUrl ? "Copiar comprovante e abrir WhatsApp" : "Copiar comprovante";
-    btnCopiar.addEventListener("whatsapp-aberto", revelarConfirmacao);
+    btnCopiar.textContent = page?.dataset.statusRecibo === "enviado" ? "Reenviar recibo" :
+      (btnCopiar.dataset.whatsappUrl ? "Copiar comprovante e abrir WhatsApp" : "Copiar comprovante");
   }
-  btnWhatsapp?.addEventListener("click", revelarConfirmacao);
-  btnConfirmar?.addEventListener("click", confirmarRecibo);
 })();
 </script>
 {% endif %}

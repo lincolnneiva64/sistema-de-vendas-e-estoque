@@ -23,6 +23,7 @@ window.protegerRecebimentoOnline = function (form, confirmar, sinal, calcularPre
     confirmar.setAttribute("aria-busy", String(ocupado));
   }
   function bloquear() {
+    form.dataset.recebimentoPendente = "1";
     for (const campo of form.elements) {
       if (!campo.disabled && campo !== verificar && campo.type !== "hidden") {
         controles.add(campo);
@@ -32,6 +33,7 @@ window.protegerRecebimentoOnline = function (form, confirmar, sinal, calcularPre
     confirmar.textContent = "Verificando recebimento...";
   }
   function liberar(aviso) {
+    delete form.dataset.recebimentoPendente;
     for (const campo of controles) campo.disabled = false;
     controles.clear();
     confirmar.textContent = original;
@@ -117,7 +119,8 @@ window.protegerRecebimentoOnline = function (form, confirmar, sinal, calcularPre
         mostrar("Recebimento confirmado com sucesso.", true);
         confirmar.textContent = "Recebimento confirmado";
         sessionStorage.setItem("receberClienteAcoesRecibo", JSON.stringify({
-          origem, criadoEm:Date.now(), chave, operacao:registro.id, recibo:resultado.recibo
+          origem, criadoEm:Date.now(), chave, operacao:registro.id, recibo:resultado.recibo,
+          topo:confirmar.getBoundingClientRect().top, acao:"Enviar recibo pelo WhatsApp"
         }));
         location.assign(resultado.url);
         return;

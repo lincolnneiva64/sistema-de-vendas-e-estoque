@@ -185,6 +185,40 @@ class NavegadorTests(Dados, StaticLiveServerTestCase):
         self.assertEqual(tab.evaluate('document.body.innerText.includes("ja existe um recebimento deste valor")'), repetido)
         tab.evaluate('document.querySelector("#receberClienteModalPrimary").click();true')
 
+    def test_valor_deliberado_calculadora_recibo_e_novo_pagamento(self):
+        self.cliente.whatsapp = '91999990000'
+        self.cliente.save(update_fields=['whatsapp'])
+        with TemporaryDirectory() as perfil:
+            chrome = Chrome(r'C:\Program Files\Google\Chrome\Application\chrome.exe', perfil).start()
+            try:
+                tab = self.abrir(chrome)
+                self.assertTrue(tab.evaluate("valorRecebidoCliente.value==='100,00' && !btnConfirmarRecebimentoCliente.disabled"))
+                for invalido in ['0,00', '-1', 'abc', '1,2,3', '0,001']:
+                    self.assertTrue(tab.evaluate(f"""valorRecebidoCliente.value='{invalido}';
+                        valorRecebidoCliente.dispatchEvent(new Event('input',{{bubbles:true}}));
+                        btnConfirmarRecebimentoCliente.disabled"""))
+                tab.evaluate("""calculadoraToggle.click();document.querySelector('[data-calc="7"]').click();
+                    calculadoraUsarValor.click();true""")
+                self.assertTrue(tab.evaluate("valorRecebidoCliente.value==='7,00' && !btnConfirmarRecebimentoCliente.disabled"))
+                tab.evaluate("""document.querySelector('input[name=dividas]').click();true""")
+                self.assertTrue(tab.evaluate("valorRecebidoCliente.readOnly && !btnConfirmarRecebimentoCliente.disabled"))
+                tab.evaluate("""document.querySelector('input[name=dividas]').click();true""")
+                self.assertTrue(tab.evaluate("!valorRecebidoCliente.value && btnConfirmarRecebimentoCliente.disabled"))
+                self.pagar(tab)
+                tab.wait('location.pathname.endsWith("/recebimento-confirmado/")')
+                tab.wait("!!document.getElementById('novoRecebimentoCliente')")
+                tab.wait("document.getElementById('btn-copiar-comprovante-whatsapp').textContent==='Enviar recibo pelo WhatsApp'")
+                self.assertFalse(tab.evaluate("!!document.getElementById('formReceberCliente')"))
+                tab.evaluate("window.dispatchEvent(new Event('focus'));novoRecebimentoCliente.click();true")
+                tab.wait("!!document.getElementById('valorRecebidoCliente') && document.readyState==='complete'")
+                self.assertTrue(tab.evaluate("valorRecebidoCliente.value==='90,00' && !btnConfirmarRecebimentoCliente.disabled"))
+                self.assertEqual(self.efeitos(), [1,1,1,0])
+                self.pagar(tab, repetido=True)
+                tab.wait('location.pathname.endsWith("/recebimento-confirmado/")')
+                self.assertEqual(self.efeitos(), [2,2,2,0])
+            finally:
+                chrome.stop()
+
     def test_perda_apos_commit_clique_duplo_e_pagamentos_iguais(self):
         with TemporaryDirectory() as perfil:
             chrome = Chrome(r'C:\Program Files\Google\Chrome\Application\chrome.exe', perfil).start()

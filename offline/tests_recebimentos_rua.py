@@ -54,7 +54,30 @@ class RecebimentosRuaBrowserTests(anteriores.Fixtures,StaticLiveServerTestCase):
       tab.evaluate('const c=document.querySelector('+json.dumps('input[name=dividas][value="conta:%s"]'%self.nova.pk)+');c.checked=true;c.dispatchEvent(new Event("change",{bubbles:true}));true')
       tab.wait('document.getElementById("valorRecebidoCliente").readOnly')
      else:tab.evaluate('document.getElementById("valorRecebidoCliente").value='+json.dumps(amount)+';document.getElementById("valorRecebidoCliente").dispatchEvent(new Event("input",{bubbles:true}));true')
-     tab.evaluate('document.getElementById("observacaoRecebimentoRua").value="Observação preservada";document.getElementById("formaPagamentoCliente").value="PIX";document.getElementById("btnConfirmarRecebimentoCliente").focus();document.getElementById("btnConfirmarRecebimentoCliente").click();true')
+     self.assertTrue(tab.evaluate('btnConfirmarRecebimentoCliente.disabled'))
+     if index==1:
+      self.assertTrue(tab.evaluate('enterValorRua.offsetWidth>0'))
+      tab.evaluate('enterValorRua.click();true')
+     else:
+      tab.evaluate('valorRecebidoCliente.focus();true')
+      for tipo in ('keyDown','keyUp'):
+       tab.call('Input.dispatchKeyEvent',{'type':tipo,'key':'Enter','code':'Enter','windowsVirtualKeyCode':13})
+     self.assertTrue(tab.evaluate('!btnConfirmarRecebimentoCliente.disabled && !receberClienteModalOverlay.classList.contains("visivel")'))
+     self.assertTrue(tab.evaluate('formaPagamentoModalOverlay.classList.contains("visivel") && document.activeElement.matches("[data-forma-pagamento].selecionada")'))
+     def tecla(key,code):
+      for tipo in ('keyDown','keyUp'):
+       tab.call('Input.dispatchKeyEvent',{'type':tipo,'key':key,'code':key,'windowsVirtualKeyCode':code})
+     if index==0:
+      for _ in range(tab.evaluate('document.querySelectorAll("[data-forma-pagamento]").length')):
+       if tab.evaluate('document.activeElement.dataset.formaPagamento==="PIX"'):break
+       tecla('ArrowDown',40)
+      tecla('Enter',13)
+     else:
+      tab.evaluate('document.querySelector("[data-forma-pagamento=PIX]").click();true')
+     self.assertEqual(tab.evaluate('[formaPagamentoCliente.value,document.activeElement.id,formaPagamentoModalOverlay.classList.contains("visivel")]'),['PIX','dataRecebimentoCliente',False])
+     tecla('Enter',13)
+     self.assertTrue(tab.evaluate('document.activeElement===btnConfirmarRecebimentoCliente && !receberClienteModalOverlay.classList.contains("visivel")'))
+     tab.evaluate('document.getElementById("observacaoRecebimentoRua").value="Observação preservada";btnConfirmarRecebimentoCliente.click();true')
      try:tab.wait('document.getElementById("receberClienteModalOverlay")?.classList.contains("visivel")')
      except AssertionError:self.fail(str(tab.evaluate('({path:location.href,body:document.body.textContent.slice(0,1800),error:sessionStorage.getItem("rua-test-error")})')))
      if index==0:

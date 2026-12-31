@@ -1581,6 +1581,46 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 .rc-consulta-conta p { margin-top: 4px; }
 </style>
 
+{% if rua_shell %}
+<style>
+  body:has(.receber-cliente-page) .rua-referencia { grid-column: 1 / -1; grid-row: 1; margin: 0; }
+  body:has(.receber-cliente-page) { grid-template-areas: "rua rua rua rua" "status horario session atalhos" "page page page page" "despesa despesa topo topo" "ambiente ambiente ambiente ambiente"; }
+  .receber-cliente-page .rc-confirmar-cliente-acoes { flex-direction: column; gap: 5px; min-width: 0; }
+  .rc-confirmar-cliente-acoes [hidden] { display: none !important; }
+  .rc-confirmar-cliente-acoes .rc-whatsapp-confirmacao-btn { color: white; background: #15803d; border-color: #15803d; }
+  .rc-confirmar-cliente-acoes .rc-pendentes-rua { display: block; text-align: center; padding: 6px 0; font-weight: 700; font-size: .85rem; }
+  #novoRecebimentoCliente { grid-column: 1 / -1; text-align: center; padding: 9px; font-size: .9rem; }
+  #btnConfirmarRecebimentoCliente:disabled { opacity: .6; cursor: not-allowed; }
+  #enterValorRua[hidden] { display: none; }
+  #btnConfirmarRecebimentoCliente[data-rua]:disabled {
+    background: #687280; border-color: #687280; color: white; opacity: 1;
+  }
+  #rua-recebimento-feedback { margin: 0; text-align: center; }
+  .receber-cliente-page .rc-dividas-lista label[hidden],
+  #formReceberCliente:has(#rua-recebimento-feedback:not([hidden])) :is(.rc-distribuicao,.rc-saldo-total,.rc-note) { display: none !important; }
+  @media(min-width:981px) {
+    .receber-cliente-page .rc-form { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .receber-cliente-page .rc-confirmar-cliente-acoes {
+      grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; align-items: end; column-gap: 10px;
+    }
+    .rc-confirmar-cliente-acoes > label { grid-column: 1; }
+    #observacaoRecebimentoRua { grid-area: 2 / 1; min-height: 44px; }
+    .rc-confirmar-cliente-acoes > button { grid-area: 2 / 2; }
+    #rua-recebimento-feedback { grid-column: 1 / -1; }
+    .rc-confirmar-cliente-acoes .rc-pendentes-rua { grid-column: 1 / -1; }
+  }
+  @media(max-width:720px) {
+    body:has(.receber-cliente-page) {
+      grid-template-areas: "rua rua rua" "status session atalhos" "horario horario horario" "page page page" "despesa despesa topo" "ambiente ambiente ambiente";
+    }
+    body:has(.rc-cliente-selecionado) {
+      grid-template-areas: "rua rua rua" "status session session" "horario horario horario" "page page page" "despesa despesa topo" "ambiente ambiente ambiente";
+    }
+    body:has(.rc-cliente-selecionado) .rc-atalhos-lateral { display:none; }
+    body:has(.rc-cliente-selecionado) .rc-aviso-horario { margin: 0 10px 3px; }
+  }
+</style>
+{% endif %}
 <div class="receber-cliente-page {% if feedback_recebimento %}recebimento-confirmado{% endif %}{% if cliente %} rc-cliente-selecionado{% endif %}">
   <div class="receber-cliente-shell">
     <header class="rc-header" id="topo-recebimento-cliente">
@@ -1875,7 +1915,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           class="rc-cliente-busca-input"
           type="text"
           autocomplete="off"
-          autofocus
+          {% if not rua_shell or not cliente %}autofocus{% endif %}
           value="{% if cliente %}{{ cliente.nome }}{% endif %}"
           placeholder="{% if cliente %}Trocar cliente{% else %}Digite o nome do cliente{% endif %}"
           data-cliente-selecionado="{% if cliente %}true{% else %}false{% endif %}"
@@ -1962,7 +2002,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
             <div class="rc-form">
               <div class="rc-field">
                 <label for="valorRecebidoCliente">Valor recebido</label>
-                <input id="valorRecebidoCliente" name="valor" type="text" inputmode="decimal" autocomplete="off" value="{{ valores.valor }}" tabindex="1">
+                <input id="valorRecebidoCliente" name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="Informe o valor" value="{{ valores.valor }}" tabindex="1">
                 <button
                   type="button"
                   class="rc-calculadora-toggle"
@@ -2058,7 +2098,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
               </div>
               <div class="rc-confirmar-cliente-acoes">
                 {% if rua_shell %}<label for="observacaoRecebimentoRua">Observações</label><textarea id="observacaoRecebimentoRua" name="observacao" rows="1" class="form-control"></textarea>{% endif %}
-                <button type="submit" class="rc-btn rc-btn-primary" id="btnConfirmarRecebimentoCliente" tabindex="4">Confirmar recebimento</button>
+                <button type="submit" class="rc-btn rc-btn-primary" id="btnConfirmarRecebimentoCliente" tabindex="4" disabled>Confirmar recebimento</button>
               </div>
               {% if credito_disponivel > 0 %}
                 <div class="rc-credito-futuro">
@@ -2589,6 +2629,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
     ].forEach((id) => substituirJsonScript(documentoNovo, id));
 
     atualizarClienteSelecionadoTopo(cliente);
+    if (window.ModoRua?.ativo) document.querySelector(".receber-cliente-page")?.classList.add("rc-cliente-selecionado");
     input.value = cliente.nome || "";
     input.placeholder = "Trocar cliente";
     input.dataset.clienteSelecionado = "true";
@@ -2867,6 +2908,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
   });
 
   window.addEventListener("load", () => {
+    if (document.getElementById("rua-recebimento-feedback")) return;
     if (!clienteSelecionado && textoInicialBusca && !input.value) {
       input.value = textoInicialBusca;
       textoInicialSelecionado = true;
@@ -2915,6 +2957,23 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
     const formaModalFechar = document.getElementById("formaPagamentoModalFechar");
     const formaModalOpcoes = Array.from(document.querySelectorAll("[data-forma-pagamento]"));
     const confirmar = document.getElementById("btnConfirmarRecebimentoCliente");
+    let valorValidadoRua = null;
+    let enterSelecionadas;
+    if (recebimentoRua && confirmar && valor && !form.dataset.recebimentoEncerrado) {
+      confirmar.dataset.rua = "1";
+      valor.setAttribute("enterkeyhint", "done");
+      const rotulo = form.querySelector('label[for="valorRecebidoCliente"]');
+      if (rotulo) rotulo.textContent = "Valor recebido · Enter para validar";
+      enterSelecionadas = document.createElement("button");
+      enterSelecionadas.type = "button";
+      enterSelecionadas.className = "rc-btn";
+      enterSelecionadas.textContent = "Enter ↵";
+      enterSelecionadas.id = "enterValorRua";
+      enterSelecionadas.hidden = true;
+      enterSelecionadas.addEventListener("click", validarValorRua, listenerOptions);
+      valor.after(enterSelecionadas);
+      controller.signal.addEventListener("abort", () => enterSelecionadas.remove(), {once:true});
+    }
     const confirmarCredito = document.getElementById("confirmarCreditoRecebimentoCliente");
     const resumo = document.getElementById("resumoPreviaCliente");
     const sobraBox = document.getElementById("sobraRecebimentoCliente");
@@ -2982,12 +3041,18 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
       atualizarBotaoFormaPagamento();
       formaModalOverlay?.classList.add("visivel");
       formaModalOverlay?.setAttribute("aria-hidden", "false");
+      if (recebimentoRua) {
+        cancelarFocoDivida();
+        const atual = formaModalOpcoes.find(opcao => opcao.classList.contains("selecionada"));
+        (atual || formaModalOpcoes[0])?.focus();
+      }
     }
 
-    function fecharModalFormaPagamento() {
+    function fecharModalFormaPagamento(escolhida = false) {
       formaModalOverlay?.classList.remove("visivel");
       formaModalOverlay?.setAttribute("aria-hidden", "true");
-      btnFormaPagamento?.focus();
+      if (recebimentoRua && escolhida === true) dataRecebimento?.focus();
+      else btnFormaPagamento?.focus();
     }
 
     btnFormaPagamento?.addEventListener("click", abrirModalFormaPagamento, listenerOptions);
@@ -2995,13 +3060,24 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
     formaModalOverlay?.addEventListener("click", function (event) {
       if (event.target === formaModalOverlay) fecharModalFormaPagamento();
     }, listenerOptions);
-    formaModalOpcoes.forEach(function (botao) {
+    formaModalOpcoes.forEach(function (botao, indice) {
+      if (recebimentoRua) botao.addEventListener("keydown", event => {
+        const passo = {ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1}[event.key];
+        if (passo) {
+          event.preventDefault();
+          const n = formaModalOpcoes.length;
+          formaModalOpcoes[(indice + passo + n) % n].focus();
+        } else if (event.key === "Enter" || event.keyCode === 13) {
+          event.preventDefault();
+          if (!event.repeat && !event.isComposing) botao.click();
+        }
+      }, listenerOptions);
       botao.addEventListener("click", function () {
         if (!forma) return;
         forma.value = botao.dataset.formaPagamento || forma.value;
         forma.dispatchEvent(new Event("change", { bubbles: true }));
         atualizarBotaoFormaPagamento();
-        fecharModalFormaPagamento();
+        fecharModalFormaPagamento(true);
       }, listenerOptions);
     });
     document.addEventListener("keydown", function (event) {
@@ -3317,6 +3393,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
     }
 
     function calcularPrevia() {
+      if (confirmar) confirmar.disabled = !podeConfirmar();
       let restante = numeroDigitado(valor?.value);
       const valorInformado = restante;
       let aplicado = 0;
@@ -3390,7 +3467,9 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 
       if (resumo) {
         resumo.style.whiteSpace = "normal";
-        if (valorInformado <= 0) {
+        if (recebimentoRua?.total === 0) {
+          resumo.textContent = "Nenhuma conta em aberto.";
+        } else if (valorInformado <= 0) {
           resumo.textContent = "Informe o valor recebido para calcular a prévia.";
         } else if (!aplicacoes.length) {
           resumo.textContent = "Nenhuma dívida selecionada receberá este valor.";
@@ -3603,6 +3682,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 
         if (!Number.isFinite(numero)) return;
 
+        valorValidadoRua = null;
         valor.value = numero.toLocaleString("pt-BR", {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2
@@ -3614,10 +3694,12 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
       }, listenerOptions);
     }
     function sincronizarValorComDividasSelecionadas() {
+      valorValidadoRua = null;
       const selecionadas = dividasCheckboxes.filter(function (checkbox) {
         return checkbox.checked;
       });
 
+      if (enterSelecionadas) enterSelecionadas.hidden = !selecionadas.length;
       atualizarEstadoCalculadora();
 
       if (!valor) {
@@ -3630,10 +3712,8 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         valor.removeAttribute("aria-readonly");
 
         if (valor.dataset.dividaFoiSelecionada === "1") {
-          valor.value = totalAberto.toLocaleString("pt-BR", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-          });
+          valor.value = "";
+          delete valor.dataset.dividaFoiSelecionada;
         }
 
         calcularPrevia();
@@ -3732,22 +3812,48 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
 
     valor?.addEventListener("focus", function () {
       window.setTimeout(function () {
+        if (recebimentoRua && document.activeElement !== valor) return;
         valor?.select();
       }, 0);
     }, listenerOptions);
-    valor?.addEventListener("input", calcularPrevia, listenerOptions);
-    valor?.addEventListener("keydown", function (event) {
-      if (event.key !== "Enter") return;
+    function validarValorRua() {
+      if (form.dataset.recebimentoEncerrado || form.dataset.ruaSalvando === "1") return;
+      valorValidadoRua = valor.value;
+      calcularPrevia();
+      if (confirmar.disabled) valorValidadoRua = null;
+      else abrirModalFormaPagamento();
+    }
+    valor?.addEventListener("input", () => {
+      valorValidadoRua = null;
+      calcularPrevia();
+    }, listenerOptions);
+    valor?.addEventListener("beforeinput", event => {
+      if (!recebimentoRua || !["insertLineBreak","insertParagraph"].includes(event.inputType)) return;
       event.preventDefault();
+      if (!event.isComposing) validarValorRua();
+    }, listenerOptions);
+    valor?.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" && !(recebimentoRua && event.keyCode === 13)) return;
+      event.preventDefault();
+      if (recebimentoRua) {
+        if (!event.isComposing && !event.repeat) validarValorRua();
+        return;
+      }
       calcularPrevia();
       focarFormaPagamentoVisual();
     }, listenerOptions);
     dataRecebimento?.addEventListener("keydown", function (event) {
-      if (event.key !== "Enter") return;
+      if (event.key !== "Enter" && !(recebimentoRua && event.keyCode === 13)) return;
       event.preventDefault();
+      if (recebimentoRua && (event.repeat || event.isComposing)) return;
       confirmar?.focus();
     }, listenerOptions);
     btnFormaPagamento?.addEventListener("keydown", function (event) {
+      if (recebimentoRua && event.key === "Enter") {
+        event.preventDefault();
+        if (!event.repeat && !event.isComposing) abrirModalFormaPagamento();
+        return;
+      }
       if (event.key === "ArrowDown" || event.key === "ArrowRight") {
         event.preventDefault();
         moverFormaPagamentoPorSeta(1);
@@ -3817,34 +3923,89 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         event.preventDefault();
       }
     }, listenerOptions);
+    function podeConfirmar() {
+      if (!valor || !contas.length || totalAberto <= 0 || confirmar.hidden ||
+          form.dataset.recebimentoEncerrado || form.dataset.recebimentoPendente ||
+          form.dataset.ruaSalvando === "1") return false;
+      if (window.ModoRua?.ativo && (!recebimentoRua?.pode_salvar || !recebimentoRua.total)) return false;
+      if (recebimentoRua && valorValidadoRua !== valor.value) return false;
+      const texto = valor.value.trim().replace(/^R\$\s*/, "");
+      return /^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|[.,]\d{1,2})$/.test(texto)
+        && numeroDigitado(texto) > 0 && Number.isSafeInteger(Math.round(numeroDigitado(texto) * 100));
+    }
+    document.addEventListener("keydown", event => {
+      if (recebimentoRua && (event.key === "Enter" || event.keyCode === 13) &&
+          (event.target === confirmar || modalOverlay?.classList.contains("visivel"))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (event.repeat && (event.key === "Enter" || event.key === " ") &&
+          (form.contains(event.target) || modalOverlay?.contains(event.target))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, { ...listenerOptions, capture: true });
+    if (recebimentoRua) window.addEventListener("pageshow", event => {
+      if (event.persisted && form.isConnected) location.reload();
+    }, listenerOptions);
     const online = form && !window.ModoRua?.ativo
       ? window.protegerRecebimentoOnline?.(form, confirmar, controller.signal, () => {
           atualizarBotaoFormaPagamento();
           calcularPrevia();
         }) : null;
+    let autorizado = false;
+    let cliqueRua = false;
+    if (recebimentoRua && confirmar && !confirmar.hidden) {
+      confirmar.type = "button";
+      confirmar.addEventListener("click", () => {
+        if (!podeConfirmar()) return;
+        cliqueRua = true;
+        try { form.requestSubmit(); } finally { cliqueRua = false; }
+      }, listenerOptions);
+    }
+    const conteudo = () => new URLSearchParams(new FormData(form)).toString();
     form?.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (recebimentoRua && !autorizado && !cliqueRua) return;
+      if (!podeConfirmar() || confirmar.disabled || modalOverlay?.classList.contains("visivel")) return;
       if (online?.pendente) { event.preventDefault(); return; }
       if (form.dataset.ruaSalvando === '1') { event.preventDefault(); return; }
-      if (form.dataset.confirmado === "1") {
+      if (autorizado) {
+        autorizado = false;
         if (window.ModoRua?.ativo) {
           event.preventDefault();
           if (!recebimentoRua?.pode_salvar) return window.ModoRua.bloquearGravacao();
           form.dataset.ruaSalvando = '1';
+          const dadosConfirmados = new FormData(form);
+          form.inert = true;
           confirmar.disabled = true; confirmar.textContent = 'Salvando recebimento...'; confirmar.setAttribute('aria-busy','true');
+          let result;
           try {
             const local = await import('/static/offline/rua-recebimentos.js');
-            const result = await local.save(new FormData(form), recebimentoRua);
+            result = await local.save(dadosConfirmados, recebimentoRua);
+            if (!form.isConnected) return;
+            form.dataset.recebimentoEncerrado = "1";
+            document.activeElement?.blur();
             window.location.assign(result.redirect_url);
           } catch (error) {
+            form.inert = false;
             let box=document.getElementById('rua-recebimento-erro');
             if(!box){box=document.createElement('div');box.id='rua-recebimento-erro';box.className='rc-alert';box.setAttribute('role','alert');form.prepend(box);}
-            box.textContent=error.message;form.dataset.confirmado='';form.dataset.ruaSalvando='';
-            confirmar.disabled=false;confirmar.textContent='Confirmar recebimento';confirmar.setAttribute('aria-busy','false');
+            if (result) {
+              const link = document.createElement("a");
+              link.href = result.redirect_url;
+              link.textContent = "Abrir recibo";
+              box.replaceChildren("Recebimento já salvo. ", link);
+              return;
+            }
+            box.textContent=error.message;form.dataset.ruaSalvando='';
+            confirmar.disabled=!podeConfirmar();confirmar.textContent='Confirmar recebimento';confirmar.setAttribute('aria-busy','false');
           }
           return;
         }
         event.preventDefault();
-        form.dataset.confirmado = "";
+        document.activeElement?.blur();
         if (online) await online.enviar();
         else await abrirModalReceber({aviso:true, titulo:"Recebimento não enviado",
           texto:"Reabra a tela para verificar a conexão e o acesso.", confirmar:"Entendi"});
@@ -3884,6 +4045,7 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         });
         return;
       }
+      const revisado = conteudo();
       const mensagem = "Confirmar recebimento de " + moeda(recebido)
         + " para " + nomeClienteAtual() + "? O valor sera aplicado nas contas conforme a previa.";
       const excedenteCredito = Math.max(recebido - totalAberto, 0);
@@ -3906,13 +4068,15 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
           valor?.select();
           return;
         }
+        if (!form.isConnected || controller.signal.aborted || revisado !== conteudo()) return;
         if (confirmarCredito) confirmarCredito.value = "1";
         const opcaoCredito = opcoesSobra.find(function (opcao) {
           return opcao.value === "credito";
         });
         if (opcaoCredito) opcaoCredito.checked = true;
-        form.dataset.confirmado = "1";
+        autorizado = true;
         form.requestSubmit();
+        autorizado = false;
         return;
       }
       const possivelDuplicidade = pagamentosHoje.some(function (valorPago) {
@@ -3928,13 +4092,16 @@ body:has(.receber-cliente-page) .ambiente-sistema { grid-area: ambiente; }
         cancelar: "Voltar",
         confirmar: "Confirmar"
       });
-      if (!confirmado) return;
+      if (!confirmado || !form.isConnected || controller.signal.aborted || revisado !== conteudo()) return;
 
-      form.dataset.confirmado = "1";
+      autorizado = true;
       form.requestSubmit();
+      autorizado = false;
     }, listenerOptions);
     calcularPrevia();
     window.setTimeout(function () {
+      if (controller.signal.aborted || document.getElementById("rua-recebimento-feedback")) return;
+      if (recebimentoRua && (valorValidadoRua !== null || formaModalOverlay?.classList.contains("visivel"))) return;
       const clienteBusca = document.getElementById("clienteBuscaReceberDireto");
       if (clienteBusca && document.activeElement === clienteBusca) {
         return;

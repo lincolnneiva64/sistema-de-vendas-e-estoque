@@ -1,14 +1,33 @@
 """Testes com operações fictícias e compartilhamento simulado, sem WhatsApp real."""
 from pathlib import Path
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 from unittest import skipUnless
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from estoque import models as m
 from . import tests_descarga_rua as descarga
 from .browser_support import Chrome
 from .models import OperacaoSincronizacao
+from .rua_recursos import validar_links
+
+
+class AtalhosPainelTests(SimpleTestCase):
+    def test_receber_e_consultar_nao_sao_intercambiaveis(self):
+        caminhos = ['/', '/receber-cliente/', '/vendas/consultar/']
+        data = dict(paginas=dict.fromkeys(caminhos), permissions=['estoque.view_venda'])
+        painel = ('<a id="btnReceberClientePainel" href="{}">Receber Cliente</a>'
+                  '<a id="btnConsultarVendasPainel" href="{}">Consultar Vendas</a>')
+        def conferir(receber, consultar):
+            return validar_links(data, [painel.format(receber, consultar)], origens=['/'])
+
+        self.assertEqual(conferir(*caminhos[1:]), set(caminhos[1:]))
+        with self.assertRaisesRegex(ValueError, 'Destino incorreto'):
+            conferir(caminhos[2], caminhos[1])
+        del data['paginas'][caminhos[2]]
+        with self.assertRaisesRegex(ValueError, 'Destino de consulta ausente'):
+            conferir(*caminhos[1:])
 
 
 @skipUnless(Path(descarga.prev.CHROME).is_file(), 'Chrome indisponível')
@@ -66,6 +85,96 @@ class ComprovantesRuaTests(descarga.Common, StaticLiveServerTestCase):
             self.assertEqual(gap[2:4], [gap[4], gap[4]])
             self.assertEqual(gap[5], gap[6])
 
+    def test_parcial_envio_reenvio_e_novo_recebimento_explicito(self):
+        conta = m.ContaReceber.objects.get(cliente=self.cliente)
+        for indice, (saldo, dias) in enumerate(((127,80), (229,50), (400,25), (493,2))):
+            dados = dict(valor_original=saldo, valor_em_aberto=saldo, status='aberta',
+                         data_emissao=self.hoje-timedelta(days=dias+1),
+                         data_vencimento=self.hoje-timedelta(days=dias))
+            if indice:
+                m.ContaReceber.objects.create(cliente=self.cliente, **dados)
+            else:
+                m.ContaReceber.objects.filter(pk=conta.pk).update(**dados)
+        path = f'/contas-a-receber/cliente/{self.cliente.pk}/receber/'
+        with TemporaryDirectory(prefix='parcial-rua-') as profile:
+            chrome = Chrome(descarga.prev.CHROME,profile).start()
+            try:
+                tab = self.open(chrome)
+                self.loaded(tab)
+                self.ir(tab,path)
+                tab.wait("!!document.getElementById('rua-recebimento')")
+                def pagar(valor, saldo):
+                    inicial = '1249,00' if valor == '200,00' else '1049,00'
+                    self.assertTrue(tab.evaluate(f"""valorRecebidoCliente.focus();valorRecebidoCliente.click();
+                        valorRecebidoCliente.value==='{inicial}' && valorRecebidoCliente.enterKeyHint==='done'
+                        && btnConfirmarRecebimentoCliente.disabled && !enterValorRua.offsetWidth"""))
+                    for tipo in ('keyDown','keyUp'):
+                        tab.call('Input.dispatchKeyEvent',{'type':tipo,'key':'Enter','code':'Enter','windowsVirtualKeyCode':13})
+                    self.assertTrue(tab.evaluate("""!btnConfirmarRecebimentoCliente.disabled &&
+                        !receberClienteModalOverlay.classList.contains('visivel')"""))
+                    self.assertTrue(tab.evaluate("document.activeElement.matches('[data-forma-pagamento].selecionada')"))
+                    tab.evaluate(f"""document.activeElement.click();valorRecebidoCliente.value='{valor}';
+                        valorRecebidoCliente.dispatchEvent(new Event('input',{{bubbles:true}}));
+                        window.dispatchEvent(new Event('focus'));btnConfirmarRecebimentoCliente.click();true""")
+                    self.assertTrue(tab.evaluate("btnConfirmarRecebimentoCliente.disabled && !receberClienteModalOverlay.classList.contains('visivel')"))
+                    tab.evaluate("""valorRecebidoCliente.focus();
+                        valorRecebidoCliente.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',cancelable:true}));
+                        document.activeElement.click();true""")
+                    self.assertEqual(tab.evaluate("document.activeElement.id"),"dataRecebimentoCliente")
+                    for tipo in ('keyDown','keyUp'):
+                        tab.call('Input.dispatchKeyEvent',{'type':tipo,'key':'Enter','code':'Enter','windowsVirtualKeyCode':13})
+                    self.assertTrue(tab.evaluate("document.activeElement===btnConfirmarRecebimentoCliente && !receberClienteModalOverlay.classList.contains('visivel')"))
+                    for tipo in ('keyDown','keyUp'):
+                        tab.call('Input.dispatchKeyEvent',{'type':tipo,'key':'Enter','code':'Enter','windowsVirtualKeyCode':13})
+                    self.assertTrue(tab.evaluate("!btnConfirmarRecebimentoCliente.disabled && !receberClienteModalOverlay.classList.contains('visivel')"))
+                    tab.evaluate("btnConfirmarRecebimentoCliente.click();true")
+                    tab.wait('receberClienteModalOverlay.classList.contains("visivel")')
+                    tab.evaluate('receberClienteModalPrimary.click();true')
+                    tab.wait(f"""!!document.querySelector('#btn-copiar-comprovante-whatsapp') &&
+                        JSON.parse(document.getElementById('rua-recebimento').textContent).total==={saldo}""")
+                    return tab.evaluate("document.getElementById('btn-copiar-comprovante-whatsapp').dataset.operacao")
+                def fila():
+                    return tab.evaluate("""(async()=>{
+                        const r=await (await import('/static/offline/rua-store.js')).repository();
+                        return (await r.all('operations')).sort((a,b)=>a.sequence-b.sequence)
+                        .map(o=>[o.type,o.operation_id,o.payload.saldo_apos,o.payload.depende_de])
+                    })()""")
+                primeiro = pagar('200,00',104900)
+                self.assertIn('50 dias', tab.evaluate("document.querySelector('.rc-maior-atraso').textContent"))
+                self.assertEqual(fila(), [['modo_rua.recebimento',primeiro,'1049.00',[]]])
+                tab.evaluate("""valorRecebidoCliente.focus();
+                    for(const tipo of ['focus','change','input','touchend','click'])
+                        valorRecebidoCliente.dispatchEvent(new Event(tipo,{bubbles:true}));
+                    window.dispatchEvent(new Event('focus')); formReceberCliente.requestSubmit();true""")
+                self.assertTrue(tab.evaluate("""btnConfirmarRecebimentoCliente.disabled &&
+                    btnConfirmarRecebimentoCliente.hidden && !valorRecebidoCliente.value &&
+                    !receberClienteModalOverlay.classList.contains('visivel')"""))
+                self.abrir(tab,'#btn-copiar-comprovante-whatsapp')
+                self.confirmar(tab)
+                tab.wait("document.getElementById('btn-copiar-comprovante-whatsapp').textContent.includes('Reenviar')")
+                self.abrir(tab,'#btn-copiar-comprovante-whatsapp')
+                tab.evaluate("document.querySelector('#rua-documento .btn-light').click();true")
+                tab.wait('!document.querySelector("#rua-documento")')
+                antes = fila()
+                self.assertEqual(len(antes),2)
+                self.assertEqual(antes[1][0],'modo_rua.envio_recibo')
+                self.assertEqual(antes[1][3],[primeiro])
+                tab.evaluate('novoRecebimentoCliente.click();true')
+                tab.wait("!location.search.includes('rua_recebido') && !!document.getElementById('rua-recebimento') && !btnConfirmarRecebimentoCliente.hidden")
+                self.assertEqual(fila(), antes)
+                segundo = pagar('49,00',100000)
+                self.assertNotEqual(primeiro,segundo)
+                self.assertEqual(fila()[2],['modo_rua.recebimento',segundo,'1000.00',[primeiro]])
+                resultado = tab.evaluate("""(async()=>await (await import('/static/offline/rua-descarga.js')).unload())()""")
+                self.assertTrue(resultado['encerrado'],resultado)
+                self.assertEqual(resultado['confirmadas'],3)
+                self.assertEqual(list(m.OperacaoRecebimentoCliente.objects.order_by('pk')
+                    .values_list('valor_recebido','saldo_atual','status_recibo')),
+                    [(200,1049,'enviado'),(49,1000,'pendente')])
+                self.assertEqual(m.MovimentoFinanceiro.objects.count(),2)
+            finally:
+                chrome.stop()
+
     def test_documentos(self):
         path='/entregas/%s/checklist/'%self.rota.pk
         with TemporaryDirectory(prefix='comprovantes-rua-') as profile:
@@ -83,6 +192,12 @@ class ComprovantesRuaTests(descarga.Common, StaticLiveServerTestCase):
                 recibos=[o for o in ops if o['type']=='modo_rua.recebimento']
                 self.rede(chrome,tab,True)
                 self.ir(tab,'/contas-a-receber/cliente/%s/receber/?rua_recebido=%s'%(dados['cliente'],recibos[0]['operation_id']))
+                tab.wait("document.getElementById('btn-copiar-comprovante-whatsapp')?.offsetWidth>0")
+                self.assertTrue(tab.evaluate("""document.getElementById('btnConfirmarRecebimentoCliente').hidden &&
+                    !!document.querySelector('.rc-confirmar-cliente-acoes .rc-pendentes-rua') &&
+                    !document.activeElement.matches('input, textarea')"""))
+                self.assertEqual(tab.evaluate("document.getElementById('btn-copiar-comprovante-whatsapp').dataset.operacao"),
+                                 recibos[0]['operation_id'])
                 self.abrir(tab,'#btn-copiar-comprovante-whatsapp')
                 self.assertEqual(tab.evaluate('document.querySelector("#rua-documento img").naturalWidth'),800)
                 tab.evaluate("""navigator.canShare=()=>true;navigator.share=async()=>{throw new DOMException('cancel','AbortError')};

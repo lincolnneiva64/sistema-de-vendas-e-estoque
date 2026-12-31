@@ -1,8 +1,17 @@
 {
-  "published_commit": "94dccd0f4f188dfd583473ccd77d866c32b67b1c",
+  "published_commit": "3ac1a8d055414b8880ccbd3d280b5b3b952e7c9f",
   "reviewed_changes": {
-    "offline/rua_descarga.py": "204c1a08d19fa948f2016d1f100ffccead0ec7e212d2b201f4ae7ec5b0f72df0",
-    "offline/tests_descarga_rua.py": "560218ec423c2a085cefd2ead421bf74f0c5fdc820f190ed798e104b2414fc8f",
-    "tools/testes_obrigatorios.txt": "abf9fc46fc67b924ac836cd92f348863559f8e19782cfd6c52b3c26a19a6cb47"
+    "estoque/templates/estoque/home.html": "8ad2afbf616b8cf46bb4a2b93a4855d3d39c4f27b14efa63106ee0c87e7bcc22",
+    "estoque/templates/estoque/receber_cliente.html": "eaeef5940399e5751c2e2cf15edf152fb417e9c71c94dae249861a419bc5c2b9",
+    "estoque/templates/estoque/receber_cliente_confirmado.html": "701e13c3faec91ef2608cc08f770208fe5b07d862024e9a740f62639a19a3ac8",
+    "estoque/tests_recebimento_online.py": "1bef2adacd7bbe7440f9e5ffbacf2dd36a63c56115e32d5a06d6501acae8723e",
+    "offline/rua_recursos.py": "665284d21a4cb3bc03c71c786a8fe79bb415e741ccb5d2c5f56cdd366ec17bf8",
+    "offline/tests_comprovantes_rua.py": "89a11d184183c5ae15a58344d5285b7e2f46e539f7fdfd7df542c28ad77fd6b4",
+    "offline/tests_recebimentos_rua.py": "80aa6169c232f7f191890ae210ffdb7cd58565e15cddcff4ceaeb3509351ae6d",
+    "static/estoque/recebimento-online.js": "9cf34035b522ba6efa127ac2c053d77ee32abce3c278110fe52c5e29ccaa659c",
+    "static/offline/rua-comprovantes.js": "c8a1cd0c52b32cd55a529d73655022f985b4e478b4bec446ff97243c28f9a8ed",
+    "static/offline/rua-operacional.js": "89d9c99bb6a42e8149bc290102a66877569db90ddcee5c82ae23bbe67a12ba38",
+    "static/offline/rua-recebimentos-dom.js": "bedece8e7c589a899f671cfb5bf8d125938a34a5b09358b8bcfa3124c6e9fa20",
+    "static/offline/service-worker.js": "1dda18994cbc7d58bc0d044525a5ac1920b7061b6bcc30e9b552ab1cc36ced40"
   }
 }

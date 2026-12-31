@@ -25,11 +25,23 @@ BASE=('/modo-rua/shell/','/static/offline/core.js','/static/offline/rua-store.js
       '/static/estoque/checklist-quantidades.js')
 
 
+DESTINOS_PAINEL = {
+    'btnReceberClientePainel': '/receber-cliente/',
+    'btnConsultarVendasPainel': '/vendas/consultar/',
+    'btnEntregasPainel': '/entregas/',
+    'btnContasReceberPainel': '/contas-a-receber/',
+}
+
+
 class LinksConsulta(HTMLParser):
     def __init__(self):super().__init__();self.links=[]
     def handle_starttag(self,tag,attrs):
         if tag=='a':
-            href=dict(attrs).get('href')
+            atributos=dict(attrs)
+            href=atributos.get('href')
+            esperado=DESTINOS_PAINEL.get(atributos.get('id'))
+            if esperado and href not in (esperado, '/estoque'+esperado):
+                raise ValueError('Destino incorreto no Painel Central: '+atributos['id'])
             if href:self.links.append(href)
 
 
@@ -88,7 +100,8 @@ def _validar_destinos(data,pares,cache=None):
                 if tarefa and 'conferencia' in parse_qs(u.query,keep_blank_values=True):
                     raise ValueError('Comprovante offline exige o endereço da conferência individual.')
                 locacao=tarefa or re.fullmatch(r'/locacoes/(?:\d+/|checklist-operacional/|conferencias-(?:entrega/\d+/checklist-entrega|recolhimento/\d+/checklist-recolhimento)/)?',path)
-            principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'}
+            principal=path in {'/','/clientes/consulta/','/pedidos/','/pedidos/criar/','/receber-cliente/','/contas-a-receber/','/entregas/'} or (
+                path=='/vendas/consultar/' and 'estoque.view_venda' in perms)
             compras=path=='/compras/sugestao-fornecedor/' and origem.startswith('/compras/') or re.fullmatch(r'/compras/listas-fornecedor/(?:\d+/ver/)?',path)
             if not (entrega or nota or pedido or locacao or principal or compras):cache[key]=None;continue
             if path not in paginas:raise ValueError('Destino de consulta ausente da carga: '+path)

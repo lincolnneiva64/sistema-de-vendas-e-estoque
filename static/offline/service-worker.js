@@ -323,6 +323,20 @@ async function ruaRequest(request,url,active){
         return new Response(html.replace(/<head\b[^>]*>/i,tag=>tag+script),{headers:response.headers});
     }
     if(response){
+        // Valide a identidade, inclusive quando a resposta vem de um cache antigo.
+        let htmlDestino;
+        if(normalized==='/receber-cliente/' || normalized==='/vendas/consultar/'){
+            const html=await response.text();
+            const pagina=html.match(/<script[^>]*id="rua-context"[^>]*>\s*\{[^<]*?"pagina"\s*:\s*"([^"]+)"/)?.[1];
+            const receber=normalized==='/receber-cliente/';
+            const marca=receber?'id="clienteBuscaReceberDireto"':'class="vendas-consulta-page"';
+            if(!html.includes(marca) || (pagina && pagina!==normalized)){
+                await ruaDiagnostico(receber?'destino_receber_divergente':'destino_vendas_divergente');
+                return ruaUnavailable(request,'A página local não corresponde ao atalho. Volte ao painel e tente novamente.');
+            }
+            if(!receber)return new Response(html,{headers:response.headers});
+            htmlDestino=html;
+        }
         const ckpage=normalized.match(/^\/entregas\/(\d+)\/(?:checklist\/(?:item\/(\d+)\/)?)?$/);
         if(ckpage&&data.checklists_operacionais?.[ckpage[1]]){
             const config=await ruaChecklistConfig(active,data,ckpage[1],ckpage[2]);
@@ -332,7 +346,7 @@ async function ruaRequest(request,url,active){
             return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Modo-Rua':'local'}});
         }
         if(financas){
-            let html=await response.text();
+            let html=htmlDestino??await response.text();
             const match=normalized.match(/^\/contas-a-receber\/cliente\/(\d+)\/receber\/$/),base=match&&data.recebimentos_clientes?.[match[1]];
             const ledger=base&&financas.ledgers.find(l=>String(l.cliente_id)===match[1]);
             let rota=url.searchParams.get('rota')||'',retorno='';
