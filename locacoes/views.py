@@ -28,6 +28,7 @@ from .periodos import periodos_consulta
 from .horarios import agenda_locacao, instante_locacao
 from .services import funcionarios_operacionais_locacoes, indicador_operacional_locacao
 
+from . import gravacao_reserva
 from .forms import (
     AcaoOperacionalLocacaoForm,
     CancelarLocacaoForm,
@@ -1388,133 +1389,84 @@ def dados_cliente(request, pk):
     cliente = get_object_or_404(Cliente, pk=pk)
     return JsonResponse(_dados_cliente_locacao(cliente))
 
+def _salvar_reserva(request, pk, campos, versao):
+    locacao = Locacao.objects.select_related("faixa_preco").filter(pk=pk).first() if pk else None
+    if pk and (not locacao or not versao or not locacao.pode_editar_amplamente()):
+        raise ValidationError("A reserva não está mais disponível para edição. Confira o histórico.")
+    configuracao = ConfiguracaoLocacao.obter()
+    faixa = (locacao.faixa_preco if locacao else None) or _faixa_padrao()
+    form = LocacaoForm(campos)
+    materiais = ItensLocacaoReservaForm(campos, faixa_preco=faixa, configuracao=configuracao)
+    if not form.is_valid() or not materiais.is_valid():
+        raise ValidationError({**form.errors, **materiais.errors})
+    dados = dict(form.cleaned_data)
+    dados['total_contratado'] = materiais.total_negociado()
+    itens = materiais.itens(dados['faixa_preco'], configuracao)
+    total = _resumo_valores_locacao(dados['data_entrega'], dados['data_prevista_devolucao'],
+                                   itens, total_contratado=dados['total_contratado'])['total']
+    pago = locacao.total_pago if pk else dados.get('sinal_valor') or Decimal('0.00')
+    if pago > total:
+        if pk:
+            raise ValidationError("O novo total não pode ficar menor que o total já pago.")
+        raise ValidationError({'sinal_valor': 'Pagamento inicial não pode ser maior que o total contratado.'})
+    if pago == total and total > 0:
+        dados.update(sem_vencimento_saldo=True, data_vencimento_saldo=None)
+    if pk:
+        locacao.atualizar_reserva(dados, itens, responsavel=_responsavel_request(request),
+                                  versao_esperada=versao)
+        obter_ou_criar_tarefa_operacional(locacao, TarefaOperacionalLocacao.TIPO_ENTREGA)
+        return locacao.pk, None
+    locacao = Locacao.criar_reserva(dados, itens, responsavel="")
+    pagamento = None
+    if pago > 0:
+        pagamento = locacao.registrar_pagamento(
+            pago, dados.get('sinal_forma_pagamento'),
+            observacao=dados.get('sinal_observacao') or 'Sinal da locacao.',
+            responsavel=dados['sinal_responsavel'],
+        )
+    return locacao.pk, pagamento.pk if pagamento else None
+
+
+@never_cache
 @ensure_csrf_cookie
 def nova(request):
+    if request.method == 'POST':
+        return gravacao_reserva.processar(request, 0, lambda campos, v: _salvar_reserva(request, 0, campos, v))
     configuracao = ConfiguracaoLocacao.obter()
     faixa_inicial = _faixa_padrao()
-    if request.method == "POST":
-        locacao_form = LocacaoForm(request.POST)
-        itens_form = ItensLocacaoReservaForm(request.POST, faixa_preco=faixa_inicial, configuracao=configuracao)
-        if locacao_form.is_valid() and itens_form.is_valid():
-            faixa = locacao_form.cleaned_data["faixa_preco"]
-            itens = itens_form.itens(faixa, configuracao)
-            disponibilidade = _contexto_disponibilidade(
-                locacao_form.cleaned_data["data_entrega"],
-                locacao_form.cleaned_data["data_prevista_devolucao"],
-                itens,
-                horario_entrega=locacao_form.cleaned_data.get("horario_entrega"),
-                horario_previsto_devolucao=locacao_form.cleaned_data.get("horario_previsto_devolucao"),
-            )
-            resumo_valores = _resumo_valores_locacao(
-                locacao_form.cleaned_data["data_entrega"],
-                locacao_form.cleaned_data["data_prevista_devolucao"],
-                itens,
-                total_contratado=itens_form.total_negociado(),
-            )
-            sinal_valor = locacao_form.cleaned_data.get("sinal_valor") or Decimal("0.00")
-            if sinal_valor > resumo_valores["total"]:
-                locacao_form.add_error("sinal_valor", "Pagamento inicial nao pode ser maior que o total contratado.")
-                messages.warning(request, "Revise o pagamento inicial antes de salvar.")
-                return render(
-                    request,
-                    "locacoes/nova.html",
-                    {
-                        "locacao_form": locacao_form,
-                        "itens_form": itens_form,
-                        "configuracao": configuracao,
-                        "disponibilidade": disponibilidade,
-                        "modo_edicao": False,
-                        "quadro_inicial": _quadro_inicial_reserva(locacao_form, configuracao),
-                    },
-                )
-            dados_locacao = dict(
-                locacao_form.cleaned_data
-            )
-            dados_locacao['total_contratado'] = itens_form.total_negociado()
-            if (
-                resumo_valores["total"] > Decimal("0.00")
-                and sinal_valor == resumo_valores["total"]
-            ):
-                dados_locacao["sem_vencimento_saldo"] = True
-                dados_locacao["data_vencimento_saldo"] = None
-
-            try:
-                with transaction.atomic():
-                    locacao = Locacao.criar_reserva(
-                        dados_locacao,
-                        itens,
-                        responsavel="",
-                    )
-                    if sinal_valor and sinal_valor > 0:
-                        pagamento = locacao.registrar_pagamento(
-                            sinal_valor,
-                            locacao_form.cleaned_data.get("sinal_forma_pagamento"),
-                            observacao=locacao_form.cleaned_data.get("sinal_observacao", "") or "Sinal da locacao.",
-                            responsavel=locacao_form.cleaned_data["sinal_responsavel"],
-                        )
-            except ValidationError as exc:
-                if hasattr(exc, "message_dict"):
-                    for campo, erros in exc.message_dict.items():
-                        for erro in erros:
-                            locacao_form.add_error(campo if campo in locacao_form.fields else None, erro)
-                else:
-                    locacao_form.add_error(None, exc)
-                messages.warning(request, "Nao foi possivel salvar a reserva.")
-            except Exception:
-                logger.exception("Falha na gravação transacional da reserva e pagamento inicial")
-                locacao_form.add_error(None, "Não foi possível gravar a locação. Nenhuma reserva ou pagamento foi gravado neste envio. Tente novamente.")
-            else:
-                if sinal_valor and sinal_valor > 0:
-                    messages.success(request, f"Reserva #{locacao.id} criada com sinal registrado.")
-                    return redirect("locacoes:recibo_pagamento", pk=pagamento.pk)
-                messages.success(
-                    request,
-                    (
-                        f"Locação #{locacao.id} criada com sucesso. "
-                        "Próxima etapa: preparar a entrega para "
-                        f"{locacao.data_entrega:%d/%m/%Y} às "
-                        f"{locacao.horario_entrega:%H:%M}."
-                    ),
-                    extra_tags="locacao-criada",
-                )
-                return redirect("locacoes:detalhe", pk=locacao.pk)
-        else:
-            disponibilidade = None
-            messages.warning(request, "Revise os dados da reserva antes de salvar.")
-    else:
-        hoje = timezone.localdate()
-        amanha = hoje + hoje.resolution
-        cliente_inicial_id = (
-            request.GET.get("cliente")
-            or request.GET.get("cliente_id")
-            or ""
-        )
-        cliente_inicial = (
-            Cliente.objects.filter(
-                pk=cliente_inicial_id,
-                ativo=True,
-            ).first()
-            if str(cliente_inicial_id).isdigit()
-            else None
-        )
-        initial_locacao = {
-            "faixa_preco": faixa_inicial,
-            "data_entrega": hoje,
-            "data_evento": hoje,
-            "data_prevista_devolucao": amanha,
-            "data_vencimento_saldo": hoje,
-        }
-        if cliente_inicial:
-            dados_cliente_inicial = _dados_cliente_locacao(cliente_inicial)
-            initial_locacao.update({
-                "tipo_pessoa": Locacao.TIPO_PESSOA_CLIENTE,
-                "cliente": cliente_inicial,
-                "pessoa_avulsa_telefone": dados_cliente_inicial["telefone"],
-                "endereco_entrega": dados_cliente_inicial["endereco"],
-            })
-        locacao_form = LocacaoForm(initial=initial_locacao)
-        itens_form = ItensLocacaoReservaForm(faixa_preco=faixa_inicial, configuracao=configuracao)
-        disponibilidade = None
+    hoje = timezone.localdate()
+    amanha = hoje + hoje.resolution
+    cliente_inicial_id = (
+        request.GET.get("cliente")
+        or request.GET.get("cliente_id")
+        or ""
+    )
+    cliente_inicial = (
+        Cliente.objects.filter(
+            pk=cliente_inicial_id,
+            ativo=True,
+        ).first()
+        if str(cliente_inicial_id).isdigit()
+        else None
+    )
+    initial_locacao = {
+        "faixa_preco": faixa_inicial,
+        "data_entrega": hoje,
+        "data_evento": hoje,
+        "data_prevista_devolucao": amanha,
+        "data_vencimento_saldo": hoje,
+    }
+    if cliente_inicial:
+        dados_cliente_inicial = _dados_cliente_locacao(cliente_inicial)
+        initial_locacao.update({
+            "tipo_pessoa": Locacao.TIPO_PESSOA_CLIENTE,
+            "cliente": cliente_inicial,
+            "pessoa_avulsa_telefone": dados_cliente_inicial["telefone"],
+            "endereco_entrega": dados_cliente_inicial["endereco"],
+        })
+    locacao_form = LocacaoForm(initial=initial_locacao)
+    itens_form = ItensLocacaoReservaForm(faixa_preco=faixa_inicial, configuracao=configuracao)
+    disponibilidade = None
 
     return render(
         request,
@@ -1525,13 +1477,17 @@ def nova(request):
             "configuracao": configuracao,
             "disponibilidade": disponibilidade,
             "modo_edicao": False,
+            "protecao_reserva": gravacao_reserva.contexto(request),
             "quadro_inicial": _quadro_inicial_reserva(locacao_form, configuracao),
         },
     )
 
 
+@never_cache
 @ensure_csrf_cookie
 def editar(request, pk):
+    if request.method == 'POST':
+        return gravacao_reserva.processar(request, pk, lambda campos, v: _salvar_reserva(request, pk, campos, v))
     locacao = get_object_or_404(
         Locacao.objects.select_related("cliente", "faixa_preco").prefetch_related(
             "itens",
@@ -1553,90 +1509,23 @@ def editar(request, pk):
 
     configuracao = ConfiguracaoLocacao.obter()
     faixa_inicial = locacao.faixa_preco or _faixa_padrao()
-    if request.method == "POST":
-        locacao_form = LocacaoForm(request.POST)
-        itens_form = ItensLocacaoReservaForm(
-            request.POST,
-            faixa_preco=faixa_inicial,
-            configuracao=configuracao,
-        )
-        if locacao_form.is_valid() and itens_form.is_valid():
-            faixa = locacao_form.cleaned_data["faixa_preco"]
-            itens = itens_form.itens(faixa, configuracao)
-            disponibilidade = _contexto_disponibilidade(
-                locacao_form.cleaned_data["data_entrega"],
-                locacao_form.cleaned_data["data_prevista_devolucao"],
-                itens,
-                excluir_id=locacao.pk,
-                horario_entrega=locacao_form.cleaned_data.get("horario_entrega"),
-                horario_previsto_devolucao=locacao_form.cleaned_data.get("horario_previsto_devolucao"),
-            )
-            resumo_valores = _resumo_valores_locacao(
-                locacao_form.cleaned_data["data_entrega"],
-                locacao_form.cleaned_data["data_prevista_devolucao"],
-                itens,
-                total_contratado=itens_form.total_negociado(),
-            )
-            total_pago = locacao.total_pago
-            if resumo_valores["total"] < total_pago:
-                locacao_form.add_error(
-                    None,
-                    "O novo total nao pode ficar menor que o total ja pago.",
-                )
-                messages.warning(request, "Revise os valores antes de salvar.")
-            else:
-                dados_locacao = dict(locacao_form.cleaned_data)
-                dados_locacao['total_contratado'] = itens_form.total_negociado()
-                if resumo_valores["total"] == total_pago and total_pago > Decimal("0.00"):
-                    dados_locacao["sem_vencimento_saldo"] = True
-                    dados_locacao["data_vencimento_saldo"] = None
-                try:
-                    with transaction.atomic():
-                        locacao.atualizar_reserva(
-                            dados_locacao,
-                            itens,
-                            responsavel=_responsavel_request(request),
-                        )
-                        obter_ou_criar_tarefa_operacional(
-                            locacao,
-                            TarefaOperacionalLocacao.TIPO_ENTREGA,
-                        )
-                except ValidationError as exc:
-                    if hasattr(exc, "message_dict"):
-                        for campo, erros in exc.message_dict.items():
-                            for erro in erros:
-                                locacao_form.add_error(
-                                    campo if campo in locacao_form.fields else None,
-                                    erro,
-                                )
-                    else:
-                        for erro in exc.messages:
-                            locacao_form.add_error(None, erro)
-                    messages.warning(request, "Nao foi possivel salvar a edicao.")
-                else:
-                    messages.success(request, f"Locacao #{locacao.id} atualizada.")
-                    return redirect("locacoes:lista")
-        else:
-            disponibilidade = None
-            messages.warning(request, "Revise os dados da locacao antes de salvar.")
-    else:
-        locacao_form = LocacaoForm(initial=_initial_locacao_edicao(locacao))
-        itens_form = ItensLocacaoReservaForm(
-            initial=_initial_itens_edicao(locacao),
-            faixa_preco=faixa_inicial,
-            configuracao=configuracao,
-        )
-        disponibilidade = _contexto_disponibilidade(
-            locacao.data_entrega,
-            locacao.data_prevista_devolucao,
-            [
-                {"tipo": item.tipo, "quantidade": item.quantidade}
-                for item in locacao.itens.all()
-            ],
-            excluir_id=locacao.pk,
-            horario_entrega=locacao.horario_entrega,
-            horario_previsto_devolucao=locacao.horario_previsto_devolucao,
-        )
+    locacao_form = LocacaoForm(initial=_initial_locacao_edicao(locacao))
+    itens_form = ItensLocacaoReservaForm(
+        initial=_initial_itens_edicao(locacao),
+        faixa_preco=faixa_inicial,
+        configuracao=configuracao,
+    )
+    disponibilidade = _contexto_disponibilidade(
+        locacao.data_entrega,
+        locacao.data_prevista_devolucao,
+        [
+            {"tipo": item.tipo, "quantidade": item.quantidade}
+            for item in locacao.itens.all()
+        ],
+        excluir_id=locacao.pk,
+        horario_entrega=locacao.horario_entrega,
+        horario_previsto_devolucao=locacao.horario_previsto_devolucao,
+    )
 
     return render(
         request,
@@ -1648,6 +1537,7 @@ def editar(request, pk):
             "configuracao": configuracao,
             "disponibilidade": disponibilidade,
             "modo_edicao": True,
+            "protecao_reserva": gravacao_reserva.contexto(request, locacao),
         },
     )
 

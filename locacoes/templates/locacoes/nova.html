@@ -740,7 +740,13 @@
       {% endfor %}
     {% endif %}
 
-    <form
+    <style>
+      #salvar-reserva[aria-busy=true]::before { content:"";display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:girar-reserva .7s linear infinite;margin-right:.5em }
+      @keyframes girar-reserva { to { transform:rotate(360deg) } }
+      #estado-reserva { color:#873900; font-weight:bold }
+      #estado-reserva.confirmada { color:#10652c }
+    </style>
+    <form inert autocomplete="off"
       method="post"
       {% if locacao_form.errors or itens_form.errors %}data-preservar-dados="true"{% endif %}
       data-enter-nav
@@ -1002,13 +1008,19 @@
         <button
           class="btn btn-success"
           type="submit"
-          id="salvar-reserva"
+          id="salvar-reserva" disabled
           data-arrow-nav="reserva-final"
         >
           {% if modo_edicao %}Salvar alterações{% else %}Salvar reserva{% endif %}
         </button>
       </div>
     </form>
+    <div id="estado-reserva" role="status" tabindex="-1">Protegendo formulário…</div>
+    <button hidden id="verificar-reserva" type="button">Verificar gravação</button>
+    <button hidden id="repetir-reserva" type="button">Confirmar nova tentativa</button>
+    <button hidden id="encerrar-reserva" type="button">Interromper envio e revisar dados</button>
+    {{ protecao_reserva|json_script:"protecao-reserva" }}
+    <script defer src="/static/locacoes/recuperacao-reserva.js?v=3"></script>
   </main>
   {% include "locacoes/includes/enter_nav.html" %}
   {{ quadro_inicial|json_script:"quadroDisponibilidadeInicial" }}
@@ -1205,7 +1217,10 @@
         }
       }
 
+      let consultaCliente = 0;
       async function carregarDadosCliente() {
+        const consulta = ++consultaCliente;
+        const endereco = campoEndereco?.value, telefone = campoTelefoneAvulso?.value;
         if (!campoCliente?.value || campoTipoPessoa?.value !== "cliente") return;
 
         try {
@@ -1222,13 +1237,15 @@
 
           const dados = await resposta.json();
 
-          if (campoEndereco) {
+          if (consulta !== consultaCliente || form.dataset.enviando) return;
+          if (campoEndereco && endereco === campoEndereco.value) {
             campoEndereco.value = dados.endereco || "";
           }
 
-          if (campoTelefoneAvulso) {
+          if (campoTelefoneAvulso && telefone === campoTelefoneAvulso.value) {
             campoTelefoneAvulso.value = dados.telefone || "";
           }
+          form.dispatchEvent(new Event('reserva:auto'));
         } catch (erro) {
           console.error(erro);
         }
@@ -1487,6 +1504,7 @@
       let consultaResumo = 0;
 
       function atualizarResumoLocacao() {
+        form.dataset.resumo = 'pendente';
         const revisaoResumo = ++consultaResumo;
         window.clearTimeout(temporizadorResumo);
 
@@ -1530,16 +1548,14 @@
             },
           })
             .then((response) => response.json())
-            .then(dados => { if (revisaoResumo === consultaResumo) aplicarResumo(dados); })
-            .catch(function () {
-              if (revisaoResumo !== consultaResumo || modoValor?.value === 'total') return;
-              aplicarResumo({
-                diarias: 0,
-                subtotal_jogos: "0.00",
-                subtotal_mesas_avulsas: "0.00",
-                subtotal_cadeiras_avulsas: "0.00",
-                total: "0.00",
-              });
+            .then(dados => {
+              if (revisaoResumo !== consultaResumo || form.dataset.enviando) return;
+              aplicarResumo(dados);
+              form.dataset.resumo = dados.erro || dados.total == null ? 'erro' : 'ok';
+              form.dispatchEvent(new Event('reserva:auto'));
+            })
+            .catch(() => {
+              if (revisaoResumo === consultaResumo) form.dataset.resumo = 'erro';
             });
         }, 120);
       }
@@ -1940,17 +1956,22 @@
         }
       );
 
-      form.addEventListener(
-        "submit",
-        function () {
-          if (campoSinal) {
-            campoSinal.value = Math.max(
-              numero(campoSinal.value),
-              0
-            ).toFixed(2);
-          }
-        }
-      );
+      form.dadosAutomaticos = () => ({pagamentoAlteradoManualmente, devolucaoAlteradaManual});
+      form.normalizarSinal = () => Math.max(numero(campoSinal?.value), 0).toFixed(2);
+      form.addEventListener('reserva:restaurar', ({detail}) => {
+        ++consultaCliente;
+        form.dataset.preservarDados = 'true';
+        pagamentoAlteradoManualmente = detail.pagamentoAlteradoManualmente;
+        devolucaoAlteradaManual = detail.devolucaoAlteradaManual;
+        atualizarRotulosContratante();
+        atualizarResumoPagamento();
+        atualizarResumoLocacao();
+        verificarDisponibilidade();
+      });
+      form.addEventListener('reserva:recalcular', atualizarResumoLocacao);
+      window.addEventListener('online', () => {
+        if (!form.dataset.enviando) atualizarResumoLocacao();
+      });
 
       camposDisponibilidade.forEach(function (campo) {
         campo.addEventListener("input", verificarDisponibilidade);

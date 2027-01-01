@@ -129,8 +129,9 @@ class TotalContratadoTests(TestCase):
         user=get_user_model().objects.create_superuser('total-ficticio',password='teste');self.client.force_login(user)
         d=self.dados();d.update(faixa_preco=str(self.faixa.pk),horario_entrega='12:00',horario_evento='19:00',
             jogos='30',preco_jogo_diaria='8.33',modo_valor='total',total_contratado='250,00',sinal_valor='')
-        r=self.client.post(reverse('locacoes:nova'),d)
-        self.assertEqual(r.status_code,302,(r.context['locacao_form'].errors,r.context['itens_form'].errors) if r.context else r.content[:100])
+        from .apoio_testes_reserva import enviar
+        r=enviar(self.client, reverse('locacoes:nova'),d)
+        self.assertEqual(r.json()["estado"], "confirmada", r.json())
         self.assertEqual(Locacao.objects.get().total,Decimal('250'))
 
     def test_quitacao_inicial_recibo_e_movimento_respeitam_250(self):
@@ -140,8 +141,9 @@ class TotalContratadoTests(TestCase):
         d=self.dados();d.update(faixa_preco=str(self.faixa.pk),horario_entrega='12:00',horario_evento='19:00',
             jogos='30',preco_jogo_diaria='8.33',modo_valor='total',total_contratado='250,00',
             sinal_valor='250.00',sinal_forma_pagamento='dinheiro',sinal_responsavel=str(operador.pk))
-        r=self.client.post(reverse('locacoes:nova'),d)
-        self.assertEqual(r.status_code,302,(r.context['locacao_form'].errors,r.context['itens_form'].errors) if r.context else r.content[:100])
+        from .apoio_testes_reserva import enviar
+        r=enviar(self.client, reverse('locacoes:nova'),d)
+        self.assertEqual(r.json()["estado"], "confirmada", r.json())
         l=Locacao.objects.get();p=l.pagamentos.get()
         self.assertEqual((l.total,l.total_pago,l.saldo_devedor),(Decimal('250'),Decimal('250'),Decimal('0')))
         self.assertEqual(p.valor,Decimal('250'));self.assertEqual(p.movimento_financeiro.valor,Decimal('250'))
@@ -170,7 +172,7 @@ class TotalContratadoBrowserTests(StaticLiveServerTestCase):
                 tab=chrome.tab();tab.call('Network.setCookie',dict(name=settings.SESSION_COOKIE_NAME,
                     value=self.client.cookies[settings.SESSION_COOKIE_NAME].value,url=self.live_server_url))
                 tab.call('Page.navigate',dict(url=self.live_server_url+reverse('locacoes:nova')))
-                tab.wait("document.readyState==='complete' && !!document.getElementById('id_total_contratado')")
+                tab.wait("document.readyState==='complete' && document.getElementById('id_total_contratado')?.form.inert===false")
                 tab.evaluate("document.getElementById('id_tipo_pessoa').value='avulsa'")
                 for numero, esperado in [('91985140852','919 8514 0852'),('9132345678','91 3234 5678'),
                         ('(91) 98514-0852','919 8514 0852'),('+55 91 98514-0852','+55 91 98514-0852')]:

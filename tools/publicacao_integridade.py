@@ -32,7 +32,11 @@ VENDAS = [
     'offline.tests_recuperacao_vendas', 'offline.tests_suspension_js', 'offline.tests_suspension',
     'offline.tests_sale_creation.SaleCreationPostgreSQLTests',
 ]
-SUITES = BASE + RUA + VENDAS
+LOCACOES = [
+    'locacoes.tests_recuperacao_reserva.Recuperacao',
+    'locacoes.tests_recuperacao_reserva.Incidente',
+]
+SUITES = BASE + RUA + VENDAS + LOCACOES
 ESSENCIAIS = [
     'offline.tests_modo_rua.ModoRuaTests.' + nome for nome in (
         'test_no_sql_bloqueia_consulta_implicita_na_renderizacao',

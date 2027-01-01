@@ -977,7 +977,7 @@ class Locacao(models.Model):
             )
             return locacao
 
-    def atualizar_reserva(self, dados, itens, responsavel=""):
+    def atualizar_reserva(self, dados, itens, responsavel="", *, versao_esperada=None):
         if not self.pode_editar_amplamente():
             raise ValidationError(
                 "Esta locacao nao permite edicao ampla. Depois da entrega, use apenas ajustes administrativos seguros."
@@ -1000,6 +1000,8 @@ class Locacao(models.Model):
                 excluir_id=self.pk, horario_entrega=dados.get("horario_entrega"),
                 horario_previsto_devolucao=dados.get("horario_previsto_devolucao"))
             locacao = Locacao.objects.select_for_update().get(pk=self.pk)
+            if versao_esperada is not None and locacao.atualizado_em.isoformat() != versao_esperada:
+                raise ValidationError("A reserva foi alterada em outro atendimento. Confira a versão atual antes de salvar.")
             if not locacao.pode_editar_amplamente():
                 raise ValidationError(
                     "Esta locacao nao permite edicao ampla. Depois da entrega, use apenas ajustes administrativos seguros."
@@ -2902,6 +2904,20 @@ class AutorizacaoRecolhimento(models.Model):
 
     class Meta:
         permissions = [('autorizar_recolhimento', 'Pode autorizar links individuais de recolhimento')]
+
+
+class OperacaoReserva(models.Model):
+    """Recibo durável. IDs históricos não impedem a exclusão legítima da reserva."""
+    uuid = models.UUIDField(primary_key=True, editable=False)
+    usuario_id = models.PositiveBigIntegerField()
+    ambito = models.CharField(max_length=64)
+    dispositivo = models.UUIDField()
+    digest = models.CharField(max_length=64)
+    alvo = models.PositiveBigIntegerField(default=0)
+    estado = models.CharField(max_length=16)
+    reserva = models.PositiveBigIntegerField(null=True)
+    pagamento = models.PositiveBigIntegerField(null=True)
+    criada_em = models.DateTimeField(auto_now_add=True)
 
 
 class EventoLocacao(models.Model):

@@ -1,8 +1,21 @@
 {
-  "published_commit": "99a38a5ec47c4f96d32f1b028be36fc3d4daaf5e",
+  "published_commit": "4133b63b52c03d17a74cdb6f846869ff726f3b73",
   "reviewed_changes": {
-    "estoque/templates/estoque/compras_nova.html": "d7c2d3453de687cb39930cd693baef5a7188852d195ec75d1935fa279ea5155f",
-    "estoque/tests_compra_confirmacao_browser.py": "9a63ae10ddef473dc20997aca0828434730601aee2c2cc48904a2c8c8e83f303",
-    "estoque/tests_compra_valor_automatico_browser.py": "6b8a54ce1f6fe704b989237124544435530a721d634bcda0a0e2854aba85f34c"
+    "AGENTS.md": "38e8c831bb54f4876812a1714127ddf18c0ff1d51194cc0ab043f68171c6a5d3",
+    "docs/git-publicacao.md": "c32cc34d530fef6ec26beff1135654973cec4c4b07ab2a202dc0ef40ebb7dfaf",
+    "docs/locacoes-recuperacao-reservas.md": "7a214da31f835536b6f4dbc6ed3e1b4ac51a3184dd022c9766ac75db559a9813",
+    "locacoes/apoio_testes_reserva.py": "762748ea7a1bbf7aa4bff7f38a9bd3d2d39f2d86d0ac9ca6dd3541d600dbce50",
+    "locacoes/gravacao_reserva.py": "e8709d2a95be259cdfbafa285b9e8fc159a9fcc2caa56f7feb3efe9c2a92cb6d",
+    "locacoes/migrations/0020_operacao_reserva.py": "c2249ee1606d458936630d9c36123d13bae6d39279efb3f49433725c1e6aa0ac",
+    "locacoes/models.py": "404e1e81a03c5557af0516c7cec467d2fae6506197f4c493eca0a6cd0cc9fd15",
+    "locacoes/templates/locacoes/nova.html": "48e21b1cd976727b5b5944a222d9ec6c68f170c4373ef524b01d89967d1ef243",
+    "locacoes/tests_formulario_erros.py": "dd6fca4ba52756fc7c0a73e8b286f1af3a99552ac1217222ba8f07ee5573f8ff",
+    "locacoes/tests_gravacao_segura.py": "c57ec8790a448873342e0be6ebdd84cd023bbc1c76c1e907e3a0be4c485871ce",
+    "locacoes/tests_recuperacao_reserva.py": "b0eadb664f408613ab0f5be93296c3d221f9f4e15e1081f78408c967a51e8a8c",
+    "locacoes/tests_total_contratado.py": "0aff0b1f0736d723464d77567f8cb21bb874f6bed2391797e00f51242541e445",
+    "locacoes/views.py": "67d49a5f740bc1b23cd4e8cd375d2554b70e1a56780e6a20dfff9b0acd9ca1e7",
+    "static/locacoes/recuperacao-reserva.js": "8b6440477bfba82d8e72d816f0f8ae31a34ddfc5b758b00b585222d1b38f720d",
+    "tools/publicacao_integridade.py": "e216d31aa39200efd25b94a8e4ec8626927bb0a0d132f996b373789e596840b5",
+    "tools/testes_obrigatorios.txt": "3eb9bc3b4c0d6da6a04fe46f4603c32f7034018b7660bba65128214056d90702"
   }
 }

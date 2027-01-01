@@ -12,6 +12,7 @@ from django.urls import reverse
 
 from estoque.models import Funcionario, MovimentoFinanceiro
 from . import tests_formulario_erros as formulario
+from .apoio_testes_reserva import enviar
 from .models import EventoLocacao, ItemLocacao, Locacao, PagamentoLocacao
 
 
@@ -26,7 +27,7 @@ class GravacaoSeguraTests(TestCase):
 
     def criar(self, **campos):
         campos.setdefault("sinal_responsavel", str(self.operador.pk))
-        return self.client.post(reverse("locacoes:nova"), self.dados_nova_locacao(endereco_entrega="", **campos))
+        return enviar(self.client, reverse("locacoes:nova"), self.dados_nova_locacao(endereco_entrega="", **campos))
 
     def dados_pagamento(self, locacao, **campos):
         url = reverse("locacoes:registrar_pagamento", args=[locacao.pk])
@@ -48,14 +49,14 @@ class GravacaoSeguraTests(TestCase):
             self.assertEqual(pagamento.movimento_financeiro.tipo, MovimentoFinanceiro.TIPO_ENTRADA)
 
     def test_criacao_sem_sinal_e_sem_endereco(self):
-        self.assertEqual(self.criar().status_code, 302)
+        self.assertEqual(self.criar().json()["estado"], "confirmada")
         locacao = Locacao.objects.get()
         self.assertEqual(locacao.endereco_entrega, "")
         self.conferir(locacao, 0, "0")
 
     def test_criacao_com_sinal_valido(self):
         resposta = self.criar(sinal_valor="5.00", sinal_forma_pagamento="dinheiro")
-        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.json()["estado"], "confirmada")
         locacao = Locacao.objects.get()
         self.conferir(locacao, 1, "5")
         self.assertEqual(locacao.pagamentos.get().movimento_financeiro.conta.nome, "Caixa em especie")
@@ -66,7 +67,7 @@ class GravacaoSeguraTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         for model in (Locacao, ItemLocacao, EventoLocacao, PagamentoLocacao, MovimentoFinanceiro):
             self.assertEqual(model.objects.count(), 0)
-        self.assertContains(resposta, "LOCAÇÃO NÃO GRAVADA")
+        self.assertEqual(resposta.json()["estado"], "recusada")
 
     def test_falha_apos_criar_movimento_reverte_tudo_inclusive_quitacao(self):
         original = PagamentoLocacao.criar_movimento_financeiro
@@ -74,13 +75,12 @@ class GravacaoSeguraTests(TestCase):
             original(pagamento)
             raise RuntimeError("Falha fictícia após movimento")
         total = "8.00"
-        with patch.object(PagamentoLocacao, "criar_movimento_financeiro", falhar), patch("locacoes.views.logger.exception"):
+        with patch.object(PagamentoLocacao, "criar_movimento_financeiro", falhar), patch("locacoes.gravacao_reserva.logger.error"):
             resposta = self.criar(sinal_valor=total, sinal_forma_pagamento="pix")
-        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.status_code, 503)
         for model in (Locacao, ItemLocacao, EventoLocacao, PagamentoLocacao, MovimentoFinanceiro):
             self.assertEqual(model.objects.count(), 0)
-        self.assertContains(resposta, "Nenhuma reserva ou pagamento foi gravado neste envio")
-        self.assertEqual(resposta.context["locacao_form"]["sinal_valor"].value(), total)
+        self.assertIn("não confirmada", resposta.json()["erro"])
 
     def test_reenvio_identico_retorna_mesmo_recibo(self):
         self.criar()

@@ -34,7 +34,10 @@ comando permite diagnosticar as regressões e não aprova a integridade da árvo
 Instalar previamente Chrome e Edge e manter o histórico Git necessário à comparação
 da carga antiga. A falta de navegador ou do objeto Git bloqueia a aprovação.
 
-As seleções BASE, RUA e VENDAS estão em `tools/publicacao_integridade.py`.
+As seleções BASE, RUA, VENDAS e LOCACOES estão em `tools/publicacao_integridade.py`.
+Em Locações, o gate inclui as classes Recuperacao e Incidente. A classe
+MigrationReserva fica na bateria específica em PostgreSQL descartável, pois
+o gate de publicação não executa migrations.
 Conferir os identificadores individuais em `tools/testes_obrigatorios.txt` ao
 alterar testes. Revisar inclusões e renomeações individualmente. Um teste ausente,
 duplicado, pulado, com falha esperada ou inesperada, ou uma contagem executada
