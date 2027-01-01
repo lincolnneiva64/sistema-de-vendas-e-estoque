@@ -27,6 +27,7 @@ RUA = [
     'offline.tests_modo_rua', 'offline.tests_compras_rua', 'offline.tests_listas_rua',
     'offline.tests_descarga_rua', 'offline.tests_checklists_rua',
     'offline.tests_recebimentos_rua', 'offline.tests_preparacao_rua',
+    'offline.tests_permissoes.ConfiguracaoTests', 'offline.tests_permissoes.TelaTests',
 ]
 VENDAS = [
     'offline.tests_recuperacao_vendas', 'offline.tests_suspension_js', 'offline.tests_suspension',
@@ -260,7 +261,7 @@ def main(argv=None):
                 print('BLOQUEADO: dependencias, check ou regressao falhou.')
                 return 1
         print('AUDITORIA LOCAL OK; nao autoriza publicacao.' if args.auditar else
-              'INTEGRIDADE OK. Ainda exige aprovacao explicita do SHA e dos gatilhos de deploy.')
+              'INTEGRIDADE OK. Exige autorizacao explicita do SHA. Seguir a referencia do Render em docs/git-publicacao.md e confirmar o SHA Live apos o deploy.')
         return 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print('BLOQUEADO: nao foi possivel comprovar integridade:', type(exc).__name__)

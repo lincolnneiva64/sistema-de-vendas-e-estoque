@@ -131,6 +131,9 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
                     signing,'time',SimpleNamespace(time=instant.timestamp)):
                 return self.client.post(url,data=token,content_type='text/plain').json()
         base=load(inicio)
+        relatorio = reverse('estoque:piloto_consulta')
+        self.assertFalse(any(url.startswith(relatorio) for url in base['paginas']))
+        self.assertNotIn(relatorio.encode(), LeitorPaginas(base).ler(base['paginas']['/']))
         token=base['incremental']['indice']
         nota=reverse('estoque:venda_detalhe',args=[self.notas[-1].pk])
         for days in (1,2,3,7,15):
@@ -603,7 +606,9 @@ class ModoRuaTests(Fixtures,TransactionTestCase):
         leitor=get_user_model().objects.create_user('consulta-painel-rua')
         leitor.user_permissions.add(Permission.objects.get(content_type__app_label='estoque',codename='view_produto'))
         self.client.force_login(leitor)
-        self.assertNotContains(self.client.get('/'),'id="btnModoRuaPainel"')
+        painel = self.client.get('/')
+        self.assertNotContains(painel,'id="btnModoRuaPainel"')
+        self.assertNotContains(painel,'Métricas Comerciais')
         self.assertEqual(self.client.get('/modo-rua/').status_code,403)
 
 

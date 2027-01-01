@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funcionários e permissões — Modo Rua</title>
+<link rel="stylesheet" href="/static/vendor/bootstrap-5.3.3.min.css">
+<link rel="stylesheet" href="/static/estoque/home.css">
+<link rel="stylesheet" href="/static/offline/rua.css">
+<style>
+.rua-box h2,legend{font-size:1.06rem;font-weight:700;color:#1e293b}
+.rua-box label:not(.form-check-label){font-weight:600}
+.rua-box .form-check-label{cursor:pointer}
+.rua-box small,summary{color:#475569}
+#salvar{min-width:176px}
+#rodape{position:sticky;bottom:0;background:white;border-top:1px solid #dbe3ee;padding:12px;z-index:2}
+#carteira li, #resultados button{overflow-wrap:anywhere}
+details{padding:.65rem 0;border-bottom:1px solid #e2e8f0}
+summary{font-weight:600}
+</style>
+</head>
+<body>
+<main class="rua-container container">
+<header>{% include 'estoque/includes/sessao_usuario.html' %}
+<a href="{% url 'modo_rua' %}">← Modo Rua</a>
+<h1>Funcionários e permissões</h1>
+<p>Configure o acesso comercial de cada funcionário.</p></header>
+<div class="alert {% if pronto %}alert-info{% else %}alert-warning{% endif %} py-2">
+{% if not pronto %}<strong>Prévia sem gravação.</strong> A atualização do banco está pendente. {% endif %}
+A autorização é apenas administrativa. O vendedor ainda não pode entrar no sistema.
+</div>
+<form class="rua-box card shadow-sm" method="get" id="selecao">
+<label for="funcionario" class="form-label">Funcionário</label>
+<select id="funcionario" name="funcionario" class="form-select">
+<option value="">Selecione um funcionário</option>
+{% for f in equipe %}<option value="{{ f.id }}" {% if f.id == pessoa.id %}selected{% endif %}>{{ f.nome }} · #{{ f.id }}{% if not f.ativo %} (inativo){% endif %}</option>{% endfor %}
+</select>
+<noscript><button>Consultar</button></noscript>
+</form>
+{% if pessoa %}
+<form id="plano" method="post" autocomplete="off" data-pronto="{{ pronto|yesno:'1,0' }}">
+{% csrf_token %}
+<input type="hidden" name="funcionario" value="{{ pessoa.id }}">
+<input type="hidden" name="revisao" value="{{ plano.revisao|default:0 }}">
+<section class="rua-box card shadow-sm">
+<div class="d-flex justify-content-between flex-wrap gap-2 align-items-center">
+<h2 class="mb-0">Situação do acesso</h2>
+<div class="form-check form-switch">
+<input class="form-check-input" type="checkbox" name="ativo" id="ativo" {% if plano.ativo %}checked{% endif %}>
+<label for="ativo" id="situacao" class="form-check-label fw-bold {% if plano.ativo %}text-success{% else %}text-danger{% endif %}">{{ plano.ativo|yesno:"Acesso autorizado,Acesso bloqueado" }}</label>
+</div></div>
+</section>
+<section class="rua-box card shadow-sm">
+<h2>Validade e horários</h2>
+<div class="row g-3 mb-3">
+<div class="col-6 col-md-3"><label class="form-label" for="inicio">De</label>
+<input class="form-control" type="date" name="inicio" id="inicio" value="{{ plano.inicio|date:'Y-m-d' }}"></div>
+<div class="col-6 col-md-3"><label class="form-label" for="fim">Até</label>
+<input class="form-control" type="date" name="fim" id="fim" value="{{ plano.fim|date:'Y-m-d' }}"></div>
+<div class="col-6 col-md-3"><label class="form-label" for="entrada">Entrada</label>
+<input class="form-control" type="time" name="entrada" id="entrada" value="{{ plano.entrada|time:'H:i' }}"></div>
+<div class="col-6 col-md-3"><label class="form-label" for="saida">Saída</label>
+<input class="form-control" type="time" name="saida" id="saida" value="{{ plano.saida|time:'H:i' }}"></div>
+</div>
+<fieldset><legend>Dias autorizados</legend>
+<div class="d-flex flex-wrap gap-3">
+{% for n, dia in dias %}<label class="form-check-label"><input type="checkbox" class="form-check-input" name="dias" value="{{ n }}" {% if n in selecionados %}checked{% endif %}> {{ dia }}</label>{% endfor %}
+</div></fieldset>
+</section>
+<section class="rua-box card shadow-sm">
+<h2 id="titulo-clientes">Clientes autorizados</h2>
+<div class="d-flex flex-wrap gap-3" role="radiogroup" aria-labelledby="titulo-clientes">
+<label class="form-check-label"><input class="form-check-input" type="radio" name="abrangencia" value="todos" id="todos" required {% if todos %}checked{% endif %}> Todos os clientes</label>
+<label class="form-check-label"><input class="form-check-input" type="radio" name="abrangencia" value="selecionados" id="selecionados" required {% if not todos %}checked{% endif %}> Clientes selecionados</label>
+</div>
+<fieldset id="selecao-clientes" class="mt-3" {% if todos %}hidden disabled{% endif %}>
+<label class="form-label" for="pesquisa">Buscar por nome, código, bairro ou cidade</label>
+<input type="search" id="pesquisa" class="form-control" data-url="{% url 'rua_clientes' %}" placeholder="Digite pelo menos duas letras">
+<div class="list-group mt-1" id="resultados" aria-live="polite"></div>
+<small>Selecionados · <span id="quantidade">{{ carteira|length }}</span>. Uma lista vazia não autoriza nenhum cliente.</small>
+<ul class="list-group list-group-flush mt-2" id="carteira">
+{% for c in carteira %}
+<li class="list-group-item d-flex align-items-center justify-content-between gap-2">
+<input type="hidden" name="clientes" value="{{ c.id }}">
+<span>{{ c.nome }} · #{{ c.id }} {{ c.bairro|default:'' }} {{ c.cidade|default:'' }}{% if not c.ativo %} (inativo){% endif %}</span>
+<button type="button" class="btn btn-outline-danger btn-sm">Remover</button></li>{% endfor %}
+</ul>
+</fieldset>
+</section>
+<section class="rua-box card shadow-sm">
+<h2 class="mb-0">Permissões individuais</h2>
+<div class="row g-3 mt-0">
+{% for titulo, opcoes in grupos.items %}
+<fieldset class="col-sm-6"><legend>{{ titulo }}</legend>
+{% for chave, titulo in opcoes.items %}
+<label class="form-check form-check-label"><input type="checkbox" class="form-check-input" name="permissoes" value="{{ chave }}" {% if chave in marcados %}checked{% endif %}> {{ titulo }}</label>
+{% endfor %}</fieldset>
+{% endfor %}
+</div>
+</section>
+<details class="rua-box card shadow-sm" id="historico">
+<summary>Histórico de alterações</summary>
+{% for h in historico %}
+<details><summary>{{ h.instante|date:'d/m/Y H:i' }} · {{ h.administrador__username }} · Versão {{ h.revisao }} · <span class="{% if h.dados.ativo %}text-success{% else %}text-danger{% endif %}">{{ h.dados.ativo|yesno:'Acesso autorizado,Acesso bloqueado' }}</span></summary>
+<p class="mb-1">{{ h.dados.inicio|default:'—' }} a {{ h.dados.fim|default:'—' }} · {% for n,dia in dias %}{% if n in h.dados.dias %}{{ dia }} {% endif %}{% endfor %} {{ h.dados.entrada|default:'—' }} a {{ h.dados.saida|default:'—' }}</p>
+<p class="mb-1">{% if h.todos %}Todos os clientes{% else %}Clientes selecionados por código · {{ h.dados.clientes|join:', '|default:'Nenhum' }}{% endif %}</p>
+<p>{{ h.rotulos|join:', '|default:'Sem permissões' }}</p></details>
+{% empty %}<small>Nenhuma alteração registrada.</small>{% endfor %}
+{% if historico|length == 20 %}<small>Exibindo as 20 últimas versões.</small>{% endif %}
+</details>
+<div class="rua-actions align-items-center justify-content-end rounded shadow-sm" id="rodape">
+<span role="status" aria-live="polite" class="me-auto" id="status">{% if not pronto %}Prévia sem gravação{% endif %}</span>
+<button class="rua-primary" id="salvar" type="submit" disabled>Salvar alterações</button>
+</div>
+</form>
+{% endif %}
+</main>
+<script src="/static/offline/permissoes.js?v=3" defer></script>
+</body></html>

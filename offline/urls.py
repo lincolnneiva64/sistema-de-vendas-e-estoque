@@ -3,9 +3,12 @@ from django.contrib.auth.views import LoginView
 from . import views
 from . import rua
 from . import rua_descarga
+from . import permissoes
 
 urlpatterns = [
     path('modo-rua/', rua.pagina, name='modo_rua'),
+    path('modo-rua/funcionarios/', permissoes.gerenciar, name='rua_permissoes'),
+    path('modo-rua/funcionarios/clientes/', permissoes.clientes, name='rua_clientes'),
     path('modo-rua/shell/', rua.shell),
     path('api/modo-rua/carga/', rua.snapshot),
     path('api/modo-rua/descarga/', rua_descarga.descarregar),

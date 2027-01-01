@@ -35,6 +35,9 @@ Instalar previamente Chrome e Edge e manter o histórico Git necessário à comp
 da carga antiga. A falta de navegador ou do objeto Git bloqueia a aprovação.
 
 As seleções BASE, RUA, VENDAS e LOCACOES estão em `tools/publicacao_integridade.py`.
+RUA inclui os testes de configuração administrativa e de navegador de
+`offline.tests_permissoes`. A classe EstruturaTests fica na validação isolada
+de migrations. O inventário da Fase 1 soma os 15 testes aos 255 anteriores.
 Em Locações, o gate inclui as classes Recuperacao e Incidente. A classe
 MigrationReserva fica na bateria específica em PostgreSQL descartável, pois
 o gate de publicação não executa migrations.
@@ -132,9 +135,28 @@ git push origin "${aprovado}:refs/heads/preparacao/publicacao-marco-zero"
 `$aprovado` e testar/aprovar essa versão na pasta fixa, em ambiente e banco de teste
 isolados. Se houver mudanças após o teste, revisar, fazer novo commit e repetir a
 aprovação. Não considerar o teste da pasta principal suja como aprovação do commit.
-Antes do push autorizado, confirmar no Render o repositório, a branch acima,
-Auto-Deploy e os comandos efetivos de build/start/pre-deploy. Não usar mensagem
-com marcador de supressão de deploy quando a intenção for publicar.
+
+### Configuração de referência aprovada do Render
+
+| Campo | Valor aprovado |
+| --- | --- |
+| Repositório | `lincolnneiva64/sistema-de-vendas-e-estoque` |
+| Branch | `preparacao/publicacao-marco-zero` |
+| Auto-Deploy | On Commit |
+| Build | `bash build.sh` |
+| Start | `python -m gunicorn sistema.wsgi:application --bind 0.0.0.0:$PORT` |
+| Pre-Deploy | Vazio |
+
+Antes do push, conferir no Git o repositório, a branch e a ponta remota.
+Usar a referência acima sem pedir nova conferência manual de Settings.
+Solicitar essa conferência somente em caso de alteração de configuração,
+divergência de branch, falha de deploy ou mudança no procedimento de build.
+Se houver divergência, interromper a publicação até esclarecê-la.
+
+Continuam obrigatórios a auditoria de integridade, o gate completo de testes,
+a autorização expressa para publicar o SHA e a confirmação final desse mesmo
+SHA como **Live** no Render. Não usar mensagem com marcador de supressão de
+deploy quando a intenção for publicar.
 
 Com Auto-Deploy configurado conforme informado pelo usuário, o push é a ação de
 publicação: não há comando adicional de deploy. Não enviar outra versão antes de
@@ -227,7 +249,7 @@ receita única dos onze meses anteriores; este roteiro consolida esses mecanismo
 Documentos antigos de deploy manual descrevem etapas específicas e não comprovam
 a configuração atual. `Dockerfile` coleta estáticos e inicia Gunicorn; `build.sh`
 também chama `publicar_cancelamento`. Não presumir que um desses arquivos define
-o build efetivo no Render: conferir no painel antes de publicar.
+o build efetivo no Render. Seguir a referência aprovada e as exceções acima.
 
 ## Pendência separada: gráficos de quatro semanas
 

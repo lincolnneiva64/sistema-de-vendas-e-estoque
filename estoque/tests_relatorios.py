@@ -248,12 +248,17 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         destino = reverse('estoque:relatorios_inicio')
         administracao = html.split('aria-labelledby="produtos-nav-admin"', 1)[1].split('</section>', 1)[0]
         self.assertIn('Relatórios Gerenciais', administracao)
+        metricas = reverse('estoque:piloto_consulta') + '?detalhe=adesao'
+        self.assertEqual(html.count('href="' + metricas + '"'), 1)
+        self.assertLess(administracao.index('Relatórios Gerenciais'), administracao.index('Métricas Comerciais'))
+        self.assertEqual(self.client.get(metricas).status_code, 200)
         self.assertIn('Resultado Gerencial', financeiro)
         self.assertLess(html.index('Resultado Gerencial'), html.index('Relatórios Gerenciais'))
         for nome in ('painel_financeiro', 'painel_resultado_gerencial', 'contas_pagar', 'caixa_banco'):
             self.assertIn(reverse('estoque:' + nome), financeiro)
         self.assertIn('href="' + destino + '"', administracao)
         inicio = self.client.get(destino)
+        self.assertContains(inicio, reverse('estoque:piloto_consulta'))
         self.assertContains(inicio, reverse('estoque:relatorios_dot'), count=1)
         self.assertContains(inicio, reverse('estoque:relatorios_vendas'))
         self.assertEqual(self.client.get(reverse('estoque:relatorios_vendas')).status_code, 200)
@@ -590,6 +595,7 @@ class ResumoVendasTests(PostgreSQLIsoladoTests, TestCase):
         self.assertEqual(self.client.post('/relatorios/vendas/').status_code, 405)
         comum = get_user_model().objects.get(username='comum')
         self.client.force_login(comum)
+        self.assertEqual(self.client.get('/relatorios/atendimentos/?detalhe=adesao').status_code, 403)
         self.assertEqual(self.client.get('/relatorios/vendas/').status_code, 403)
 
 

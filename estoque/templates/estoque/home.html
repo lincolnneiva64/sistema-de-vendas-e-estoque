@@ -1921,6 +1921,9 @@ align-items: center;
         {% endif %}
         {% if request.user.is_active and request.user.is_staff and request.user.is_superuser %}
         <a href="{% url 'estoque:relatorios_inicio' %}" class="btn-acao-principal-painel">Relatórios Gerenciais</a>
+        {% if not rua_shell %}
+        <a href="{% url 'estoque:piloto_consulta' %}?detalhe=adesao" class="btn-acao-principal-painel">Métricas Comerciais</a>
+        {% endif %}
         {% endif %}
         <a
           href="{% url 'estoque:recebimentos_recibos_pendentes' %}"

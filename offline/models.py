@@ -66,3 +66,43 @@ class EncerramentoVendaOffline(models.Model):
     motivo = models.TextField()
     evidencia = models.JSONField()
     encerrado_em = models.DateTimeField(auto_now_add=True)
+
+
+class ConfiguracaoVendedor(models.Model):
+    """Planejamento administrativo. Não concede permissões de autenticação."""
+    funcionario = models.OneToOneField('estoque.Funcionario', on_delete=models.DO_NOTHING)
+    conta = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, null=True)
+    ativo = models.BooleanField(default=False)
+    inicio = models.DateField(null=True)
+    fim = models.DateField(null=True)
+    dias = models.JSONField(default=list)
+    entrada = models.TimeField(null=True)
+    saida = models.TimeField(null=True)
+    aparelho = models.CharField(max_length=100, blank=True)
+    dispositivo = models.UUIDField(unique=True, null=True)
+    permissoes = models.JSONField(default=list)
+    revisao = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class ClienteVendedor(models.Model):
+    configuracao = models.ForeignKey(ConfiguracaoVendedor, on_delete=models.CASCADE)
+    cliente = models.ForeignKey('estoque.Cliente', on_delete=models.DO_NOTHING)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=('configuracao', 'cliente'), name='carteira_vendedor_unica')]
+
+
+class HistoricoVendedor(models.Model):
+    configuracao = models.ForeignKey(ConfiguracaoVendedor, on_delete=models.PROTECT)
+    administrador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING)
+    instante = models.DateTimeField(auto_now_add=True)
+    revisao = models.PositiveIntegerField()
+    dados = models.JSONField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=('configuracao', 'revisao'), name='historico_vendedor_unico')]

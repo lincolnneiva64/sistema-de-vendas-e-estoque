@@ -123,7 +123,9 @@ em `%TEMP%/offline-phase1-pg/pgsql/bin`; ausência ou bloqueio desses binários
 O gate é uma barreira local obrigatória documentada, não proteção do servidor
 GitHub/Render contra alguém que ignore o procedimento. Instalar hooks ou mudar
 CI/deploy não faz parte desta consolidação. Antes do push, seguem obrigatórias
-a autorização do SHA e a conferência dos gatilhos do Render.
+a autorização do SHA e a verificação da branch e da ponta remota no Git.
+Para o Render, seguir a referência aprovada e as exceções de conferência
+manual em `docs/git-publicacao.md`. Após o deploy, confirmar o SHA Live.
 
 ## Validação e limites
 
