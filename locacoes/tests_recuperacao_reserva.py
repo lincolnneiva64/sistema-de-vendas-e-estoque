@@ -305,6 +305,7 @@ class Incidente(Cenario, StaticLiveServerTestCase):
         self.client.logout()
         t.call('Page.bringToFront')
         t.wait("getComputedStyle(f).visibility==='hidden' && estado.textContent.includes('Sessão')")
+        self.conferir_limpeza(t)
         self.assertEqual(t.evaluate("location.pathname"),self.url)
         t.call('Page.navigate',dict(url=self.live_server_url+self.url))
         t.wait("location.pathname==='/entrar/'")
@@ -366,6 +367,34 @@ class Incidente(Cenario, StaticLiveServerTestCase):
                 liberar.set()
         self.confirmar(self.abrir(True))
 
+    def test_confirmacao_tardia_apos_bloqueio(self):
+        t = self.abrir()
+        self.preencher(t)
+        t.evaluate("""const original=fetch; window.fetch=async(u,o)=>{
+          const r=await original(u,o);
+          if(o?.headers?.['X-Reserva']==='gravar'){
+            const dados=await r.json();
+            await new Promise(ok=>window.soltar=ok);
+            window.tardia=true;
+            return Response.json(dados);
+          }
+          return r;
+        }; botao.click()""")
+        t.wait("!!window.soltar")
+        self.unica()
+        revisao = self.versao(t)
+        self.assertTrue(revisao)
+        self.client.logout()
+        t.evaluate("window.dispatchEvent(new Event('online'))")
+        t.wait("estado.textContent.includes('Sessão')")
+        t.evaluate("soltar()")
+        t.wait("window.tardia===true")
+        self.conferir_limpeza(t)
+        self.assertFalse(t.evaluate("estado.classList.contains('confirmada')"))
+        self.assertEqual(self.versao(t), revisao)
+        self.client.force_login(self.operador_teste)
+        self.confirmar(self.abrir(True))
+
     def test_depois(self):
         t=self.abrir()
         self.preencher(t)
@@ -403,3 +432,139 @@ class Incidente(Cenario, StaticLiveServerTestCase):
             # A validação nativa também deve exibir o aviso e indicar o campo.
             tab.evaluate('document.getElementById("id_data_evento").value="";document.getElementById("id_data_evento").reportValidity();true')
             self.assertTrue(tab.evaluate('Array.from(document.querySelectorAll("#erros-reserva a")).some(a => a.hash === "#id_data_evento")'))
+
+    def conferir_limpeza(self, t):
+        self.assertTrue(t.evaluate("""f.inert && getComputedStyle(f).visibility==='hidden' &&
+          Array.from(f.querySelectorAll('input, textarea, select')).every(c =>
+            !c.value && !c.defaultValue && !c.getAttribute('value') && !c.textContent) &&
+          !document.getElementById('quadroDisponibilidadeInicial') &&
+          !document.querySelector('#bloqueiosMaterialLista li')"""))
+
+    def test_indisponibilidade_temporaria_preserva_campos(self):
+        t = self.abrir()
+        self.preencher(t)
+        t.evaluate("""const real=fetch; window.falhas=0;
+          window.fetch=async (url,op)=>{
+            if(op?.headers?.['X-Reserva']==='identidade'){
+              if(++falhas===1) throw TypeError('offline');
+              return new Response('temporariamente indisponível',{status:503});
+            }
+            return real(url,op);
+          }""")
+        outra = self.chrome.tab()
+        for i in (1, 2):
+            outra.call('Page.bringToFront')
+            t.wait('document.hidden')
+            t.call('Page.bringToFront')
+            t.wait(f'falhas==={i}')
+            self.assertTrue(t.evaluate("!f.inert && getComputedStyle(f).visibility==='visible'"))
+            self.assertEqual(t.evaluate('f.endereco_entrega.value'), self.dados['endereco_entrega'])
+        t.evaluate('window.fetch=real;botao.click()')
+        self.confirmar(t)
+
+    def test_resposta_cliente_atrasada_nao_repoe_dados_da_edicao(self):
+        self.client.post(self.url,pacote(self.client,self.url,self.dados),HTTP_X_RESERVA='gravar')
+        l = self.unica()
+        self.url = reverse('locacoes:editar',args=[l.pk])
+        t = self.abrir()
+        self.assertTrue(t.evaluate("!!f.pessoa_avulsa_nome.defaultValue"))
+        t.evaluate("""const real=fetch; window.fetch=async (url,op)=>{
+          if (String(url).includes('/cliente/')) {
+            await new Promise(ok=>window.continuar=ok);
+            return {ok:true,status:200,json:async()=>{
+              window.recebida=true;return {telefone:'99999',endereco:'Endereço atrasado'};
+            }};
+          }
+          return real(url,op);
+        };
+        f.tipo_pessoa.value='cliente';
+        f.cliente.add(new Option('Cliente anterior','123',true,true));
+        f.cliente.dispatchEvent(new Event('change',{bubbles:true}))""")
+        t.wait("!!window.continuar")
+        self.client.logout()
+        t.evaluate("window.dispatchEvent(new Event('online'))")
+        t.wait("estado.textContent.includes('Sessão')")
+        t.evaluate("continuar()")
+        t.wait("window.recebida===true")
+        self.conferir_limpeza(t)
+        self.unica()
+
+    def versao(self,t):
+        return t.evaluate("""(async()=>{const db=await new Promise(ok=>{const q=indexedDB.open('locacoes-reservas-v1');q.onsuccess=()=>ok(q.result)});
+            const a=await new Promise(ok=>{const q=db.transaction('dados').objectStore('dados').getAll();q.onsuccess=()=>ok(q.result)});
+            db.close();return a.map(e=>e.revisao)})()""")
+
+    def test_mesma_conta_gravacao_disputada(self):
+        a=self.abrir()
+        self.preencher(a)
+        b=self.abrir()
+        self.assertEqual(b.evaluate('f.endereco_entrega.value'),self.dados['endereco_entrega'])
+        old=self.versao(b)
+        b.evaluate("""f.observacao.value='revisao mais recente'; f.observacao.dispatchEvent(new Event('input',{bubbles:true}))""")
+        import time
+        deadline=time.monotonic()+5
+        while self.versao(b)==old and time.monotonic()<deadline: time.sleep(.03)
+        novo=self.versao(b)
+        self.assertNotEqual(novo,old)
+        a.call('Page.bringToFront')
+        a.evaluate("window.confirm=()=>true; el('cancelar-reserva').click()")
+        a.wait("estado.textContent.includes('outras abas') && !f.inert")
+        self.assertEqual(self.versao(a),novo)
+        # As duas abas tentam enviar a mesma reserva a partir de revisões distintas.
+        barreira=Barrier(2)
+        def enviar(tab):
+            barreira.wait(5)
+            return tab.evaluate("botao.click();true")
+        with ThreadPoolExecutor(2) as ex:
+            self.assertEqual(list(ex.map(enviar,[a,b])),[True,True])
+        a.wait("estado.textContent.includes('outras abas') && !f.inert")
+        self.confirmar(b)
+        self.assertEqual(self.unica().observacao,'revisao mais recente')
+        self.assertEqual(OperacaoReserva.objects.count(),1)
+        self.assertEqual(self.versao(a),[])
+
+    def login(self, user):
+        t=self.chrome.tab()
+        t.call('Network.enable')
+        t.call('Network.setBlockedURLs',dict(urls=['https://*']))
+        t.call('Page.navigate',dict(url=self.live_server_url+'/entrar/?next='+self.url))
+        t.wait("!!document.querySelector('input[name=password]')")
+        t.evaluate("""const frm=document.querySelector('input[name=password]').form;
+           frm.elements.username.value="""+json.dumps(user.username)+""";
+           frm.elements.password.value='senha-isolada';frm.requestSubmit();true""")
+        t.wait("location.pathname==='/locacoes/nova/' && document.querySelector('#salvar-reserva')?.form.inert===false")
+        t.evaluate("""window.f=document.getElementById('salvar-reserva').form;true""")
+        t.wait("f.dataset.resumo==='ok'")
+        return t
+
+    def test_troca_real_duas_contas_abas_vivas(self):
+        self.operador_teste.set_password('senha-isolada')
+        self.operador_teste.save()
+        outro=get_user_model().objects.create_superuser('segundo-operador',password='senha-isolada')
+        a=self.login(self.operador_teste)
+        a.evaluate("""window.el=id=>document.getElementById(id);window.botao=el('salvar-reserva');
+            window.quadros=[];document.addEventListener('visibilitychange',()=>{
+              if(!document.hidden) requestAnimationFrame(()=>quadros.push([getComputedStyle(f).visibility,f.inert]))});true""")
+        self.preencher(a)
+        ambito=a.evaluate("JSON.parse(el('protecao-reserva').textContent).ambito")
+        b=self.login(outro)
+        self.assertTrue(a.evaluate('document.hidden'))
+        self.assertEqual(b.evaluate('[f.pessoa_avulsa_nome.value,f.pessoa_avulsa_telefone.value,f.endereco_entrega.value]'),['','',''])
+        self.assertEqual(b.evaluate("""(async()=>{let resp=await fetch(location.pathname,{method:'POST',
+          headers:{'X-Reserva':'chave','X-CSRFToken':f.elements.csrfmiddlewaretoken.value},
+          body:new URLSearchParams({ambito:"""+json.dumps(ambito)+"""})});return [resp.status,!!(await resp.json()).chave]})()"""),[403,False])
+        b.evaluate("""f.pessoa_avulsa_nome.value='Segunda conta';f.pessoa_avulsa_nome.dispatchEvent(new Event('input',{bubbles:true}));true""")
+        b.wait("""(async()=>{const db=await new Promise(ok=>{const q=indexedDB.open('locacoes-reservas-v1');q.onsuccess=()=>ok(q.result)});
+           const n=await new Promise(ok=>{const q=db.transaction('dados').objectStore('dados').count();q.onsuccess=()=>ok(q.result)});db.close();return n===2})()""")
+        a.call('Page.bringToFront')
+        a.wait('quadros.length>0')
+        self.assertEqual(a.evaluate('quadros[0]'),['hidden',True])
+        self.conferir_limpeza(a)
+        a.evaluate("botao.click();true")
+        c=self.login(self.operador_teste)
+        self.assertEqual(c.evaluate("f.pessoa_avulsa_nome.value"), self.dados['pessoa_avulsa_nome'])
+        self.assertEqual(c.evaluate("f.endereco_entrega.value"), self.dados['endereco_entrega'])
+        d=self.login(outro)
+        self.assertEqual(d.evaluate("f.pessoa_avulsa_nome.value"),'Segunda conta')
+        self.assertFalse(Locacao.objects.exists())
+        self.assertFalse(OperacaoReserva.objects.exists())

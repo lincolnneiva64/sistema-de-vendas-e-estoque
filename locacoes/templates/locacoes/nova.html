@@ -1020,7 +1020,7 @@
     <button hidden id="repetir-reserva" type="button">Confirmar nova tentativa</button>
     <button hidden id="encerrar-reserva" type="button">Interromper envio e revisar dados</button>
     {{ protecao_reserva|json_script:"protecao-reserva" }}
-    <script defer src="/static/locacoes/recuperacao-reserva.js?v=3"></script>
+    <script defer src="/static/locacoes/recuperacao-reserva.js?v=4"></script>
   </main>
   {% include "locacoes/includes/enter_nav.html" %}
   {{ quadro_inicial|json_script:"quadroDisponibilidadeInicial" }}
@@ -1029,12 +1029,36 @@
       const form = document.querySelector("form[data-disponibilidade-url]");
       if (!form) return;
 
+      const consultas = new AbortController();
+      async function consultarReserva(url, opcoes) {
+        const resposta = await fetch(url, {signal: consultas.signal, ...opcoes});
+        if (resposta.status === 401 || resposta.status === 403) {
+          form.dispatchEvent(new Event('reserva:sessao-invalida'));
+          throw Error('Sessão inválida');
+        }
+        return resposta;
+      }
+      form.addEventListener('reserva:bloquear', () => {
+        consultas.abort();
+        ++consultaCliente;
+        ++consultaResumo;
+        ++ultimaConsultaDisponibilidade;
+        clearTimeout(temporizador);
+        clearTimeout(temporizadorResumo);
+        ultimaDisponibilidade = {};
+        ultimoResumo = {};
+      }, {once:true});
+
       const consultaDia = document.getElementById("consultaDia");
       if (consultaDia) {
         const alugados = document.getElementById("diaAlugados");
         const disponiveis = document.getElementById("diaDisponiveis");
         const erro = document.getElementById("erroConsultaDia");
         let espera, consulta;
+        consultas.signal.addEventListener('abort', () => {
+          clearTimeout(espera);
+          consulta?.abort();
+        }, {once:true});
         function consultarDia() {
           clearTimeout(espera);
           consulta?.abort();
@@ -1046,7 +1070,7 @@
           const {signal} = consulta;
           espera = setTimeout(async () => {
             try {
-              const resposta = await fetch(form.dataset.disponibilidadeUrl + "?consulta_dia=" + dia,
+              const resposta = await consultarReserva(form.dataset.disponibilidadeUrl + "?consulta_dia=" + dia,
                 {signal, cache: "no-store"});
               if (!resposta.ok) throw new Error();
               const dados = await resposta.json();
@@ -1224,7 +1248,7 @@
         if (!campoCliente?.value || campoTipoPessoa?.value !== "cliente") return;
 
         try {
-          const resposta = await fetch(
+          const resposta = await consultarReserva(
             `/locacoes/cliente/${campoCliente.value}/dados/`,
             {
               headers: {
@@ -1247,7 +1271,7 @@
           }
           form.dispatchEvent(new Event('reserva:auto'));
         } catch (erro) {
-          console.error(erro);
+          if (!consultas.signal.aborted) console.error(erro);
         }
       }
 
@@ -1344,7 +1368,7 @@
       let totalContratadoAtual = 0;
 
       function formatarCampoPagamento() {
-        if (!campoSinal) return;
+        if (!campoSinal || consultas.signal.aborted) return;
 
         campoSinal.value = moeda(
           Math.max(numero(campoSinal.value), 0)
@@ -1542,7 +1566,7 @@
               )?.value || "0",
           });
 
-          fetch(form.dataset.resumoUrl + "?" + params.toString(), {
+          consultarReserva(form.dataset.resumoUrl + "?" + params.toString(), {
             headers: {
               "X-Requested-With": "XMLHttpRequest",
             },
@@ -1706,7 +1730,7 @@
         const assinatura = params.toString();
         const numeroConsulta = ++ultimaConsultaDisponibilidade;
 
-        return fetch(
+        return consultarReserva(
           form.dataset.disponibilidadeUrl +
             "?" +
             assinatura,

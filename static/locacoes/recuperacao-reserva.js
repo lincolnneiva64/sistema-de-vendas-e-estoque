@@ -13,15 +13,48 @@
   const csrfAtual = () => document.cookie.split('; ').find(c => c.startsWith('csrftoken='));
   const csrfInicial = csrfAtual();
   let verificacao = 0, bloqueado = false;
+  const requisicoes = new Set();
+  let exclusao;
 
   function bloquearConta() {
+    if (bloqueado) return;
     bloqueado = true;
+    pronto = false;
+    chave = tentativa = null;
     clearTimeout(timer);
+    for (const req of requisicoes) req.abort();
+    if (exclusao) {
+      try { exclusao.abort(); } catch { /* transação já concluída */ }
+    }
+    form.dataset.enviando = '1';
     form.inert = true;
     form.style.visibility = 'hidden';
+    form.dispatchEvent(new Event('reserva:bloquear'));
+    // reset() sozinho restauraria os dados originais de uma edição.
+    for (const campo of form.querySelectorAll('input, textarea, select')) {
+      if (campo.tagName === 'SELECT') campo.replaceChildren();
+      else {
+        campo.defaultValue = campo.value = '';
+        if (campo.type === 'checkbox' || campo.type === 'radio')
+          campo.defaultChecked = campo.checked = false;
+      }
+    }
+    id('erros-reserva').replaceChildren();
+    id('quadroDisponibilidadeInicial')?.remove();
+    id('bloqueiosMaterialLista')?.replaceChildren();
+    salvar.disabled = true;
     verificar.hidden = repetir.hidden = encerrar.hidden = true;
+    aviso.className = '';
     informar('Sessão expirada ou conta alterada. Entre com a conta original e reabra a página. Rascunho preservado.');
   }
+
+  function contaValida() {
+    if (!bloqueado && csrfAtual() !== csrfInicial) bloquearConta();
+    return !bloqueado;
+  }
+  window.cookieStore?.addEventListener('change', contaValida);
+  window.addEventListener('focus', contaValida);
+  form.addEventListener('reserva:sessao-invalida', bloquearConta);
 
   function informar(texto) {
     aviso.textContent = texto;
@@ -42,7 +75,9 @@
   }
 
   async function pedir(acao, dados = {}) {
+    if (!contaValida()) throw Error();
     const controller = new AbortController();
+    requisicoes.add(controller);
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const r = await fetch(location.pathname, {
@@ -53,17 +88,27 @@
       if (r.status === 401 || r.status === 403) bloquearConta();
       if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw Error();
       const d = await r.json();
+      if (!contaValida() || !d?.ambito) throw Error();
       if (d.ambito !== ambito) { bloquearConta(); throw Error(); }
       if (!['chave','identidade'].includes(acao) && (d.alvo !== alvo ||
           ['hash','uuid','dispositivo'].some(k => dados[k] !== d[k]))) throw Error();
       return d;
-    } finally { clearTimeout(timeout); }
+    } finally { clearTimeout(timeout); requisicoes.delete(controller); }
+  }
+
+  async function importarChave() {
+    const {chave:k} = await pedir('chave');
+    const material = Uint8Array.from(atob(k), c => c.charCodeAt(0));
+    try {
+      const importada = await crypto.subtle.importKey('raw', material,
+        'AES-GCM', false, ['encrypt','decrypt']);
+      if (contaValida()) chave = importada;
+    } finally { material.fill(0); }
   }
 
   async function abrir() {
-    const {chave:k} = await pedir('chave');
-    chave = await crypto.subtle.importKey('raw', Uint8Array.from(atob(k), c => c.charCodeAt(0)),
-      'AES-GCM', false, ['encrypt','decrypt']);
+    await importarChave();
+    if (!contaValida()) return;
     db = await new Promise((resolve,reject) => {
       const req = indexedDB.open('locacoes-reservas-v1', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('dados');
@@ -75,9 +120,10 @@
       req.onsuccess = () => resolve(req.result);
       req.onerror = reject;
     });
-    if (!registro) return;
+    if (!contaValida() || !registro) return;
     revisao = registro.revisao;
     const bruto = await crypto.subtle.decrypt(parametros(registro.iv), chave, registro.cifra);
+    if (!contaValida()) return;
     const dados = JSON.parse(new TextDecoder().decode(bruto));
     versaoOriginal = dados.versao;
     tentativa = dados.tentativa;
@@ -106,22 +152,22 @@
   }
 
   // Conferir a revisão dentro da mesma transação impede uma aba antiga de apagar outra.
-  async function escrever(texto) {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const cifra = texto && await crypto.subtle.encrypt(parametros(iv), chave, bytes(texto));
-    const nova = texto ? crypto.randomUUID() : undefined;
+  async function escrever(registro) {
+    if (!registro && bloqueado) return false;
     await new Promise((resolve,reject) => {
       const tx = db.transaction('dados','readwrite',{durability:'strict'});
+      if (!registro) exclusao = tx;
       const store = tx.objectStore('dados'), req = store.get(slot);
       req.onsuccess = () => {
         if (req.result?.revisao !== revisao) return tx.abort();
-        if (texto) store.put({iv,cifra,revisao:nova}, slot);
+        if (registro) store.put(registro, slot);
         else store.delete(slot);
       };
       tx.oncomplete = resolve;
       tx.onabort = reject;
-    });
-    revisao = nova;
+    }).finally(() => { exclusao = null; });
+    revisao = registro?.revisao;
+    return true;
   }
 
   function campos() {
@@ -132,16 +178,29 @@
     return valores;
   }
 
+  function cifrar() {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const conteudo = bytes(JSON.stringify({campos:campos(), versao:versaoOriginal,
+      tentativa, auto:form.dadosAutomaticos()}));
+    return crypto.subtle.encrypt(parametros(iv), chave, conteudo)
+      .then(cifra => ({iv,cifra,revisao:crypto.randomUUID()}), () => null);
+  }
+
   function persistir(remover = false) {
-    const texto = remover ? null : JSON.stringify({campos:campos(), versao:versaoOriginal,
-      tentativa, auto:form.dadosAutomaticos()});
+    if (!contaValida()) return Promise.resolve(false);
+    // A fila só precisa da cifra. Pode terminar as escritas mesmo após liberar a chave.
+    const captura = remover ? null : cifrar();
     escritas++;
-    fila = fila.then(() => escrever(texto)).then(() => {
+    fila = fila.then(async () => {
+      const registro = await captura;
+      if (!remover && !registro) throw Error();
+      return escrever(registro);
+    }).then(ok => {
       falhou = false;
-      return true;
+      return ok && !bloqueado;
     }, () => {
       falhou = true;
-      informar('Não foi possível proteger os dados. Confira outras abas e o armazenamento. Não feche esta página.');
+      if (!bloqueado) informar('Não foi possível proteger os dados. Confira outras abas e o armazenamento. Não feche esta página.');
       return false;
     }).finally(() => escritas--);
     return fila;
@@ -174,6 +233,7 @@
         const comando = JSON.stringify({campos:valores,versao:versaoOriginal,criado:Date.now()});
         const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(comando))),
           v => v.toString(16).padStart(2,'0')).join('');
+        if (!contaValida()) return;
         tentativa = {uuid:crypto.randomUUID(), dispositivo:crypto.randomUUID(), hash, comando};
         if (!await persistir()) { tentativa = null; return; }
       }
@@ -191,12 +251,13 @@
       if (r.estado === 'confirmada' && r.reserva > 0 && (!alvo || alvo === r.reserva) && r.destino) {
         concluido = true;
         if (!await persistir(true)) {
+          if (bloqueado) return;
           informar('Reserva confirmada. Não repita o envio. Reabra a página para conferir o rascunho.');
           return;
         }
         aviso.className = 'confirmada';
         informar('Reserva #' + r.reserva + ' salva com sucesso.');
-        setTimeout(() => location.replace(r.destino), 1100);
+        timer = setTimeout(() => { if (contaValida()) location.replace(r.destino); }, 1100);
       } else if (['recusada','encerrada'].includes(r.estado)) {
         tentativa = null;
         delete form.dataset.enviando;
@@ -277,18 +338,10 @@
   window.addEventListener('beforeunload', e => {
     if (escritas || falhou) { e.preventDefault(); e.returnValue = ''; }
   });
-  window.addEventListener('pagehide', () => {
-    form.style.visibility = 'hidden';
-    clearTimeout(timer);
-    pronto = false;
-    chave = null;
-  });
+  window.addEventListener('pagehide', bloquearConta);
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   async function revalidarConta() {
-    if (!pronto || concluido || bloqueado || document.hidden) return;
-    // O login do Django troca o CSRF. A mudança bloqueia imediatamente;
-    // a igualdade nunca substitui a verificação de identidade pelo servidor.
-    if (csrfAtual() !== csrfInicial) return bloquearConta();
+    if (!contaValida() || !pronto || concluido || document.hidden) return;
     const atual = ++verificacao;
     try {
       await pedir('identidade');
@@ -301,10 +354,13 @@
   }
   document.addEventListener('visibilitychange', revalidarConta);
   abrir().then(() => {
+    if (!contaValida()) return;
     pronto = true;
     controles();
     aviso.textContent = alterado ? 'Rascunho recuperado. Confira os dados antes de salvar.' : '';
     if (tentativa) executar('consultar');
     else if (!alterado) form.querySelector('[autofocus]')?.focus();
-  }).catch(() => informar('Não foi possível abrir o formulário protegido. Confira a conexão, a conta e o armazenamento e recarregue a página.'));
+  }).catch(() => {
+    if (!bloqueado) informar('Não foi possível abrir o formulário protegido. Confira a conexão, a conta e o armazenamento e recarregue a página.');
+  });
 })();
